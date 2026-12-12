@@ -1,6 +1,7 @@
 extends RefCounted
 
-# Public construction units are plates. The first tool handles whole bricks only.
+const UNIT := Vector3(1, 0.4, 1)
+const MACRO := 4
 const PLATE_HEIGHT := 0.4
 const BRICK_PLATES := 3
 const HEIGHT := BRICK_PLATES * PLATE_HEIGHT
@@ -64,3 +65,9 @@ static func pages_in_view(chunk: Vector2i, radius: int) -> Array[Vector2i]:
 	result.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return (a * PAGE - focus).length_squared() < (b * PAGE - focus).length_squared())
 	return result
+
+static func base(plate: Vector3i) -> Vector3i:
+	return Vector3i(plate.x, floori(plate.y / 3.0), plate.z)
+
+static func macro(cell: Vector3i) -> Vector3i:
+	return Vector3i(cell.x & ~3, cell.y, cell.z & ~3)

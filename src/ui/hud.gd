@@ -4,7 +4,7 @@ const Ink := preload("res://src/world/palette.gd")
 const Stream := preload("res://src/world/stream.gd")
 const PAPER := Color("f4f8ff")
 const MUTED := Color("bbcddd")
-const PANEL := Color("101e31ed")
+const PANEL := Color("0d1939e8")
 const ACCENT := Color("ffcf47")
 const MINT := Color("73e7bc")
 const PRESETS := ["Low", "Iris Xe Balanced [Default]", "High"]
@@ -13,7 +13,23 @@ signal preset_selected(index: int)
 signal resume_requested
 signal reset_requested
 
-var profiler := true
+signal sync_requested(mode: int)
+signal reflections(enabled: bool)
+signal restart
+var profiler := false
+var heading := 0.0
+var point := Vector2.ZERO
+var piece := ""
+var gold := 0
+var flags := 0
+var hearts := 5
+var mission := "First contact"
+var hint := "Meet Nova outside Repairs."
+var place := "TERRA PORT"
+var mode := "CREATIVE"
+var notice := ""
+var markers: Array[Vector2] = [Vector2(-5,4),Vector2(0,-14),Vector2(8,-7),Vector2(9,-16)]
+var controls := "WASD  Move     Space  Jump     F  Fly     V  View     Q  Part     Tab  Size     R T G  Rotate"
 var menu := false
 var selected := 1
 var flying := false
@@ -59,6 +75,8 @@ func update_stats(world: Stream, slot: int, fly: bool, loaded: bool, hit: bool) 
 		hover = hit
 		queue_redraw()
 	_frames += 1
+	if _frames%4==0:
+		queue_redraw()
 	var now := Time.get_ticks_usec()
 	var elapsed := now - _sample_start
 	if elapsed < 300000:
@@ -77,17 +95,39 @@ func _draw() -> void:
 	if menu:
 		return
 	var center := (size * 0.5).round()
-	_box(Rect2(32, 32, 352, 66), PANEL, 17)
-	_box(Rect2(51, 47, 37, 36), ACCENT, 8)
-	for point: Vector2 in [Vector2(63, 59), Vector2(76, 59), Vector2(63, 72), Vector2(76, 72)]:
-		draw_circle(point + Vector2.DOWN, 4.8, Color("c08418"))
-		draw_circle(point, 4.5, Color("ffe994"))
-	_text(103, 74, "BrickFrontier", 26)
-	_text(252, 73, "CREATIVE", 17, ACCENT, 112, HORIZONTAL_ALIGNMENT_RIGHT)
+	_box(Rect2(32,30,420,128),PANEL,22)
+	_text(55,65,"◆   EXPEDITION     /     %02d" % (flags+1),18,ACCENT)
+	_text(55,105,mission,27)
+	_text(55,139,hint,19,MUTED)
+	_box(Rect2(center.x-215,30,430,64),PANEL,15)
+	for i in range(-8,9):
+		var a := roundi(heading*16/TAU)+i
+		var x := center.x + (a-heading*16/TAU)*88
+		if absf(x-center.x)<195:
+			_text(x-31,63,["N","NE","E","SE","S","SW","W","NW"][wrapi(a,0,16)>>1] if a%2==0 else "·",18,PAPER,62,HORIZONTAL_ALIGNMENT_CENTER)
+			draw_line(Vector2(x,72),Vector2(x,81),MUTED,2)
+	draw_colored_polygon(PackedVector2Array([Vector2(center.x-9,28),Vector2(center.x+9,28),Vector2(center.x,38)]),ACCENT)
 	if profiler:
 		_draw_stats()
-	_box(Rect2(size.x - 341, 32, 309, 52), PANEL, 14)
-	_text(size.x - 320, 65, "F3   Profiler      Esc   Settings", 20)
+	_box(Rect2(size.x-269,30,237,48),PANEL)
+	_text(size.x-252,61,"M   Codex      Esc   Pause",18)
+	var radar := Vector2(size.x-143,202)
+	draw_circle(radar,104,PANEL)
+	for r: int in [35,68,98]:
+		draw_arc(radar,r,0,TAU,64,Color("819ddc70"),2,true)
+	for m in markers.size():
+		var d := ((markers[m]-point)*3.4).rotated(-heading).limit_length(91.0)
+		draw_circle(radar+d,6,ACCENT if m==0 else Color("67ecff"))
+	draw_colored_polygon(PackedVector2Array([radar+Vector2(0,-12),radar+Vector2(8,9),radar+Vector2(0,5),radar+Vector2(-8,9)]),PAPER)
+	_box(Rect2(32,size.y-131,268,104),PANEL,18)
+	_text(51,size.y-97,place,20)
+	_text(51,size.y-58,"♥ ".repeat(hearts),23,Color("ff566f"))
+	_text(179,size.y-60,mode,15,MINT)
+	_box(Rect2(size.x-245,size.y-92,210,65),PANEL,18)
+	_text(size.x-222,size.y-51,"●  %d    ⚑  %d / 4" % [gold,flags],22,ACCENT)
+	if notice:
+		_box(Rect2(center.x-440,122,880,55),PANEL)
+		_text(center.x-430,158,notice,20,PAPER,860,HORIZONTAL_ALIGNMENT_CENTER)
 	if not ready_to_build:
 		_box(Rect2(center.x - 160, center.y - 30, 320, 60), PANEL)
 		_text(center.x - 160, center.y + 9, "Building the terrain…", 24, PAPER, 320, HORIZONTAL_ALIGNMENT_CENTER)
@@ -99,6 +139,7 @@ func _draw() -> void:
 	_draw_bar(center.x)
 
 func _draw_stats() -> void:
+	draw_set_transform(Vector2(0,77))
 	_box(Rect2(32, 108, 352, 162), PANEL, 17)
 	_text(52, 146, "%d FPS" % _fps, 26, MINT if _fps >= 60 else ACCENT)
 	_text(184, 145, "%.2f ms / frame" % _ms, 20, PAPER, 179, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -111,6 +152,8 @@ func _draw_stats() -> void:
 	var pixels := get_viewport().get_window().size
 	var label: String = ["Low", "Balanced", "High"][preset]
 	_text(52, 249, "%s   /   %d × %d" % [label, pixels.x, pixels.y], 17, MUTED)
+
+	draw_set_transform(Vector2.ZERO)
 
 func _draw_bar(mid: float) -> void:
 	var y := size.y - 132.0
@@ -125,12 +168,10 @@ func _draw_bar(mid: float) -> void:
 		draw_circle(Vector2(x + 34.5, y + 26), 9, color.darkened(0.23))
 		draw_circle(Vector2(x + 34.5, y + 23), 9, color.lightened(0.14))
 		_text(x, y + 79, str(slot % 10), 18, PANEL if active else PAPER, 69, HORIZONTAL_ALIGNMENT_CENTER)
-	_box(Rect2(mid - 171, y - 54, 342, 43), PANEL, 12)
-	_text(mid - 151, y - 25, Ink.LABELS[selected], 21, PAPER)
-	_text(mid + 10, y - 25, "1 × 1   /   3 plates", 17, MUTED, 141, HORIZONTAL_ALIGNMENT_RIGHT)
-	_box(Rect2(32, size.y - 125, 354, 92), PANEL, 15)
-	_text(52, size.y - 90, "LMB   Break     RMB   Place", 20)
-	_text(52, size.y - 56, "Flying   /   F to land" if flying else "Walking   /   F to fly", 19, MINT)
+	_box(Rect2(mid-280,y-47,560,39),PANEL)
+	_text(mid-270,y-20,"%s     /     %s" % [piece,Ink.LABELS[selected]],19,PAPER,540,HORIZONTAL_ALIGNMENT_CENTER)
+	_box(Rect2(mid-492,y-96,984,42),PANEL)
+	_text(mid-485,y-67,controls,19,PAPER,970,HORIZONTAL_ALIGNMENT_CENTER)
 
 func set_menu(open: bool) -> void:
 	menu = open
@@ -156,25 +197,39 @@ func _build_menu() -> void:
 	card.add_theme_stylebox_override("panel", _panel(Color("101e31"), 26))
 	shade.add_child(card)
 	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	card.size = Vector2(730, 736)
+	card.size = Vector2(790, 964)
 	card.position -= card.size * 0.5
 	var stack := VBoxContainer.new()
 	card.add_child(stack)
 	stack.position = Vector2(44, 35)
-	stack.size.x = 642
+	stack.size.x = 702
 	stack.add_theme_constant_override("separation", 12)
 	_label(stack, "Graphics settings", 34, PAPER)
-	_label(stack, "MOBILE RENDERER     /     VIEW DISTANCE", 17, MINT)
+	_label(stack, RenderingServer.get_current_rendering_method().to_upper()+"     /     VIEW DISTANCE", 17, MINT)
 	for i in PRESETS.size():
 		var btn := _button(stack, "%s     ·     %d chunks" % [PRESETS[i], [10, 16, 16][i]])
 		btn.toggle_mode = true
 		btn.pressed.connect(preset_selected.emit.bind(i))
 		_buttons.append(btn)
+	var sync := _button(stack, "VSync   ·   On [Default]")
+	sync.set_meta("choice",0)
+	sync.pressed.connect(func() -> void:
+		var index := (int(sync.get_meta("choice"))+1)%3
+		sync.set_meta("choice",index)
+		sync.text = "VSync   ·   "+["On [Default]","Adaptive","Off"][index]
+		sync_requested.emit(index))
+	var ssr := _button(stack, "Screen space reflections   ·   Off")
+	ssr.toggle_mode = true
+	ssr.disabled = RenderingServer.get_current_rendering_method()!="forward_plus"
+	ssr.toggled.connect(func(on: bool) -> void:
+		ssr.text = "Screen space reflections   ·   "+("On" if on else "Off")
+		reflections.emit(on))
+	_button(stack,"Restart with "+("Mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Forward+")).pressed.connect(restart.emit)
 	_label(stack, "Controls", 27, PAPER)
 	_label(stack, "WASD   Move      Shift   Sprint      Space   Jump\nF   Toggle flight      Space / Ctrl   Rise / descend\nLeft click   Break      Right click   Place      Wheel / 1–0   Color\nCtrl+Z / Ctrl+Y   Undo / redo      F3   Profiler      F11   Fullscreen", 20, MUTED)
 	_button(stack, "Return to spawn").pressed.connect(reset_requested.emit)
 	_button(stack, "Resume     ·     Esc").pressed.connect(resume_requested.emit)
-	_label(stack, "Creative test world   ·   Edits last until you close the game.", 17, MUTED)
+	_label(stack, "Q   Part      Tab   Size      R / T / G   Rotate      V   Camera", 17, MUTED)
 	shade.visible = false
 
 func _label(stack: VBoxContainer, caption: String, px: int, color: Color) -> void:

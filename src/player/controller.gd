@@ -9,6 +9,12 @@ const OFFSET := Vector3(-HALF_WIDTH, 0.0, -HALF_WIDTH)
 const BODY := Vector3(HALF_WIDTH * 2, HEIGHT, HALF_WIDTH * 2)
 const EPS := Vector3.ONE * 0.0001
 
+const Pilot := preload("res://src/player/pilot.gd")
+var pilot := Pilot.new()
+var drone: Node3D
+var third := true
+var clock := 0.0
+var gravity := 1.0
 var camera := Camera3D.new()
 var world: Stream
 var flying := false
@@ -17,9 +23,11 @@ var velocity := Vector3.ZERO
 var _jump := false
 
 func _ready() -> void:
-	camera.position.y = 3.08
+	add_child(pilot)
+	pilot.dress()
+	drone = Pilot.bot(self)
 	camera.near = 0.065
-	camera.fov = 75.0
+	camera.fov = 55.0
 	add_child(camera)
 	camera.current = true
 	reset()
@@ -27,7 +35,8 @@ func _ready() -> void:
 func reset() -> void:
 	position = Terrain.SPAWN
 	rotation = Vector3.ZERO
-	camera.rotation.x = -0.175
+	camera.rotation.x = -0.38
+	view()
 	velocity = Vector3.ZERO
 	flying = false
 	grounded = false
@@ -35,7 +44,26 @@ func reset() -> void:
 
 func look(delta: Vector2) -> void:
 	rotation.y -= delta.x * 0.0024
-	camera.rotation.x = clampf(camera.rotation.x - delta.y * 0.0024, -1.55, 1.55)
+	camera.rotation.x = clampf(camera.rotation.x - delta.y * 0.0024, -1.45, 1.45)
+	view()
+
+func view() -> void:
+	pilot.visible = third
+	drone.visible = third
+	var pivot := Vector3.UP*2.1
+	var distance := 8.5
+	if third:
+		var ray := -camera.global_basis.z
+		var wall := preload("res://src/building/ray.gd").cast(position+pivot,-ray,distance,world.plate,true)
+		if wall:
+			var p := Vector3(wall.cell)*Grid.UNIT
+			distance = clampf((p-position-pivot).length()-1.05,0.1,distance)
+		pilot.visible = distance > 1.35
+		drone.visible = pilot.visible
+	camera.position = pivot + camera.basis.z*distance if third else Vector3.UP*2.87
+
+func occupies_plate(cell: Vector3i) -> bool:
+	return AABB(position+OFFSET+EPS,BODY-2.0*EPS).intersects(AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT))
 
 func toggle_flight() -> void:
 	flying = not flying
@@ -67,14 +95,18 @@ func step(delta: float) -> void:
 	elif grounded and _jump:
 		velocity.y = 11.8
 	else:
-		velocity.y = maxf(-38.0, velocity.y - 30.0 * delta)
+		velocity.y = maxf(-38.0, velocity.y - 30.0 * gravity * delta)
 	_jump = false
 	move_body(velocity * delta)
+	view()
+	clock += delta
+	drone.position = Vector3(-2.28,1.49+sin(clock*3)*0.17,0.57)
+	pilot.walk(delta, Vector2(velocity.x,velocity.z).length(),flying)
 
 # Axis-separated swept box against the current grid. Substeps keep the box
 # thinner than one cell of travel, including after a frame stall or in flight.
 func move_body(motion: Vector3) -> void:
-	var steps := maxi(1, ceili(motion.length() / 0.45))
+	var steps := maxi(1, ceili(motion.length() / 0.32))
 	var displacement := motion / steps
 	grounded = false
 	for i in steps:
@@ -84,20 +116,20 @@ func move_body(motion: Vector3) -> void:
 				continue
 			var next := position
 			next[axis] += amount
-			var lo := Grid.brick_at(next + OFFSET + EPS)
-			var hi := Grid.brick_at(next + OFFSET + BODY - EPS)
+			var lo := Grid.plate_at(next + OFFSET + EPS)
+			var hi := Grid.plate_at(next + OFFSET + BODY - EPS)
 			var hit := false
 			for z in range(lo.z, hi.z + 1):
 				for x in range(lo.x, hi.x + 1):
 					for y in range(lo.y, hi.y + 1):
 						var cell := Vector3i(x, y, z)
-						if world.block(cell) == Grid.EMPTY:
+						if world.plate(cell) == Grid.EMPTY:
 							continue
-						var wall := cell[axis] * Grid.SIZE[axis] - OFFSET[axis]
+						var wall := cell[axis] * Grid.UNIT[axis] - OFFSET[axis]
 						if amount > 0:
 							next[axis] = minf(next[axis], wall - BODY[axis])
 						else:
-							next[axis] = maxf(next[axis], wall + Grid.SIZE[axis])
+							next[axis] = maxf(next[axis], wall + Grid.UNIT[axis])
 						hit = true
 			if hit:
 				if axis == 1 and amount < 0:

@@ -6,6 +6,8 @@ const Player := preload("res://src/player/controller.gd")
 const Builder := preload("res://src/building/builder.gd")
 const Hud := preload("res://src/ui/hud.gd")
 
+var port := preload("res://src/world/port.gd").new()
+var skyline := preload("res://src/world/skyline.gd").new()
 var world := Stream.new()
 var player := Player.new()
 var builder := Builder.new()
@@ -17,6 +19,10 @@ var _loaded := false
 func _ready() -> void:
 	_lighting()
 	add_child(world)
+	add_child(port)
+	port.populate(world)
+	add_child(skyline)
+	Engine.max_fps = 60
 	player.world = world
 	add_child(player)
 	builder.world = world
@@ -28,14 +34,28 @@ func _ready() -> void:
 	hud.preset_selected.connect(apply_preset)
 	hud.resume_requested.connect(_menu.bind(false))
 	hud.reset_requested.connect(_reset)
+	hud.sync_requested.connect(_sync)
+	hud.reflections.connect(func(enabled: bool) -> void: sky_env.ssr_enabled = enabled)
+	hud.restart.connect(_renderer)
 	apply_preset(1)
 	_menu(false)
 	world.advance(player.position)
 
+func _sync(mode: int) -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if mode==0 else (DisplayServer.VSYNC_ADAPTIVE if mode==1 else DisplayServer.VSYNC_DISABLED))
+	Engine.max_fps = 0 if mode==2 else 60
+
+func _renderer() -> void:
+	if DisplayServer.get_name()=="headless":
+		return
+	var method := "mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "forward_plus"
+	OS.set_restart_on_exit(true,PackedStringArray(["--rendering-method",method,"--path",ProjectSettings.globalize_path("res://")]))
+	get_tree().quit()
+
 func _lighting() -> void:
 	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("3389db")
-	sky.sky_horizon_color = Color("cce9ff")
+	sky.sky_top_color = Color("1174eb")
+	sky.sky_horizon_color = Color("ffe7c5")
 	sky.ground_horizon_color = sky.sky_horizon_color
 	sky.ground_bottom_color = Color("7ba8b7")
 	sky.sky_curve = 0.25
@@ -44,31 +64,41 @@ func _lighting() -> void:
 	sky_env.sky = Sky.new()
 	sky_env.sky.sky_material = sky
 	sky_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	sky_env.ambient_light_energy = 0.73
+	sky_env.ambient_light_energy = 0.68
 	sky_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	sky_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	sky_env.tonemap_white = 4.0
 	sky_env.sdfgi_enabled = false
 	sky_env.volumetric_fog_enabled = false
-	sky_env.fog_enabled = true
+	sky_env.fog_enabled = false
+	sky_env.glow_enabled = true
+	sky_env.glow_intensity = 0.48
+	sky_env.glow_bloom = 0.0
+	sky_env.glow_hdr_threshold = 1.45
+	sky_env.ssao_radius = 0.75
+	sky_env.ssao_intensity = 1.2
+	sky_env.adjustment_enabled = true
+	sky_env.adjustment_saturation = 1.13
 	sky_env.fog_light_color = Color("c1e3f8")
 	sky_env.fog_sky_affect = 0.15
 	var environment := WorldEnvironment.new()
 	environment.environment = sky_env
 	add_child(environment)
-	sun.rotation_degrees = Vector3(-48.0, -34.0, 0.0)
+	sun.rotation_degrees = Vector3(-45.0, -34.0, 0.0)
 	sun.light_color = Color("fff0d5")
-	sun.light_energy = 1.46
+	sun.light_energy = 1.92
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.1
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(sun)
 
 func apply_preset(index: int) -> void:
 	var distance := 10 if index == 0 else Grid.RADIUS
-	world.configure(distance, [12.0, 20.0, 28.0][index])
-	player.camera.far = distance * Grid.CHUNK + 16
-	sky_env.fog_density = 0.61 / (distance * Grid.CHUNK)
+	world.configure(distance, [12.0, 30.0, 36.0][index])
+	player.camera.far = 240.0
+	sky_env.ssao_enabled = index != 0 and RenderingServer.get_current_rendering_method()=="forward_plus"
+	sky_env.glow_enabled = index != 0
+	world._material.set_shader_parameter("view_distance",float(distance*Grid.CHUNK))
 	sun.shadow_enabled = index != 0
 	sun.directional_shadow_max_distance = 78.0 if index == 2 else 52.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if index == 2 else Viewport.MSAA_DISABLED
@@ -88,7 +118,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
 		_menu(true)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	world.advance(player.position)
 	if not _loaded and world.block(Grid.brick_at(player.position)) != Grid.UNKNOWN:
 		# Spawn on the highest brick if the player built over the start point.
@@ -99,7 +129,12 @@ func _process(_delta: float) -> void:
 				player.position.y = (y + 1) * Grid.HEIGHT
 				break
 		_loaded = true
+	skyline.position = player.camera.global_position
 	if _loaded and not hud.menu:
+		hud.gold += port.animate(player.position,delta)
+		hud.heading = -player.rotation.y
+		hud.point = Vector2(player.position.x,player.position.z)
+		hud.piece = builder.label()
 		builder.aim()
 	hud.update_stats(world, builder.slot, player.flying, _loaded, builder.target != null)
 
@@ -134,6 +169,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_F: player.toggle_flight()
+			KEY_V:
+				player.third = not player.third
+				player.view()
+			KEY_Q: builder.kind = wrapi(builder.kind+(-1 if event.shift_pressed else 1),0,builder.Parts.KINDS.size())
+			KEY_TAB: builder.size_id = (builder.size_id+1)%8
+			KEY_R: builder.rotate_part(Vector3.UP)
+			KEY_T: builder.rotate_part(Vector3.RIGHT)
+			KEY_G: builder.rotate_part(Vector3.BACK)
 			KEY_SPACE: player.jump()
 			KEY_Z, KEY_Y:
 				if event.ctrl_pressed:

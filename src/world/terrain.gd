@@ -5,8 +5,8 @@ const Ink := preload("res://src/world/palette.gd")
 const WIDTH := Grid.PAGE + 2
 const AREA := WIDTH * WIDTH
 const GROUND := 5
-const SPAWN := Vector3(0.5, GROUND * Grid.HEIGHT, 17.5)
-const GATE_Z := -21
+const SPAWN := Vector3(0.0, GROUND * Grid.HEIGHT, 15.5)
+const GATE_Z := -45
 
 # Each worker owns a padded page. The one-cell border is sampled in world
 # coordinates, including edits, so a worker never has to read a neighbor.
@@ -29,7 +29,9 @@ func sample(cell: Vector3i) -> int:
 	return cells[index(cell.x - start.x, cell.y, cell.z - start.y)]
 
 func _height(x: int, z: int) -> int:
-	var rim := smoothstep(25.0, 66.0, Vector2(x, z).length())
+	x = x & ~3
+	z = z & ~3
+	var rim := smoothstep(37.0, 75.0, Vector2(x, z).length())
 	var hills := _noise.get_noise_2d(x, z)
 	var ridge := maxf(0.0, _noise.get_noise_2d(0.45 * x + 90, 0.45 * z) + 0.05)
 	return GROUND + roundi(rim * (2.0 + 6.0 * hills + 24.0 * ridge * ridge))
@@ -50,22 +52,10 @@ func generate(edits: Dictionary) -> void:
 			top = maxi(top, height)
 			for y in height - 1:
 				cells[i + y * AREA] = Ink.SOIL if y < height - 2 else Ink.CLAY
-			var shade := _noise.get_noise_2d(x * 5.0, z * 5.0)
+			var shade := _noise.get_noise_2d((x & ~3) * 5.0, (z & ~3) * 5.0)
 			var turf := Ink.FERN if shade < -0.19 else (Ink.MOSS if shade > 0.28 else Ink.GRASS)
-			var path := x - roundi(2.0 * sin(z * 0.15) * smoothstep(5.0, 23.0, absf(z)))
-			if absi(z) < 35 and absi(path) <= 2:
-				turf = Ink.CREAM if shade > 0.31 else Ink.SAND
 			cells[i + (height - 1) * AREA] = turf
 	_grove()
-	if start.x == -Grid.HALF and start.y - 1 <= GATE_Z + 3 and start.y + Grid.PAGE >= GATE_Z - 3:
-		_gate()
-	if start == Vector2i(-Grid.HALF, -Grid.HALF):
-		for point: Vector2i in [Vector2i(-10, 3), Vector2i(11, 6), Vector2i(-14, -7), Vector2i(13, -11)]:
-			_tree(point.x, GROUND, point.y, 5)
-		for side: int in [-1, 1]:
-			for step in 5:
-				_write(4 * side, GROUND, 9 - 5 * step, Ink.WHITE)
-				_write(4 * side, GROUND + 1, 9 - 5 * step, Ink.GOLD if step % 2 else Ink.AZURE)
 	for cell: Vector3i in edits:
 		_write(cell.x, cell.y, cell.z, edits[cell])
 
@@ -88,41 +78,8 @@ func _tree(x: int, y: int, z: int, crown: int) -> void:
 	for h in 3:
 		_write(x, y + h, z, Ink.BARK)
 	for h in crown:
-		var r := mini(2, crown - h - 1)
+		var r := mini(2, crown - h - 1) if (x & 1) else (2 if h in [0,2] else 1)
 		for dz in range(-r, r + 1):
 			for dx in range(-r, r + 1):
 				if absi(dx) + absi(dz) <= r + 1:
 					_write(x + dx, y + 3 + h, z + dz, Ink.PINE if h < 2 else Ink.GREEN)
-
-func _gate() -> void:
-	# A small landmark built from the very same editable bricks as the ground.
-	for side: int in [-1, 1]:
-		var axis := side * 6
-		for h in 13:
-			var radius := 2 if h <= 8 else 12 - h
-			for dx in range(-radius, radius + 1):
-				for dz in range(-radius, radius + 1):
-					if h < 8 and maxi(absi(dx), absi(dz)) < 2:
-						continue
-					var color := Ink.WHITE
-					if h == 0 or h == 7:
-						color = Ink.STONE
-					if h >= 8:
-						color = Ink.CRIMSON if h == 8 else Ink.RED
-					elif absi(dx) == 2 and absi(dz) == 2:
-						color = Ink.CREAM
-					elif dx == 0 and dz == 2 and h in [4, 5, 6]:
-						color = Ink.BLUE
-					_write(axis + dx, GROUND + h, GATE_Z + dz, color)
-		for h in range(13, 16):
-			_write(axis, GROUND + h, GATE_Z, Ink.GOLD)
-		for length in range(1, 4):
-			_write(axis + length, GROUND + 14, GATE_Z, Ink.AZURE)
-			_write(axis + length, GROUND + 15, GATE_Z, Ink.BLUE)
-	for x in range(-3, 4):
-		for h in range(6 - maxi(0, absi(x) - 1), 9):
-			if h == 8 and x % 2 == 0:
-				continue
-			for z in range(GATE_Z - 1, GATE_Z + 2):
-				_write(x, GROUND + h, z, Ink.STONE if h == 7 else Ink.WHITE)
-	_write(0, GROUND + 6, GATE_Z + 2, Ink.GOLD)

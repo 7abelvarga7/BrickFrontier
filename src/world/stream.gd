@@ -72,6 +72,8 @@ func edit(cell: Vector3i, id: int) -> bool:
 	return true
 
 func advance(point: Vector3) -> void:
+	if not rebuilt.is_empty():
+		upload_parts()
 	var focus := Grid.chunk_at(Vector2i(floori(point.x), floori(point.z)))
 	if focus != _focus:
 		_retarget(focus)
@@ -176,3 +178,75 @@ func _exit_tree() -> void:
 	for job: Job in _running.values():
 		WorkerThreadPool.wait_for_task_completion(job.task_id)
 	_running.clear()
+
+const Parts := preload("res://src/building/parts.gd")
+const Kit := preload("res://src/world/kit.gd")
+var parts: Dictionary = {}
+var occupied: Dictionary = {}
+var protected: Array[AABB] = []
+var batches: Dictionary = {}
+var rebuilt: Dictionary = {}
+
+func plate(cell: Vector3i) -> int:
+	if occupied.has(cell):
+		return parts[occupied[cell]].color
+	var point := (Vector3(cell)+Vector3.ONE*0.5)*Grid.UNIT
+	for bounds in protected:
+		if bounds.has_point(point):
+			return 255
+	return block(Grid.base(cell))
+
+func insert(part: Dictionary) -> bool:
+	var cells := Parts.footprint_cells(part)
+	for cell in cells:
+		if cell.y >= Grid.LAYERS*3 or plate(cell)!=0:
+			return false
+	for cell in cells:
+		occupied[cell] = part.at
+	parts[part.at] = part
+	rebuilt[Grid.chunk_at(Vector2i(part.at.x,part.at.z))] = true
+	return true
+
+func remove_part(at: Vector3i) -> bool:
+	if not parts.has(at):
+		return false
+	for cell in Parts.footprint_cells(parts[at]):
+		occupied.erase(cell)
+	parts.erase(at)
+	rebuilt[Grid.chunk_at(Vector2i(at.x,at.z))] = true
+	return true
+
+func upload_parts() -> void:
+	for key: Vector2i in rebuilt:
+		if batches.has(key):
+			batches[key].queue_free()
+		var group := Node3D.new()
+		add_child(group)
+		batches[key] = group
+		var kit := Kit.new()
+		var glass := Kit.new()
+		for at: Vector3i in parts:
+			if Grid.chunk_at(Vector2i(at.x,at.z))!=key:
+				continue
+			var p: Dictionary = parts[at]
+			Parts.draw(glass if p.kind==12 else kit,p)
+			if p.kind == 10:
+				glass.pose = Transform3D(p.turn,Parts.center(p))
+				glass.box(Vector3.ZERO,Vector3(p.dims.x-0.4,p.dims.y-0.8,0.1),Kit.CYAN)
+			if p.kind in [11,13]:
+				var lamp := OmniLight3D.new()
+				lamp.position = Parts.center(p)+Vector3.UP
+				lamp.light_color = Job.Ink.COLORS[p.color]
+				lamp.omni_range = 5.0
+				lamp.distance_fade_enabled = true
+				group.add_child(lamp)
+		if kit.count:
+			kit.bake(group)
+		if glass.count:
+			var mat := StandardMaterial3D.new()
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.vertex_color_use_as_albedo = true
+			mat.albedo_color.a = 0.38
+			mat.roughness = 0.08
+			glass.bake(group,mat)
+	rebuilt.clear()

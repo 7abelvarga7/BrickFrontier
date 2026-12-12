@@ -105,8 +105,9 @@ func _seam_tests() -> void:
 	check(matches, "neighbor storage agrees on both sides of the seam")
 	var north := Terrain.new(Vector2i.UP)
 	north.generate({})
-	var eave := Vector3i(6, Terrain.GROUND + 9, Terrain.GATE_Z - 3)
-	check(center.sample(eave) == Ink.RED and north.sample(eave) == Ink.RED, "gate roof meets its halo")
+	for x in 4:
+		for z in 4:
+			check(center.sample(Vector3i(x,Terrain.GROUND-1,z))==center.sample(Vector3i(0,Terrain.GROUND-1,0)),"uniform macro terrain")
 
 func _settle(world: Stream, point: Vector3) -> bool:
 	var deadline := Time.get_ticks_msec() + 15000
@@ -140,18 +141,18 @@ func _stream_tests() -> void:
 func _scene_tests() -> void:
 	var game := Main.instantiate() as Game
 	root.add_child(game)
-	check(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "mobile", "Mobile project")
+	check(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "forward_plus", "Beauty project")
 	check(game.world.radius == 16 and game.hud.preset == 1, "Balanced default")
 	check(await _settle(game.world, game.player.position), "default view loaded")
 	await process_frame
 	var world := game.world
 	print("Balanced: %d chunks, %d page meshes, %d near stud batches" % [world.active_chunks(), world._pages.size(), world._near.size()])
-	check(world._near.size() > 0 and world._near.size() <= 25, "stud LOD bounded")
+	check(world._near.size() > 0 and world._near.size() <= 49, "stud LOD bounded")
 	check(world.active_chunks() >= 800 and world._pages.size() < 100, "full view batching")
 	check(game._loaded and game.player.position.is_equal_approx(Terrain.SPAWN), "safe spawn")
-	var flag := Vector3(10, (Terrain.GROUND + 16) * Grid.HEIGHT, Terrain.GATE_Z)
+	var flag := game.port.rocket.global_position
 	check(game.player.camera.is_position_in_frustum(flag), "spawn frames the landmark")
-	check(not game.sky_env.sdfgi_enabled and not game.sky_env.volumetric_fog_enabled, "Mobile lighting")
+	check(not game.sky_env.sdfgi_enabled and not game.sky_env.volumetric_fog_enabled, "studio lighting")
 	check(Stream.Plastic.get_shader_uniform_list().size() >= 3, "plastic shader compiles")
 	check(game.builder.preview.material_override.shader.get_shader_uniform_list().size() > 0, "ghost shader compiles")
 	var builder := game.builder
@@ -159,10 +160,10 @@ func _scene_tests() -> void:
 	check(builder.target != null and builder.preview.visible, "spawn looks at a buildable face")
 	if builder.target:
 		var spot := builder.target.cell + builder.target.normal
-		check(builder.build(true) and world.block(spot) == Ink.RED, "placement through live camera")
-		check(builder.build(false) and world.block(spot) == 0, "break new brick")
-		check(builder.history(false) and world.block(spot) == Ink.RED, "undo break")
-		check(builder.history(true) and world.block(spot) == 0, "redo break")
+		check(builder.build(true) and world.plate(spot) == Ink.RED, "placement through live camera")
+		check(builder.build(false) and world.plate(spot) == 0, "break new brick")
+		check(builder.history(false) and world.plate(spot) == Ink.RED, "undo break")
+		check(builder.history(true) and world.plate(spot) == 0, "redo break")
 		builder.select(0)
 		check(builder.slot == 10, "hotbar wraps")
 	var player := game.player
@@ -186,12 +187,12 @@ func _scene_tests() -> void:
 	game.hud._buttons[0].pressed.emit()
 	check(world.radius == 10 and not game.sun.shadow_enabled, "low preset via UI")
 	game.hud._buttons[2].pressed.emit()
-	check(world.radius == 16 and world.stud_end == 28.0 and game.sun.shadow_enabled, "high preset via UI")
+	check(world.radius == 16 and world.stud_end == 36.0 and game.sun.shadow_enabled, "high preset via UI")
 	game.hud.resume_requested.emit()
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.keycode = KEY_F3
 	game._unhandled_input(key)
-	check(not game.hud.profiler and not game.hud.menu, "F3 and resume")
+	check(game.hud.profiler and not game.hud.menu, "F3 and resume")
 	game.free()
 	await process_frame

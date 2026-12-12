@@ -62,6 +62,9 @@ func _top(first: int, end: int, y: int, z: int, id: int) -> void:
 	var tint := _palette[id]
 	_quad(Vector3(first, level, z), Vector3.RIGHT * (end - first), Vector3.BACK, Vector3.UP, tint)
 	for x in range(first, end):
+		var global := terrain.start + Vector2i(x,z)
+		if y == Terrain.GROUND-1 and global.x >= -5 and global.x < 5 and global.y >= -21 and global.y < 23:
+			continue
 		var key := Grid.chunk_at(terrain.start + Vector2i(x, z))
 		if not studs.has(key):
 			studs[key] = PackedFloat32Array()

@@ -1,10 +1,11 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never;
 uniform vec3 tint : source_color = vec3(0.12, 0.92, 1.0);
+uniform vec3 dims;
 varying vec3 p;
 
 void vertex() {
-	p = VERTEX / vec3(1.0, 1.2, 1.0);
+	p = VERTEX / dims - 0.5;
 }
 
 void fragment() {
