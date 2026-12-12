@@ -24,6 +24,9 @@ func _run() -> void:
 	await _scene_tests()
 	await _persistence()
 	await _flight()
+	await _rail_and_quests()
+	# Let the audio mixer release deferred playback handles on its next buffers.
+	await create_timer(0.25).timeout
 	print("BrickFrontier: %d checks, %d failures" % [_count, _failures])
 	quit(1 if _failures else 0)
 
@@ -261,5 +264,70 @@ func _flight() -> void:
 	game.dismount()
 	game.visit(0)
 	check(await _settle(game.world,game.player.position) and game.world.block(home)==0,"return to Terra")
+	game.free()
+	await process_frame
+
+func press(game: Game, key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	game._unhandled_input(event)
+
+func _rail_and_quests() -> void:
+	var game := Main.instantiate() as Game
+	root.add_child(game)
+	game.world.configure(3,16)
+	check(await _settle(game.world,game.player.position),"station loaded")
+	var train := game.rail
+	var start := train.START
+	check(train.links.size()==46 and train.vehicles.size()==3,"loop plus siding and starter train")
+	check(train.bogies.size()==6 and train.vehicles[0].transform.is_finite(),"coupled bogies")
+	var bend := train.spline(train.link(start,Vector3i.RIGHT,train.LEFT))
+	check(absf(bend.get_baked_length()-TAU)<0.02,"quarter-circle radius four")
+	var ramp := train.spline(train.link(start,Vector3i.RIGHT,train.UP))
+	check(is_equal_approx(ramp.sample_baked(ramp.get_baked_length()).y,Terrain.SPAWN.y+1.2),"sloped track rises one brick")
+	train.driving = true
+	var smooth := true
+	for tick in 1000:
+		var prev := train.vehicles[1].position
+		train.step(1.0/60.0,1)
+		smooth = smooth and train.vehicles[1].position.distance_to(prev)<0.4 and train.vehicles[0].transform.is_finite()
+	check(smooth and train.speed>10,"whole lap without a gap")
+	var branch := start+Vector3i.RIGHT*20
+	check(train.switch_near(Vector3(branch)*Grid.UNIT),"switch throws")
+	train.deploy(branch)
+	for i in 360:
+		train.step(1.0/60,1)
+	check(train.speed==0 and train.vehicles[0].position.z>32,"stops at siding buffer")
+	train.driving = false
+	var snapshot := train.save()
+	train.starter()
+	train.restore(snapshot)
+	check(train.select_edge(branch).piece==train.RIGHT and train.vehicles[0].position.z>32,"train checkpoint")
+	game.player.position = game.port.people[0].global_position
+	press(game,KEY_E)
+	check(game.expedition.met,"Nova dialogue")
+	for cell in game.expedition.pickups:
+		game.expedition.update(game.port,game.hud,cell.global_position)
+	check(game.expedition.cells.size()==3,"three power cells")
+	game.player.position = game.port.position+Vector3(8,0,10)
+	press(game,KEY_X)
+	game.player.position = game.port.position+game.port.beacon
+	press(game,KEY_E)
+	press(game,KEY_E)
+	check(game.hud.flags==1 and game.hud.gold==31,"beacon rewards only once")
+	press(game,KEY_U)
+	press(game,KEY_2)
+	press(game,KEY_U)
+	check(not game.expedition.suit[1] and game.player.camera.current,"customize and resume")
+	press(game,KEY_M)
+	check(game.hud.book,"guide opens")
+	press(game,KEY_ESCAPE)
+	check(not game.hud.book and not game.hud.menu,"guide closes")
+	press(game,KEY_N)
+	press(game,KEY_2)
+	check(train.consist.size()==4 and train.vehicles.size()==4,"couple passenger wagon")
+	press(game,KEY_N)
+	check(game.sound.bank.size()==10 and game.sound.bank.jet.loop_end==22050,"generated PCM loop and sound bank")
 	game.free()
 	await process_frame

@@ -9,6 +9,10 @@ const Hud := preload("res://src/ui/hud.gd")
 const Archive := preload("res://src/core/archive.gd")
 const Terrain := preload("res://src/world/terrain.gd")
 var climate := preload("res://src/world/climate.gd").new()
+const Rail := preload("res://src/vehicles/rail.gd")
+var rail := Rail.new()
+var expedition := preload("res://src/core/expedition.gd").new()
+var sound := preload("res://src/core/sound.gd").new()
 var planets: Dictionary = {}
 var survival := false
 var ore := 0
@@ -31,6 +35,10 @@ func _ready() -> void:
 	add_child(world)
 	add_child(port)
 	port.populate(world)
+	add_child(rail)
+	add_child(sound)
+	expedition.populate(port)
+	builder.changed.connect(func(placed: bool) -> void: sound.play("snap" if placed else "pop"))
 	add_child(skyline)
 	add_child(climate)
 	add_child(bench)
@@ -123,6 +131,9 @@ func apply_preset(index: int) -> void:
 	hud.set_preset(index)
 
 func _reset() -> void:
+	if rail.driving:
+		_train(false)
+	_tools_off()
 	if aboard:
 		dismount()
 	if bench.visible:
@@ -136,6 +147,7 @@ func _menu(open: bool) -> void:
 	builder.visible = not (open or aboard or bench.visible)
 	if craft:
 		craft.freeze = open
+	sound.loop.stream_paused = open
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
@@ -155,7 +167,8 @@ func _process(delta: float) -> void:
 		restoring = false
 		_loaded = true
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
-	if _loaded and not hud.menu:
+	if _loaded and not hud.menu and not hud.book:
+		_activities(delta)
 		if aboard:
 			if craft.freeze:
 				craft.freeze = false
@@ -168,7 +181,13 @@ func _process(delta: float) -> void:
 		message_time -= delta
 		if message_time<=0:
 			hud.notice = ""
-		hud.gold += port.animate(player.position,delta)
+		var collected := port.animate(player.position,delta)
+		hud.gold += collected
+		var result := expedition.update(port,hud,player.position)
+		if result:
+			tell(result)
+		if result or collected:
+			sound.play("chime")
 		hud.heading = -chase.rotation.y if aboard else -player.rotation.y
 		hud.point = Vector2(player.position.x,player.position.z)
 		hud.piece = builder.label()
@@ -177,7 +196,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _loaded and not hud.menu:
-		if aboard or bench.visible:
+		if aboard or bench.visible or rail.driving or hud.book or hud.tailoring:
 			return
 		var fall := -player.velocity.y
 		player.step(delta)
@@ -188,6 +207,8 @@ func _physics_process(delta: float) -> void:
 				_reset()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not hud.menu and _tool_input(event):
+		return
 	if bench.visible and not hud.menu and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_ESCAPE,KEY_B]:
 			workshop(false)
@@ -247,6 +268,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_B: workshop(true)
 			KEY_E: use()
+			KEY_X:
+				tell(expedition.scan(port,player.position))
+				sound.play("chime")
+			KEY_L: _switch()
+			KEY_N: _rail_tool()
+			KEY_U:
+				hud.tailoring = true
+				_customize()
+			KEY_M:
+				hud.book = true
+				sound.play("ui")
 			KEY_F:
 				if not survival:
 					player.toggle_flight()
@@ -330,6 +362,9 @@ func capture() -> void:
 	for coin in port.coins:
 		remaining.append(coin.visible)
 	state.coins = remaining
+	state.rail = rail.save()
+	if rail.visible:
+		state.rail_built = true
 	planets[world.planet] = state
 
 func save_world(slot := "frontier") -> bool:
@@ -337,7 +372,7 @@ func save_world(slot := "frontier") -> bool:
 	var state := {"planet":world.planet,"worlds":planets,"point":player.position,"yaw":player.rotation.y,
 		"pitch":player.camera.rotation.x,"flying":player.flying,"time":climate.time,"weather":climate.weather,
 		"gold":hud.gold,"hearts":hud.hearts,"flags":hud.flags,"survival":survival,"ore":ore,"gems":gems,
-		"plans":bench.plans,"stock":stock,"blueprint":builder.clipboard}
+		"missions":expedition.save(),"plans":bench.plans,"stock":stock,"blueprint":builder.clipboard}
 	var ok := Archive.write(state,slot)
 	tell("World and blueprint saved" if ok else "Could not save world")
 	return ok
@@ -350,6 +385,11 @@ func visit(id: int) -> void:
 	port = preload("res://src/world/port.gd").new()
 	add_child(port)
 	port.populate(world,id)
+	expedition.populate(port)
+	rail.restore(state.get("rail",{}))
+	rail.visible = id==0 or state.has("rail_built")
+	if id!=0 and not rail.visible:
+		rail.speed = 0
 	player.gravity = Terrain.GRAVITY[id]
 	climate.tick = 1.0
 	hud.place = Terrain.NAMES[id].to_upper()
@@ -372,6 +412,8 @@ func load_world(slot := "frontier") -> bool:
 		craft.free()
 		craft = null
 	bench.plans = state.get("plans",bench.plans)
+	expedition.restore(state.get("missions",{}))
+	_dress()
 	planets = state.worlds
 	visit(state.planet)
 	player.position = state.point
@@ -409,9 +451,11 @@ func workshop(open: bool) -> void:
 	if open:
 		bench.position = player.position+Vector3.UP*25
 		bench.show_plan(builder)
+		hud.context = "Arrows + PgUp / PgDn   Position     A D   Orbit     Q   Shape     Tab   Size     C   Color     Backspace   Reset"
 		hud.controls = "1–5  Hull    J  Module    Space  Add    Del  Remove    P  Paste    Enter  Launch    B  Exit"
 	else:
 		bench.hide()
+		hud.context = ""
 		player.camera.current = true
 		hud.controls = NORMAL
 		hud.notice = ""
@@ -489,6 +533,14 @@ func travel(id: int) -> bool:
 
 func use() -> void:
 	var p := player.position
+	var speech := expedition.talk(port,p,hud)
+	if speech:
+		sound.play("chime")
+		tell(speech)
+		return
+	if rail.visible and rail.vehicles[0].position.distance_to(p)<6.5:
+		_train(true)
+		return
 	if craft and craft.position.distance_to(p)<7:
 		aboard = true
 		craft.piloted = true
@@ -502,3 +554,142 @@ func use() -> void:
 		launch(0,port.rover.global_position+Vector3.UP*2,true)
 	else:
 		tell("B  Vehicle workshop    ·    E  Board at the rover or launchpad")
+
+func _activities(dt: float) -> void:
+	var engine := ""
+	var speed := player.velocity.length()
+	if rail.visible:
+		rail.step(dt,player._axis(KEY_W,KEY_S) if rail.driving else 0.0)
+	if rail.driving:
+		var cab := rail.vehicles[0]
+		player.position = cab.position
+		chase.position = chase.position.lerp(cab.position+cab.basis.z*11+Vector3.UP*7,1-exp(-6*dt))
+		chase.look_at(cab.position+Vector3.UP*2)
+		speed = rail.speed
+	elif aboard:
+		speed = craft.linear_velocity.length()
+		engine = ["rover","prop","rover","jet","prop"][craft.kind]
+	sound.step(dt,engine,speed,player.grounded and not aboard and not rail.driving,rail.driving)
+
+func _train(enter: bool) -> void:
+	rail.driving = enter
+	player.visible = not enter
+	builder.visible = not enter
+	if enter:
+		chase.current = true
+		chase.position = rail.vehicles[0].position+Vector3.UP*7+rail.vehicles[0].basis.z*11
+		hud.controls = "W  Drive     S  Brake     H  Whistle     L  Switch     E  Leave train"
+	else:
+		player.position = rail.vehicles[0].position+rail.vehicles[0].basis.x*3+Vector3.UP
+		player.velocity = Vector3.ZERO
+		player.camera.current = true
+		hud.controls = NORMAL
+
+func _switch() -> void:
+	tell("Points switched   ·   Gold marks the active route" if rail.switch_near(player.position) else "Move closer to a junction")
+	sound.play("snap")
+
+func _dress() -> void:
+	var s := expedition.suit
+	player.pilot.dress(expedition.COLORS[s[0]],s[1],s[2],s[3],s[4])
+
+func _customize() -> void:
+	_dress()
+	builder.hide()
+	player.pilot.show()
+	chase.current = true
+	chase.position = player.position-player.basis.z*5+Vector3.UP*2.2
+	chase.look_at(player.position+Vector3.UP*1.7)
+	hud.controls = "1   Suit     2   Hair / helmet     3   Visor     4   Badge     5   Jetpack     U   Done"
+	hud.context = "Pilot outfitter    ·    Changes are included in F5 saves"
+
+func _tools_off() -> void:
+	rail.editing = false
+	rail.cursor_model.hide()
+	hud.context = ""
+	hud.controls = NORMAL
+	hud.tailoring = false
+	hud.book = false
+	player.camera.current = true
+	builder.show()
+	player.view()
+
+func _rail_tool() -> void:
+	rail.visible = true
+	rail.editing = true
+	builder.hide()
+	rail.cursor_model.show()
+	builder.aim()
+	if builder.target:
+		rail.cursor = builder.target.cell+builder.target.normal
+	rail.heading = Vector3i.RIGHT
+	hud.controls = "Q  Segment    R  Turn    Space  Lay    F  Aim start    K  Train    L  Switch    N  Done"
+	_rail_label()
+
+func _rail_label() -> void:
+	hud.context = "%s    ·    %s   →   %s     1 / 2  Add cargo / seats    Del  Uncouple    %d cars" % [Rail.PIECES[rail.piece],rail.cursor,rail.heading,rail.consist.size()]
+
+func _tool_input(event: InputEvent) -> bool:
+	if not (rail.driving or rail.editing or hud.tailoring or hud.book):
+		return false
+	if rail.editing and event is InputEventMouseMotion:
+		return false
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return true
+	var key: Key = event.keycode
+	if hud.book:
+		if key in [KEY_M,KEY_ESCAPE]:
+			hud.book = false
+		return true
+	if rail.driving:
+		match key:
+			KEY_E: _train(false)
+			KEY_H: sound.play("whistle")
+			KEY_L: _switch()
+			KEY_ESCAPE: _menu(true)
+			KEY_F5: save_world()
+		return true
+	if key==KEY_ESCAPE or (key==KEY_N and rail.editing) or (key==KEY_U and hud.tailoring):
+		_tools_off()
+		return true
+	if hud.tailoring:
+		if key>=KEY_1 and key<=KEY_5:
+			var i := key-KEY_1
+			var suit := expedition.suit
+			suit[i] = (suit[0]+1)%expedition.COLORS.size() if i==0 else not suit[i]
+			_customize()
+			sound.play("ui")
+		return true
+	match key:
+		KEY_Q: rail.piece = (rail.piece+1)%Rail.PIECES.size()
+		KEY_R: rail.heading = Vector3i(rail.heading.z,0,-rail.heading.x)
+		KEY_F: _rail_tool()
+		KEY_SPACE:
+			if survival and stock<=0:
+				tell("Craft parts with C before laying track")
+			elif rail.extend(rail.piece):
+				stock -= 1 if survival else 0
+				sound.play("snap")
+			else:
+				tell("Use an open endpoint or a matching track direction")
+		KEY_L: _switch()
+		KEY_K:
+			var nearest := Vector3i.MAX
+			var best := INF
+			for node: Vector3i in rail.links:
+				var d := Vector3(node-rail.cursor).length()
+				if d<best:
+					best = d
+					nearest = node
+			rail.deploy(nearest)
+			tell("Train deployed at the nearest rail joint")
+		KEY_1,KEY_2:
+			if rail.consist.size()<8:
+				rail.consist.append(key-KEY_0)
+				rail.deploy(rail.trail.back().start)
+		KEY_DELETE:
+			if rail.consist.size()>1:
+				rail.consist.pop_back()
+				rail.deploy(rail.trail.back().start)
+	_rail_label()
+	return true

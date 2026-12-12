@@ -137,6 +137,11 @@ func _draw() -> void:
 		draw_line(center + axis * 4.0, center + axis * 11.0, PAPER, 2.6, true)
 	draw_circle(center, 2.0, ACCENT if hover else PAPER)
 	_draw_bar(center.x)
+	if context:
+		_box(Rect2(center.x-520,size.y-291,1040,49),PANEL)
+		_text(center.x-515,size.y-259,context,19,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
+	if book:
+		_codex(center)
 
 func _draw_stats() -> void:
 	draw_set_transform(Vector2(0,77))
@@ -249,3 +254,31 @@ func _button(stack: VBoxContainer, caption: String) -> Button:
 	button.add_theme_stylebox_override("pressed", _panel(Color("137961"), 12))
 	stack.add_child(button)
 	return button
+
+var book := false
+var tailoring := false
+var suit_label := ""
+var context := ""
+var rail_mode := false
+
+func _codex(mid: Vector2) -> void:
+	var p := mid-Vector2(530,338)
+	_box(Rect2(p,Vector2(1060,676)),PANEL,25)
+	_text(p.x+53,p.y+68,"Frontier field guide",36)
+	_text(p.x+791,p.y+66,"M   /   Close",20,ACCENT)
+	var lines := [
+		"01     THE PORT",
+		"E   Talk or board     X   Scan a vein     U   Pilot suit     F   Jetpack     V   Camera",
+		"F5   Save     F9   Load     F6   Creative / Survival     H   Weather     F3   Profiler",
+		"02     FABRICATION",
+		"Left / right mouse   Break / place     Q   Shape     Tab   Size     R T G   Rotate",
+		"Ctrl + C / V   Copy nearby build / paste     Ctrl + Z / Y   History     C   Craft",
+		"03     HANGAR",
+		"B   Workshop     1–5   Starter     J   Module     Arrows + PgUp / PgDn   Move",
+		"Space   Attach     Del   Remove     C   Color     P   Paste build     Enter   Launch",
+		"Take skiff 4 above 65 m. Choose a world with O, then press Enter to descend.",
+		"04     RAILWAY",
+		"N   Track tool     Q   Segment     R   Heading     Space   Lay     K   Deploy",
+		"E   Board at south loop     W / S   Drive / brake     L   Switch     H   Whistle"]
+	for i in lines.size():
+		_text(p.x+55,p.y+127+i*40,lines[i],21,ACCENT if i in [0,3,6,10] else PAPER)
