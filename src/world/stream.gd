@@ -113,7 +113,7 @@ func _dispatch() -> void:
 func _start(key: Vector2i) -> void:
 	var job := Job.new(key)
 	var snapshot: Dictionary = _edits.get(key, {}).duplicate()
-	job.task_id = WorkerThreadPool.add_task(job.run.bind(snapshot), false, "Brick terrain")
+	job.task_id = WorkerThreadPool.add_task(job.run.bind(snapshot,planet), false, "Brick terrain")
 	_running[key] = job
 
 func _collect_one() -> void:

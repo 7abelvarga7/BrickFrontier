@@ -33,6 +33,10 @@ func _ready() -> void:
 	port.populate(world)
 	add_child(skyline)
 	add_child(climate)
+	add_child(bench)
+	add_child(chase)
+	chase.far = 245
+	hud.controls = NORMAL
 	Engine.max_fps = 60
 	player.world = world
 	add_child(player)
@@ -119,13 +123,19 @@ func apply_preset(index: int) -> void:
 	hud.set_preset(index)
 
 func _reset() -> void:
+	if aboard:
+		dismount()
+	if bench.visible:
+		workshop(false)
 	player.reset()
 	_loaded = false
 	_menu(false)
 
 func _menu(open: bool) -> void:
 	hud.set_menu(open)
-	builder.visible = not open
+	builder.visible = not (open or aboard or bench.visible)
+	if craft:
+		craft.freeze = open
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
@@ -144,14 +154,22 @@ func _process(delta: float) -> void:
 					break
 		restoring = false
 		_loaded = true
-	skyline.position = player.camera.global_position
+	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
 	if _loaded and not hud.menu:
+		if aboard:
+			if craft.freeze:
+				craft.freeze = false
+			_follow(delta)
+		if bench.visible:
+			if message_time<=0:
+				hud.notice = bench.caption
+				message_time = 0.3
 		climate.step(delta,player.position,sun,sky_env,skyline,port)
 		message_time -= delta
 		if message_time<=0:
 			hud.notice = ""
 		hud.gold += port.animate(player.position,delta)
-		hud.heading = -player.rotation.y
+		hud.heading = -chase.rotation.y if aboard else -player.rotation.y
 		hud.point = Vector2(player.position.x,player.position.z)
 		hud.piece = builder.label()
 		builder.aim()
@@ -159,6 +177,8 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _loaded and not hud.menu:
+		if aboard or bench.visible:
+			return
 		var fall := -player.velocity.y
 		player.step(delta)
 		if survival and player.grounded and fall>24:
@@ -168,6 +188,21 @@ func _physics_process(delta: float) -> void:
 				_reset()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if bench.visible and not hud.menu and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_ESCAPE,KEY_B]:
+			workshop(false)
+		elif event.keycode==KEY_ENTER:
+			var pad := Vector3(0,Terrain.GROUND*Grid.HEIGHT+2,-14)
+			if bench.choice==2 and world.planet==0:
+				pad = Vector3(76,Terrain.WATER+2,-13)
+			if world.block(Grid.brick_at(pad))==Grid.UNKNOWN:
+				pad = player.position+Vector3.UP*3
+			workshop(false)
+			launch(bench.choice,pad)
+		else:
+			bench.edit(event,builder)
+			hud.notice = bench.caption
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
@@ -183,6 +218,23 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 	if hud.menu or not _loaded:
 		return
+	if bench.visible:
+		return
+	if aboard:
+		if event is InputEventMouseMotion:
+			ship_yaw -= event.relative.x*0.003
+			ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.36,0.52)
+		elif event is InputEventKey and event.pressed and not event.echo:
+			match event.keycode:
+				KEY_E: dismount()
+				KEY_O:
+					destination = (destination+1)%4
+					if destination==world.planet:
+						destination = (destination+1)%4
+				KEY_ENTER: travel(destination)
+				KEY_F5: save_world()
+				KEY_F9: load_world()
+		return
 	if event is InputEventMouseMotion:
 		player.look(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
@@ -193,6 +245,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN: builder.select(builder.slot + 1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_B: workshop(true)
+			KEY_E: use()
 			KEY_F:
 				if not survival:
 					player.toggle_flight()
@@ -208,7 +262,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.ctrl_pressed and not survival:
 					tell("Copied %d pieces around the cursor" % builder.copy_nearby())
 				else:
-					craft()
+					craft_parts()
 			KEY_V:
 				if event.ctrl_pressed and not survival:
 					tell("Blueprint built" if builder.paste() else "Aim at a clear surface with a copied blueprint")
@@ -244,7 +298,7 @@ func _mode() -> void:
 func inventory() -> String:
 	return "%d ore     %d crystals     %d parts     C  Craft" % [ore,gems,stock]
 
-func craft() -> void:
+func craft_parts() -> void:
 	if survival and ore>=2:
 		ore -= 2
 		stock += 8
@@ -266,7 +320,7 @@ func _build(place: bool) -> void:
 			stock += 1
 		else:
 			ore += 1
-			if id==builder.Ink.AZURE:
+			if id==Terrain.VEINS[world.planet]:
 				gems += 1
 		tell(inventory())
 
@@ -283,7 +337,7 @@ func save_world(slot := "frontier") -> bool:
 	var state := {"planet":world.planet,"worlds":planets,"point":player.position,"yaw":player.rotation.y,
 		"pitch":player.camera.rotation.x,"flying":player.flying,"time":climate.time,"weather":climate.weather,
 		"gold":hud.gold,"hearts":hud.hearts,"flags":hud.flags,"survival":survival,"ore":ore,"gems":gems,
-		"stock":stock,"blueprint":builder.clipboard}
+		"plans":bench.plans,"stock":stock,"blueprint":builder.clipboard}
 	var ok := Archive.write(state,slot)
 	tell("World and blueprint saved" if ok else "Could not save world")
 	return ok
@@ -291,6 +345,15 @@ func save_world(slot := "frontier") -> bool:
 func visit(id: int) -> void:
 	var state: Dictionary = planets.get(id,{})
 	world.restore(state,id)
+	world.protected.clear()
+	port.free()
+	port = preload("res://src/world/port.gd").new()
+	add_child(port)
+	port.populate(world,id)
+	player.gravity = Terrain.GRAVITY[id]
+	climate.tick = 1.0
+	hud.place = Terrain.NAMES[id].to_upper()
+	destination = (id+1)%4
 	builder.reset_history()
 	if state.has("coins"):
 		for i in port.coins.size():
@@ -303,6 +366,12 @@ func load_world(slot := "frontier") -> bool:
 	if not state.has("worlds") or not state.has("point"):
 		tell("No readable save found")
 		return false
+	if aboard:
+		dismount()
+	if craft:
+		craft.free()
+		craft = null
+	bench.plans = state.get("plans",bench.plans)
 	planets = state.worlds
 	visit(state.planet)
 	player.position = state.point
@@ -323,3 +392,113 @@ func load_world(slot := "frontier") -> bool:
 	restoring = true
 	tell("World restored")
 	return true
+
+const Design := preload("res://src/vehicles/design.gd")
+const Craft := preload("res://src/vehicles/craft.gd")
+const Bench := preload("res://src/vehicles/bench.gd")
+const NORMAL := "WASD  Move     E  Use     B  Workshop     Q  Part     Tab  Size     R T G  Rotate     M  Codex"
+var bench := Bench.new()
+var craft: Craft
+var aboard := false
+var destination := 1
+var chase := Camera3D.new()
+var ship_pitch := -0.28
+var ship_yaw := 0.0
+
+func workshop(open: bool) -> void:
+	if open:
+		bench.position = player.position+Vector3.UP*25
+		bench.show_plan(builder)
+		hud.controls = "1–5  Hull    J  Module    Space  Add    Del  Remove    P  Paste    Enter  Launch    B  Exit"
+	else:
+		bench.hide()
+		player.camera.current = true
+		hud.controls = NORMAL
+		hud.notice = ""
+	builder.visible = not open
+
+func launch(index: int, at: Vector3, free := false) -> bool:
+	var plan: Array = bench.plans[index]
+	var stats := Design.stats(plan)
+	if stats.modules.Seat<1 or stats.thrust==0:
+		tell("Install a seat and a motor first")
+		return false
+	var price := ceili(plan.size()/4.0)
+	if survival and not free and (stock<price or gems<1):
+		tell("Crafting requires %d parts and one mined crystal" % price)
+		return false
+	if survival and not free:
+		gems -= 1
+		stock -= price
+	if craft:
+		craft.free()
+	craft = Craft.new()
+	craft.assemble(plan,index,world,player.gravity)
+	craft.position = at
+	craft.piloted = true
+	add_child(craft)
+	port.rover.visible = index!=0
+	port.rocket.visible = index!=3
+	aboard = true
+	player.hide()
+	ship_yaw = 0
+	ship_pitch = -0.28
+	hud.controls = ["W S  Drive    A D  Steer    Shift  Boost","W  Accelerate    Space / Ctrl  Pitch    A D  Turn","W S  Propeller    A D  Rudder","Space / Ctrl  Rise / land    W S  Thrust    A D  Turn    Shift  Boost","Space / Ctrl  Collective    W S  Fly    A D  Turn"][index]+"    E  Exit"
+	chase.current = true
+	builder.hide()
+	_follow(1)
+	return true
+
+func dismount() -> void:
+	aboard = false
+	if craft:
+		craft.piloted = false
+		player.position = craft.position+craft.basis.x*3.7+Vector3.UP*1.4
+		player.velocity = Vector3.ZERO
+		player.flying = not survival and craft.orbit
+	player.show()
+	player.view()
+	player.camera.current = true
+	builder.show()
+	hud.controls = NORMAL
+
+func _follow(dt: float) -> void:
+	player.position = craft.position
+	var facing := Basis(Vector3.UP,craft.rotation.y+ship_yaw)*Basis(Vector3.RIGHT,ship_pitch)
+	var goal := craft.position+Vector3.UP*1.4+facing.z*12
+	chase.position = chase.position.lerp(goal,1-exp(-10*dt))
+	chase.look_at(craft.position+Vector3.UP*1.1)
+	if craft.orbit:
+		tell("In orbit    ·    O  Destination    %s    ·    Enter  Approach" % Terrain.NAMES[destination])
+
+func travel(id: int) -> bool:
+	if not aboard or not craft.spaceworthy() or not craft.orbit or id==world.planet:
+		return false
+	capture()
+	craft.freeze = true
+	visit(id)
+	craft.position = Vector3(0,68,-14)
+	player.position = craft.position
+	craft.linear_velocity = Vector3.ZERO
+	craft.gravity = player.gravity
+	craft.landing = true
+	craft.orbit = false
+	restoring = true
+	_follow(1)
+	return true
+
+func use() -> void:
+	var p := player.position
+	if craft and craft.position.distance_to(p)<7:
+		aboard = true
+		craft.piloted = true
+		player.hide()
+		chase.current = true
+		builder.hide()
+		_follow(1)
+	elif p.distance_to(port.rocket.global_position)<7:
+		launch(3,port.rocket.global_position+Vector3.UP*2,true)
+	elif p.distance_to(port.rover.global_position)<6:
+		launch(0,port.rover.global_position+Vector3.UP*2,true)
+	else:
+		tell("B  Vehicle workshop    ·    E  Board at the rover or launchpad")

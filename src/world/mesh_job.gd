@@ -18,8 +18,9 @@ func _init(key: Vector2i) -> void:
 	page = key
 
 # Called only by the owning worker. No nodes, rendering APIs or shared edits.
-func run(snapshot: Dictionary) -> void:
+func run(snapshot: Dictionary, planet := 0) -> void:
 	terrain = Terrain.new(page)
+	terrain.planet = planet
 	terrain.generate(snapshot)
 	mesh_cells()
 

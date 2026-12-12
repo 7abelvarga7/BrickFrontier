@@ -123,6 +123,20 @@ func populate(stream: Stream, planet := 0) -> void:
 		props.drum(Vector3(5*cos(i*PI/12),0.35,-14+5*sin(i*PI/12)),0.13,0.12,K.ORANGE if i%2 else K.CYAN,Vector3.ZERO,true)
 	props.drum(beacon+Vector3.UP*2,0.46,4,K.INK)
 	props.orb(beacon+Vector3.UP*4.2,Vector3.ONE*1.4,K.CYAN,true)
+	match planet:
+		1: road = Color("7e88a5")
+		2:
+			for i in 5:
+				var panel := Vector3(-17+i*7,3,-26)
+				props.drum(panel-Vector3.UP*1.4,0.19,3.2,K.SILVER)
+				for j in 4:
+					props.box(panel+Vector3.RIGHT*(j-1.5)*1.46,Vector3(1.4,0.24,4.7),K.BLUE,Vector3(0.4,0,0))
+		3:
+			for side: int in [-1,1]:
+				for i in 6:
+					var tip := Vector3(side*(19+i%2*3),5,i*5-12)
+					props.drum(tip-Vector3.UP*2.5,0.31,5,Color("8f42df"))
+					props.drum(tip,2.4,2.7,Color("f73fc7"),Vector3.ZERO,true,0.3,7)
 	props.bake(self,finish)
 	_starters()
 

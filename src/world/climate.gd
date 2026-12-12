@@ -49,6 +49,7 @@ func set_weather(index: int) -> void:
 	rain.emitting = index!=0
 
 func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, sky: SkyLine, port: Port) -> void:
+	ocean.visible = port.world.planet==0
 	time = fposmod(time+dt/900.0,1)
 	ocean.position = Vector3(snappedf(point.x,10),Terrain.WATER,snappedf(point.z,10))
 	rain.position = point+Vector3.UP*(14 if weather==1 else 10)
@@ -74,3 +75,18 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	for lamp in port.lamps:
 		lamp.light_energy = lerpf(4.0,0.38,daylight) if lamp.light_color.r>0.9 else 1.7
 	port.finish.set_shader_parameter("lamps",2.2-daylight)
+	var planet := port.world.planet
+	space = smoothstep(43,68,point.y)
+	var top: Color = [sky_mat.sky_top_color,Color("090724"),Color("b62f33"),Color("32126d")][planet]
+	var horizon: Color = [sky_mat.sky_horizon_color,Color("352873"),Color("ffd492"),Color("d356ce")][planet]
+	sky_mat.sky_top_color = top.lerp(Color("02041c"),space)
+	sky_mat.sky_horizon_color = horizon.lerp(Color("151344"),space)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	sky.clouds.visible = sky.clouds.visible and planet==0 and space<0.4
+	sky.night.visible = sky.night.visible or planet in [1,3] or space>0.3
+	moon.visible = moon.visible and planet==0
+	sky.ring.scale = Vector3.ONE*(1.9 if planet==3 else 1.25 if planet==1 or space>0.4 else 0.69)
+	if planet!=0 or space>0.3:
+		sun.rotation.x = -0.8
+		sun.light_energy = 1.68
+		sun.light_color = Color("e0e8ff") if planet!=2 else Color("ffdfb6")

@@ -1,0 +1,140 @@
+extends RefCounted
+const K := preload("res://src/world/kit.gd")
+const Parts := preload("res://src/building/parts.gd")
+const Grid := preload("res://src/core/grid.gd")
+const NAMES := ["Rover","Bush plane","Speedboat","Star skiff","Helicopter"]
+const MODULES := ["Frame","Seat","Drive","Steer","Spring","Lamp","Boost","Wing","Tail","Prop","Jet","Gear","Hull","Rudder","Screw","Lift","Gyro","Core","Leg","Rotor"]
+const MASS := [9,3,4,3,2,1,2,3,2,3,5,2,6,2,3,6,2,4,3,5]
+
+static func module(key: String, at: Vector3) -> Dictionary:
+	return {"type":key,"pos":at}
+
+static func starter(index: int) -> Array:
+	var items := [module("Frame",Vector3.ZERO),module("Seat",Vector3(0,0.93,0)),module("Lamp",Vector3(0,0,-2.25))]
+	for side: int in [-1,1]:
+		match index:
+			0:
+				for end: int in [-1,1]:
+					items.append(module("Steer" if end==-1 else "Drive",Vector3(side*1.55,-0.37,end*1.45)))
+					items.append(module("Spring",Vector3(side*1.27,0.1,end*1.45)))
+				items.append(module("Boost",Vector3(side*0.92,0,2.3)))
+			1:
+				items.append(module("Wing",Vector3(side*3.2,0.72,-0.3)))
+				items.append(module("Gear",Vector3(side*1.08,-0.78,-0.6)))
+			2: items.append(module("Hull",Vector3(side*1.11,-0.42,0)))
+			3:
+				items.append(module("Jet",Vector3(side*1.53,0,1.6)))
+				items.append(module("Wing",Vector3(side*2,0,0.9)))
+				items.append(module("Lift",Vector3(side*1.45,-0.47,-0.82)))
+				for z: int in [-1,1]:
+					items.append(module("Leg",Vector3(side*1.21,-0.93,z*1.4)))
+			4: items.append(module("Leg",Vector3(side*1.15,-0.9,0)))
+	match index:
+		1:
+			items.append(module("Tail",Vector3(0,0.89,1.94)))
+			items.append(module("Prop",Vector3(0,0,-2.66)))
+			items.append(module("Gear",Vector3(0,-0.78,1.62)))
+		2:
+			items.append(module("Rudder",Vector3(0,-0.37,2.4)))
+			items.append(module("Screw",Vector3(0,-0.73,2.86)))
+		3,4:
+			items.append(module("Gyro",Vector3(0,0,1.94)))
+			if index==3:
+				items.append(module("Core",Vector3(0,0.85,1.61)))
+			else:
+				items.append(module("Rotor",Vector3(0,2.23,0)))
+				items.append(module("Tail",Vector3(0,0.85,1.96)))
+	return items
+
+static func stats(items: Array) -> Dictionary:
+	var weight := 0.0
+	var moment := Vector3.ZERO
+	var counts: Dictionary = {}
+	for key: String in MODULES:
+		counts[key] = 0
+	for part: Dictionary in items:
+		var value := 0.0
+		if part.has("brick"):
+			var size: Vector3 = part.brick.dims
+			value = size.x*size.y*size.z*0.54
+		else:
+			value = MASS[MODULES.find(part.type)]
+			counts[part.type] += 1
+		weight += value
+		moment += part.pos*value
+	var thrust: float = counts.Drive*530+counts.Prop*1850+counts.Jet*2200+counts.Screw*1400+counts.Rotor*1050
+	var vertical: float = counts.Lift*1700+counts.Rotor*1960
+	return {"mass":weight,"com":moment/maxf(weight,0.01),"thrust":thrust,"vertical":vertical,"modules":counts}
+
+static func lift(config: Dictionary, speed: float) -> float:
+	return config.modules.Wing*speed*speed*1.45
+
+static func model(items: Array, root: Node3D) -> Array[Node3D]:
+	var k := K.new()
+	var rotors: Array[Node3D] = []
+	for part: Dictionary in items:
+		var p: Vector3 = part.pos
+		if part.has("brick"):
+			var sub := K.new()
+			Parts.draw(sub,part.brick)
+			sub.bake(root).position = p-Parts.center(part.brick)
+			continue
+		match part.type:
+			"Frame":
+				k.box(p,Vector3(2.86,0.76,4.5),K.WHITE)
+				k.box(p+Vector3.DOWN*0.4,Vector3(2.95,0.23,4.62),K.INK)
+				for i in 4:
+					k.drum(p+Vector3(i*0.65-0.97,0.42,-1.84),0.21,0.11,K.ORANGE)
+			"Seat":
+				k.box(p,Vector3(2.12,1.16,2.35),K.INK)
+				k.box(p+Vector3.UP*0.61,Vector3(2.26,0.17,2.46),K.ORANGE)
+				k.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
+				for i in 3:
+					k.box(p+Vector3((i-1)*0.38,0,1.18),Vector3(0.26,0.14,0.1),K.CYAN,Vector3.ZERO,true)
+			"Drive","Steer","Gear":
+				var r := 0.47 if part.type=="Gear" else 0.86
+				k.drum(p,r,0.73,K.INK,K.Z)
+				k.drum(p,r*0.63,0.78,K.SILVER,K.Z)
+				k.drum(p,r*0.43,0.8,K.ORANGE,K.Z)
+			"Spring": k.drum(p,0.24,0.73,K.GOLD)
+			"Lamp":
+				for side: int in [-1,1]:
+					k.drum(p+Vector3.RIGHT*side,0.27,0.23,K.CYAN,K.X,true)
+				var head := SpotLight3D.new()
+				head.position = p+Vector3.FORWARD*0.3
+				head.spot_range = 18
+				head.light_energy = 3
+				root.add_child(head)
+			"Boost","Jet","Lift":
+				var axis := Vector3.DOWN if part.type=="Lift" else Vector3.BACK
+				var rot := Vector3.ZERO if part.type=="Lift" else K.X
+				k.drum(p,0.52,1.42,K.INK,rot)
+				k.drum(p+axis*0.69,0.43,0.12,K.CYAN,rot,true)
+			"Wing":
+				k.box(p,Vector3(4.37,0.23,1.79),K.WHITE)
+				k.box(p+Vector3(signf(p.x)*2.04,0,0),Vector3(0.31,0.34,1.81),K.ORANGE)
+			"Tail","Rudder": k.box(p,Vector3(0.26,1.76,1.1),K.ORANGE,Vector3(0.27,0,0))
+			"Hull":
+				k.box(p,Vector3(1.28,0.98,5.45),K.BLUE)
+				k.box(p+Vector3(0,0.41,-2.74),Vector3(1.28,0.61,1.35),K.ORANGE,Vector3(0.48,0,0))
+			"Leg":
+				k.drum(p,0.19,0.93,K.SILVER)
+				k.box(p+Vector3.DOWN*0.47,Vector3(0.51,0.18,1.1),K.INK)
+			"Prop","Screw","Rotor":
+				var rotor := Node3D.new()
+				root.add_child(rotor)
+				rotor.position = p
+				rotor.rotation = K.X if part.type=="Rotor" else Vector3.ZERO
+				var blades := K.new()
+				var span := 9.0 if part.type=="Rotor" else (3.5 if part.type=="Prop" else 1.53)
+				for i in 2:
+					blades.box(Vector3.ZERO,Vector3(span,0.21,0.15),K.INK,K.Z*i)
+				blades.drum(Vector3.ZERO,0.28,1.03,K.ORANGE,K.X)
+				blades.bake(rotor)
+				rotors.append(rotor)
+			"Core","Gyro":
+				k.drum(p,0.48,0.87,K.BLUE)
+				k.drum(p,0.51,0.25,K.CYAN,Vector3.ZERO,true)
+	if k.count:
+		k.bake(root)
+	return rotors

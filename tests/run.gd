@@ -23,6 +23,7 @@ func _run() -> void:
 	await _stream_tests()
 	await _scene_tests()
 	await _persistence()
+	await _flight()
 	print("BrickFrontier: %d checks, %d failures" % [_count, _failures])
 	quit(1 if _failures else 0)
 
@@ -213,7 +214,7 @@ func _persistence() -> void:
 	game.builder.clipboard = [piece]
 	game.survival = true
 	game.ore = 2
-	game.craft()
+	game.craft_parts()
 	check(game.stock==18 and game.ore==0,"craft from mined material")
 	var slot := "test_%d" % Time.get_ticks_usec()
 	check(game.save_world(slot),"save archive")
@@ -225,5 +226,40 @@ func _persistence() -> void:
 	check(world._pages[Vector2i.RIGHT].terrain.sample(Vector3i(23,8,1))==0,"restored halo")
 	check(game.builder.clipboard.size()==1,"blueprint restored")
 	DirAccess.open("user://saves").remove(slot+".sav")
+	game.free()
+	await process_frame
+
+func _flight() -> void:
+	var game := Main.instantiate() as Game
+	root.add_child(game)
+	game.world.configure(3,16)
+	check(await _settle(game.world,game.player.position),"flight deck loaded")
+	var design := game.Design.stats([game.Design.module("Seat",Vector3.ZERO),game.Design.module("Drive",Vector3(7,0,0))])
+	check(design.mass==7 and design.com==Vector3(4,0,0),"weighted mass and center")
+	for i in 5:
+		var cfg := game.Design.stats(game.bench.plans[i])
+		check(cfg.mass>0 and cfg.thrust>0,"starter engine %d"%i)
+		if i==1:
+			check(game.Design.lift(cfg,30)>cfg.mass*25 and game.Design.lift(cfg,0)==0,"takeoff lift")
+		game.workshop(true)
+		game.workshop(false)
+		check(game.launch(i,Vector3(1,17,-14)),"starter %d launches"%i)
+		for j in 15:
+			await physics_frame
+		check(game.craft.transform.is_finite() and game.craft.linear_velocity.length()<40,"finite starter %d"%i)
+		game.dismount()
+	var home := Vector3i(1,10,1)
+	check(game.world.edit(home,0),"mine at home")
+	game.launch(3,Vector3(0,70,-14))
+	for i in 4:
+		await physics_frame
+	check(game.travel(1),"orbital transfer")
+	check(await _settle(game.world,game.player.position),"Luna streamed")
+	check(game.world.block(home)==Ink.SLATE or game.world.block(home)==Ink.STONE,"lunar palette")
+	check(game.player.gravity==0.25 and game.world.block(home)!=0,"Luna independent edits")
+	game.capture()
+	game.dismount()
+	game.visit(0)
+	check(await _settle(game.world,game.player.position) and game.world.block(home)==0,"return to Terra")
 	game.free()
 	await process_frame
