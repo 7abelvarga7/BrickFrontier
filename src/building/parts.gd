@@ -17,7 +17,8 @@ static func make(at: Vector3i, kind: int, footprint: int, turn: Basis, color: in
 	return {"at":at,"kind":kind,"size":footprint,"turn":turn,"color":color,"extent":cells,"dims":dims}
 
 static func center(part: Dictionary) -> Vector3:
-	return (Vector3(part.at)+Vector3(part.extent)*0.5)*Grid.UNIT
+	var exact := (part.turn*part.dims as Vector3).abs()
+	return Vector3(part.at)*Grid.UNIT+exact*0.5
 
 static func footprint_cells(part: Dictionary) -> Array[Vector3i]:
 	var cells: Array[Vector3i] = []
@@ -60,6 +61,8 @@ static func draw(k: Kit, p: Dictionary) -> void:
 			if p.kind == 8 or p.kind == 10:
 				k.box(Vector3(0,-d.y/2+0.2,0),Vector3(d.x-2*post,0.4,d.z),c)
 			if p.kind == 9:
+				if p.get("open",false):
+					k.pose = k.pose.translated_local(Vector3(-d.x*0.5+0.2,0,0)).rotated_local(Vector3.UP,-PI/2).translated_local(Vector3(d.x*0.5-0.2,0,0))
 				k.box(Vector3.ZERO,Vector3(d.x-0.42,d.y-0.02,0.36),c.darkened(0.22))
 				k.orb(Vector3(d.x*0.25,0,0.24),Vector3.ONE*0.21,Kit.GOLD)
 		7: k.drum(Vector3.ZERO,minf(d.x,d.z)*0.48,d.y,c)

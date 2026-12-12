@@ -14,6 +14,9 @@ class Page extends MeshInstance3D:
 var radius := Grid.RADIUS
 var stud_end := 20.0
 var _focus := Vector2i.MAX
+var _eye := Vector2i.MAX
+var _camera_height := 0
+var _part_index: Dictionary = {}
 var _pages: Dictionary = {}
 var _edits: Dictionary = {}
 var _wanted: Dictionary = {}
@@ -43,7 +46,7 @@ func active_chunks() -> int:
 	return _pages.size() * Grid.GROUP * Grid.GROUP
 
 func is_settled() -> bool:
-	return _pending.is_empty() and _running.is_empty() and _dirty.is_empty() and not _pages.is_empty()
+	return _pending.is_empty() and _running.is_empty() and _dirty.is_empty() and not _pages.is_empty() and rebuilt.is_empty()
 
 func block(cell: Vector3i) -> int:
 	if cell.y < 0:
@@ -71,9 +74,14 @@ func edit(cell: Vector3i, id: int) -> bool:
 	page.terrain.cells[Terrain.index(cell.x - start.x, cell.y, cell.z - start.y)] = id
 	return true
 
-func advance(point: Vector3) -> void:
-	if not rebuilt.is_empty():
-		upload_parts()
+func advance(point: Vector3, camera := Vector3.INF) -> void:
+	var eye := camera if camera.is_finite() else point
+	var quantized := Vector2i(roundi(eye.x/3),roundi(eye.z/3))*3
+	var height := roundi(eye.y/4.0)*4
+	if quantized!=_eye or height!=_camera_height:
+		_eye = quantized
+		_camera_height = height
+		_update_studs = true
 	var focus := Grid.chunk_at(Vector2i(floori(point.x), floori(point.z)))
 	if focus != _focus:
 		_retarget(focus)
@@ -81,6 +89,8 @@ func advance(point: Vector3) -> void:
 	_dispatch()
 	if _update_studs:
 		_refresh_studs()
+	if not rebuilt.is_empty():
+		upload_parts()
 
 func _retarget(focus: Vector2i) -> void:
 	_focus = focus
@@ -96,6 +106,13 @@ func _retarget(focus: Vector2i) -> void:
 	for key: Vector2i in _dirty.keys():
 		if not _wanted.has(key) and not _running.has(key):
 			_dirty.erase(key)
+	for key: Vector2i in batches.keys():
+		if not _wanted.has(Grid.page_at(key*Grid.CHUNK)):
+			batches[key].queue_free()
+			batches.erase(key)
+	for key: Vector2i in _part_index:
+		if _wanted.has(Grid.page_at(key*Grid.CHUNK)) and not batches.has(key):
+			rebuilt[key] = true
 	_update_studs = true
 
 func _dispatch() -> void:
@@ -153,14 +170,15 @@ func _install(job: Job) -> void:
 func _refresh_studs() -> void:
 	_update_studs = false
 	# Include the full focus chunk in the bound, even when crossing its edge.
-	var reach := ceili(stud_end / Grid.CHUNK)
+	var reach := ceili((stud_end+3) / Grid.CHUNK)
+	var center := Grid.chunk_at(_eye)
 	var keep: Dictionary = {}
 	for z in range(-reach, reach + 1):
 		for x in range(-reach, reach + 1):
-			var gap := Vector2(maxi(0, absi(x) - 1), maxi(0, absi(z) - 1)) * Grid.CHUNK
-			if gap.length_squared() >= stud_end * stud_end:
+			var key := center+Vector2i(x,z)
+			var gap := (key*Grid.CHUNK+Vector2i.ONE*(Grid.CHUNK>>1)-_eye).abs()-Vector2i.ONE*(Grid.CHUNK>>1)
+			if gap.max(Vector2i.ZERO).length_squared()>pow(stud_end+2.2,2):
 				continue
-			var key := _focus + Vector2i(x, z)
 			keep[key] = true
 			if _near.has(key):
 				continue
@@ -175,6 +193,9 @@ func _refresh_studs() -> void:
 			_near.erase(key)
 
 func _exit_tree() -> void:
+	_join_workers()
+
+func _join_workers() -> void:
 	for job: Job in _running.values():
 		WorkerThreadPool.wait_for_task_completion(job.task_id)
 	_running.clear()
@@ -190,11 +211,33 @@ var rebuilt: Dictionary = {}
 func plate(cell: Vector3i) -> int:
 	if occupied.has(cell):
 		return parts[occupied[cell]].color
+	if absi(cell.x)>22 or absi(cell.z)>28 or cell.y<Terrain.GROUND*3 or cell.y>Terrain.GROUND*3+25:
+		return block(Grid.base(cell))
 	var point := (Vector3(cell)+Vector3.ONE*0.5)*Grid.UNIT
 	for bounds in protected:
 		if bounds.has_point(point):
 			return 255
 	return block(Grid.base(cell))
+
+func solid(cell: Vector3i) -> int:
+	if occupied.has(cell) and parts[occupied[cell]].get("open",false):
+		return 0
+	return plate(cell)
+
+func toggle_door(cell: Vector3i, player: Node3D) -> bool:
+	if not occupied.has(cell):
+		return false
+	var at: Vector3i = occupied[cell]
+	var part: Dictionary = parts[at]
+	if part.kind!=9 or Parts.center(part).distance_to(player.position)>6:
+		return false
+	if part.get("open",false):
+		var body := AABB(player.position+Vector3(-0.36,0,-0.36),Vector3(0.72,3.45,0.72))
+		if body.intersects(AABB(Vector3(at)*Grid.UNIT,Vector3(part.extent)*Grid.UNIT)):
+			return false
+	part.open = not part.get("open",false)
+	_index_part(at)
+	return true
 
 func insert(part: Dictionary) -> bool:
 	var cells := Parts.footprint_cells(part)
@@ -204,8 +247,15 @@ func insert(part: Dictionary) -> bool:
 	for cell in cells:
 		occupied[cell] = part.at
 	parts[part.at] = part
-	rebuilt[Grid.chunk_at(Vector2i(part.at.x,part.at.z))] = true
+	_index_part(part.at)
 	return true
+
+func _index_part(at: Vector3i) -> void:
+	var key := Grid.chunk_at(Vector2i(at.x,at.z))
+	if not _part_index.has(key):
+		_part_index[key] = {}
+	_part_index[key][at] = true
+	rebuilt[key] = true
 
 func remove_part(at: Vector3i) -> bool:
 	if not parts.has(at):
@@ -213,23 +263,39 @@ func remove_part(at: Vector3i) -> bool:
 	for cell in Parts.footprint_cells(parts[at]):
 		occupied.erase(cell)
 	parts.erase(at)
-	rebuilt[Grid.chunk_at(Vector2i(at.x,at.z))] = true
+	var key := Grid.chunk_at(Vector2i(at.x,at.z))
+	_part_index[key].erase(at)
+	if _part_index[key].is_empty():
+		_part_index.erase(key)
+	rebuilt[key] = true
 	return true
 
 func upload_parts() -> void:
-	for key: Vector2i in rebuilt:
+	var budget := 2
+	for key: Vector2i in rebuilt.keys():
+		rebuilt.erase(key)
 		if batches.has(key):
 			batches[key].queue_free()
+			batches.erase(key)
+		if not _part_index.has(key) or not _wanted.has(Grid.page_at(key*Grid.CHUNK)):
+			continue
 		var group := Node3D.new()
 		add_child(group)
 		batches[key] = group
 		var kit := Kit.new()
 		var glass := Kit.new()
-		for at: Vector3i in parts:
-			if Grid.chunk_at(Vector2i(at.x,at.z))!=key:
-				continue
+		var body := StaticBody3D.new()
+		group.add_child(body)
+		for at: Vector3i in _part_index[key]:
 			var p: Dictionary = parts[at]
 			Parts.draw(glass if p.kind==12 else kit,p)
+			if p.get("open",false):
+				continue
+			if p.kind==6:
+				for cell in Parts.footprint_cells(p):
+					collider(body,AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT))
+			else:
+				collider(body,AABB(Vector3(at)*Grid.UNIT,Vector3(p.extent)*Grid.UNIT))
 			if p.kind == 10:
 				glass.pose = Transform3D(p.turn,Parts.center(p))
 				glass.box(Vector3.ZERO,Vector3(p.dims.x-0.4,p.dims.y-0.8,0.1),Kit.CYAN)
@@ -249,7 +315,17 @@ func upload_parts() -> void:
 			mat.albedo_color.a = 0.38
 			mat.roughness = 0.08
 			glass.bake(group,mat)
-	rebuilt.clear()
+		budget -= 1
+		if budget<=0:
+			return
+
+static func collider(body: StaticBody3D, bounds: AABB) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = bounds.size
+	var node := CollisionShape3D.new()
+	node.shape = shape
+	node.position = bounds.get_center()
+	body.add_child(node)
 
 var planet := 0
 
@@ -263,7 +339,7 @@ func snapshot() -> Dictionary:
 	return {"edits":edits,"parts":parts.duplicate(true)}
 
 func restore(data: Dictionary, id: int) -> void:
-	_exit_tree()
+	_join_workers()
 	for key: Vector2i in _pages.keys():
 		_unload(key)
 	for batch: Node3D in batches.values():
@@ -284,7 +360,8 @@ func restore(data: Dictionary, id: int) -> void:
 			_edits[page][cell] = edits[cell]
 	parts = data.get("parts",{}).duplicate(true)
 	occupied.clear()
+	_part_index.clear()
 	for at: Vector3i in parts:
 		for cell in Parts.footprint_cells(parts[at]):
 			occupied[cell] = at
-		rebuilt[Grid.chunk_at(Vector2i(at.x,at.z))] = true
+		_index_part(at)

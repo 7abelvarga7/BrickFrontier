@@ -42,6 +42,8 @@ func mesh_cells() -> void:
 					top_color = lid
 				if not id:
 					continue
+				if data[i-1] and data[i+1] and data[i-Terrain.WIDTH] and data[i+Terrain.WIDTH] and (y==0 or data[i-Terrain.AREA]):
+					continue
 				# Do not emit any buried faces, including those across page borders.
 				var p := Vector3(x, y * Grid.HEIGHT, z)
 				var tint := _palette[id]

@@ -61,7 +61,7 @@ func update(port: Port, hud: Hud, point: Vector3) -> String:
 	elif beacons.size()<4:
 		hud.mission = "Beyond the horizon"
 		hud.hint = "Board the skiff and rise to orbit"
-		goal = port.rocket.global_position
+		goal = port.skiff.global_position
 	else:
 		hud.mission = "Constellation complete"
 		hud.hint = "All four beacons online"

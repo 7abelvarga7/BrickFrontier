@@ -27,7 +27,7 @@ func _ready() -> void:
 	pilot.dress()
 	drone = Pilot.bot(self)
 	camera.near = 0.065
-	camera.fov = 55.0
+	camera.fov = 61.0
 	add_child(camera)
 	camera.current = true
 	reset()
@@ -35,7 +35,7 @@ func _ready() -> void:
 func reset() -> void:
 	position = Terrain.SPAWN
 	rotation = Vector3.ZERO
-	camera.rotation.x = -0.38
+	camera.rotation.x = -0.27
 	view()
 	velocity = Vector3.ZERO
 	flying = false
@@ -50,8 +50,8 @@ func look(delta: Vector2) -> void:
 func view() -> void:
 	pilot.visible = third
 	drone.visible = third
-	var pivot := Vector3.UP*2.1
-	var distance := 8.5
+	var pivot := Vector3.UP*3.94
+	var distance := 10.0
 	if third:
 		var ray := -camera.global_basis.z
 		var wall := preload("res://src/building/ray.gd").cast(position+pivot,-ray,distance,world.plate,true)
@@ -90,6 +90,8 @@ func step(delta: float) -> void:
 	var wish := basis * direction.normalized() * speed
 	velocity.x = move_toward(velocity.x, wish.x, 85.0 * delta)
 	velocity.z = move_toward(velocity.z, wish.z, 85.0 * delta)
+	if grounded and not flying and not _jump and wish.length_squared()>0 and _low_step(velocity*delta):
+		position.y += Grid.PLATE_HEIGHT
 	if world.planet==0 and position.y<Terrain.WATER and not flying:
 		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) else maxf(-3,velocity.y-8*delta)
 	elif flying:
@@ -125,7 +127,7 @@ func move_body(motion: Vector3) -> void:
 				for x in range(lo.x, hi.x + 1):
 					for y in range(lo.y, hi.y + 1):
 						var cell := Vector3i(x, y, z)
-						if world.plate(cell) == Grid.EMPTY:
+						if world.solid(cell) == Grid.EMPTY:
 							continue
 						var wall := cell[axis] * Grid.UNIT[axis] - OFFSET[axis]
 						if amount > 0:
@@ -139,3 +141,22 @@ func move_body(motion: Vector3) -> void:
 				velocity[axis] = 0.0
 				displacement[axis] = 0.0
 			position = next
+
+# A one-plate lip is walkable when both the new footprint and headroom are clear.
+func _low_step(motion: Vector3) -> bool:
+	var next := position+Vector3(motion.x,0,motion.z)
+	var lo := Grid.plate_at(next+OFFSET+EPS)
+	var hi := Grid.plate_at(next+OFFSET+BODY+Vector3.UP*Grid.PLATE_HEIGHT-EPS)
+	var step_up := false
+	for x in range(lo.x,hi.x+1):
+		for z in range(lo.z,hi.z+1):
+			if world.solid(Vector3i(x,lo.y,z))>0:
+				step_up = true
+	if not step_up:
+		return false
+	for x in range(lo.x,hi.x+1):
+		for z in range(lo.z,hi.z+1):
+			for y in range(lo.y+1,hi.y+1):
+				if world.solid(Vector3i(x,y,z))!=Grid.EMPTY:
+					return false
+	return true

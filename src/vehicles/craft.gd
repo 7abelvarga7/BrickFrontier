@@ -5,6 +5,7 @@ const Grid := preload("res://src/core/grid.gd")
 const Terrain := preload("res://src/world/terrain.gd")
 var world: Stream
 var config: Dictionary
+var design: Array
 var rotors: Array[Node3D] = []
 var piloted := false
 var gravity := 1.0
@@ -14,11 +15,15 @@ var landing := false
 var boost := false
 var kind := 0
 var ride_height := 0.0
+var rolling := 0.0
+var last_safe := Vector3.INF
+var wheels: Array[Node3D] = []
 
 func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	world = terrain
 	gravity = g
 	kind = index
+	design = items.duplicate(true)
 	config = Design.stats(items)
 	mass = maxf(1,config.mass)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -30,6 +35,9 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	rotors = Design.model(items,self)
+	for item in get_children():
+		if item.has_meta("axle"):
+			wheels.append(item)
 	for item: Dictionary in items:
 		var shape := BoxShape3D.new()
 		shape.size = Vector3(0.78,0.78,0.78)
@@ -75,9 +83,20 @@ func _physics_process(dt: float) -> void:
 		linear_velocity = Vector3.ZERO
 		return
 	var water: bool = world.planet==0 and floor_y<Terrain.WATER and m.Hull>0
+	# Reject an abrupt cliff or beach before the spring calculation. Otherwise
+	# a hull stepping onto land can turn penetration into a large upward impulse.
+	var cliff := floor_y+clearance-position.y > 1.35
+	var beached: bool = m.Hull>0 and world.planet==0 and not water and last_safe.is_finite() and last_safe.y<Terrain.WATER+1.2
+	if last_safe.is_finite() and (cliff or beached):
+		position = last_safe
+		linear_velocity = Vector3.ZERO
+		floor_y = _floor_at(position)
+		water = world.planet==0 and floor_y<Terrain.WATER and m.Hull>0
+	else:
+		last_safe = position
 	if water:
-		floor_y = Terrain.WATER - clearance*0.57
-	if absf(position.x)<5 and absf(position.z+14)<5:
+		floor_y = Terrain.WATER - clearance*clampf(0.44+mass/(m.Hull*155.0),0.45,0.88)
+	if absf(position.x)<5 and absf(position.z+14)<5 and absf(floor_y-Terrain.SPAWN.y)<0.1:
 		floor_y += 0.31
 	ride_height = floor_y+clearance
 	var throttle := axis(KEY_W,KEY_S)
@@ -107,18 +126,23 @@ func _physics_process(dt: float) -> void:
 		vertical = clampf((target-linear_velocity.y)*4,-g-40,config.vertical/mass-g)
 	elif m.Wing>0 and piloted:
 		vertical = minf(18,Design.lift(config,speed)/mass-g)+ascend*17-linear_velocity.y*1.9
-	if dy>=-0.13 and vertical<=0.0:
+	if dy>=-0.13 and (vertical<=0.0 or landing or (dy>0.0 and ascend<=0)):
 		var springs: float = 135+12*m.Spring+8*m.Hull
-		vertical = dy*springs-linear_velocity.y*22
-		if absf(dy)<0.08:
+		vertical = minf(6.0,dy*springs)-linear_velocity.y*22
+		if absf(dy)<0.04 and absf(linear_velocity.y)<0.25:
 			landing = false
 	if dy>0.4:
 		position.y = ride_height
 		linear_velocity.y = maxf(0,linear_velocity.y)
-		vertical = maxf(0,vertical)
-	if position.y>115 and vertical>0:
-		vertical = -linear_velocity.y*3-5
+		vertical = 0
+	if position.y>=115:
+		vertical = minf(vertical,-maxf(0,linear_velocity.y)*6.0-(position.y-115)*4)
+	if not piloted and orbit:
+		vertical = -linear_velocity.y*4
 	accel.y = vertical
 	apply_central_force(accel*mass)
+	rolling = fposmod(rolling-speed*dt/0.86,TAU)
+	for wheel in wheels:
+		wheel.rotation = Vector3(rolling,axis(KEY_A,KEY_D)*0.33 if wheel.get_meta("axle")=="Steer" else 0.0,0.0)
 	for rotor in rotors:
 		rotor.rotate_object_local(Vector3.BACK,dt*(23+absf(speed)) if piloted else 0.0)

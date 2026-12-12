@@ -128,7 +128,7 @@ func _grove() -> void:
 			var bits := hash(Vector2i(gx, gz))
 			var x := gx * 11 + 2 + (bits & 7)
 			var z := gz * 11 + 2 + ((bits >> 3) & 7)
-			if (absi(x) < 18 and absi(z) < 27) or (absi(x) < 9 and absi(z) < 38):
+			if (absi(x) < 27 and absi(z) < 27) or (absi(x) < 10 and z > -78 and z < 38):
 				continue
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)
 			if planet>0:

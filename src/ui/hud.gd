@@ -61,7 +61,10 @@ func _panel(color: Color, radius: int) -> StyleBoxFlat:
 	return style
 
 func _box(rect: Rect2, color: Color, radius: int = 12) -> void:
-	draw_style_box(_panel(color, radius), rect)
+	var key := Vector2i(color.to_rgba32(),radius)
+	if not panel_cache.has(key):
+		panel_cache[key] = _panel(color,radius)
+	draw_style_box(panel_cache[key],rect)
 
 func _text(x: float, baseline: float, text: String, px: int, color: Color = PAPER,
 		width: float = -1.0, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -74,8 +77,10 @@ func update_stats(world: Stream, slot: int, fly: bool, loaded: bool, hit: bool) 
 		ready_to_build = loaded
 		hover = hit
 		queue_redraw()
+	if measuring:
+		_sample_frame()
 	_frames += 1
-	if _frames%4==0:
+	if _frames%3==0:
 		queue_redraw()
 	var now := Time.get_ticks_usec()
 	var elapsed := now - _sample_start
@@ -108,16 +113,33 @@ func _draw() -> void:
 			draw_line(Vector2(x,72),Vector2(x,81),MUTED,2)
 	draw_colored_polygon(PackedVector2Array([Vector2(center.x-9,28),Vector2(center.x+9,28),Vector2(center.x,38)]),ACCENT)
 	if profiler:
+		if not report.is_empty():
+			_box(Rect2(32,356,425,68),PANEL)
+			_text(47,384,report,17,PAPER)
+			_text(47,409,"F8    Sample 15 seconds",16,ACCENT)
 		_draw_stats()
 	_box(Rect2(size.x-269,30,237,48),PANEL)
-	_text(size.x-252,61,"M   Codex      Esc   Pause",18)
+	_keycap(size.x-257,41,"M")
+	_text(size.x-221,61,"Codex",17)
+	_keycap(size.x-155,41,"Esc")
+	_text(size.x-109,61,"Pause",17)
 	var radar := Vector2(size.x-143,202)
 	draw_circle(radar,104,PANEL)
 	for r: int in [35,68,98]:
 		draw_arc(radar,r,0,TAU,64,Color("819ddc70"),2,true)
+	for i in range(-3,4):
+		var span := sqrt(98.0*98.0-i*i*24*24)
+		for v: Vector2 in [Vector2.UP,Vector2.RIGHT]:
+			var q := v.rotated(-heading)
+			var mid := radar+q*i*24
+			draw_line(mid-q.orthogonal()*span,mid+q.orthogonal()*span,Color("88bceb2f"),1.0)
 	for m in markers.size():
 		var d := ((markers[m]-point)*3.4).rotated(-heading).limit_length(91.0)
-		draw_circle(radar+d,6,ACCENT if m==0 else Color("67ecff"))
+		if m==0:
+			var gold_point := radar+d
+			draw_colored_polygon(PackedVector2Array([gold_point+Vector2.UP*9,gold_point+Vector2.RIGHT*9,gold_point+Vector2.DOWN*9,gold_point+Vector2.LEFT*9]),ACCENT)
+		else:
+			draw_circle(radar+d,5,Color("67ecff"))
 	draw_colored_polygon(PackedVector2Array([radar+Vector2(0,-12),radar+Vector2(8,9),radar+Vector2(0,5),radar+Vector2(-8,9)]),PAPER)
 	_box(Rect2(32,size.y-131,268,104),PANEL,18)
 	_text(51,size.y-97,place,20)
@@ -138,8 +160,8 @@ func _draw() -> void:
 	draw_circle(center, 2.0, ACCENT if hover else PAPER)
 	_draw_bar(center.x)
 	if context:
-		_box(Rect2(center.x-520,size.y-291,1040,49),PANEL)
-		_text(center.x-515,size.y-259,context,19,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
+		_box(Rect2(center.x-520,size.y-175,1040,49),PANEL)
+		_text(center.x-515,size.y-143,context,19,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
 	if book:
 		_codex(center)
 
@@ -160,23 +182,46 @@ func _draw_stats() -> void:
 
 	draw_set_transform(Vector2.ZERO)
 
+func _keycap(x: float, y: float, key: String) -> void:
+	var width := maxf(28,12+_font.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)
+	_box(Rect2(x,y+3,width,26),Color("90a1c3"),7)
+	_box(Rect2(x,y,width,26),PAPER,7)
+	_text(x,y+19,key,16,Color("152444"),width,HORIZONTAL_ALIGNMENT_CENTER)
+
 func _draw_bar(mid: float) -> void:
-	var y := size.y - 132.0
-	_box(Rect2(mid - 380, y, 760, 100), PANEL, 20)
-	for slot in range(1, 11):
-		var x := mid - 368 + (slot - 1) * 74
-		var color: Color = Ink.COLORS[slot]
-		var active := slot == selected
-		_box(Rect2(x, y + 10, 69, 80), ACCENT if active else Color("28394c"), 13)
-		_box(Rect2(x + 15, y + 29, 39, 24), color.darkened(0.37), 5)
-		_box(Rect2(x + 15, y + 21, 39, 19), color, 5)
-		draw_circle(Vector2(x + 34.5, y + 26), 9, color.darkened(0.23))
-		draw_circle(Vector2(x + 34.5, y + 23), 9, color.lightened(0.14))
-		_text(x, y + 79, str(slot % 10), 18, PANEL if active else PAPER, 69, HORIZONTAL_ALIGNMENT_CENTER)
-	_box(Rect2(mid-280,y-47,560,39),PANEL)
-	_text(mid-270,y-20,"%s     /     %s" % [piece,Ink.LABELS[selected]],19,PAPER,540,HORIZONTAL_ALIGNMENT_CENTER)
-	_box(Rect2(mid-492,y-96,984,42),PANEL)
-	_text(mid-485,y-67,controls,19,PAPER,970,HORIZONTAL_ALIGNMENT_CENTER)
+	var y := size.y-78
+	if building:
+		_box(Rect2(mid-443,y-72,886,63),PANEL,16)
+		_text(mid-422,y-34,piece,18,PAPER,193)
+		for slot in range(1,11):
+			var x := mid-220+(slot-1)*50
+			var color: Color = Ink.COLORS[slot]
+			var active := slot==selected
+			if active:
+				_box(Rect2(x-4,y-65,45,49),ACCENT,10)
+			_box(Rect2(x,y-57,37,32),color.darkened(0.35),5)
+			_box(Rect2(x,y-57,37,24),color,5)
+			draw_circle(Vector2(x+18.5,y-54),8,color.darkened(0.32))
+			draw_circle(Vector2(x+18.5,y-57),8,color.lightened(0.14))
+			_text(x,y-29,str(slot%10),14,PAPER if color.get_luminance()<0.55 else PANEL,37,HORIZONTAL_ALIGNMENT_CENTER)
+		_text(mid+281,y-34,Ink.LABELS[selected],17,MUTED,142,HORIZONTAL_ALIGNMENT_RIGHT)
+	var commands := controls.split("   ",false)
+	var total := 0.0
+	for command in commands:
+		var pair := command.strip_edges().split(" ",false,1)
+		if pair.size()<2:
+			continue
+		total += maxf(28,12+_font.get_string_size(pair[0],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+_font.get_string_size(pair[1],HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+28
+	_box(Rect2(mid-total/2-10,y,total+20,53),PANEL,17)
+	var x := mid-total/2+8
+	for command in commands:
+		var pair := command.strip_edges().split(" ",false,1)
+		if pair.size()<2:
+			continue
+		_keycap(x,y+12,pair[0])
+		x += maxf(28,12+_font.get_string_size(pair[0],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+8
+		_text(x,y+32,pair[1],17)
+		x += _font.get_string_size(pair[1],HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+20
 
 func set_menu(open: bool) -> void:
 	menu = open
@@ -257,9 +302,9 @@ func _button(stack: VBoxContainer, caption: String) -> Button:
 
 var book := false
 var tailoring := false
-var suit_label := ""
+var building := true
 var context := ""
-var rail_mode := false
+var panel_cache: Dictionary = {}
 
 func _codex(mid: Vector2) -> void:
 	var p := mid-Vector2(530,338)
@@ -282,3 +327,35 @@ func _codex(mid: Vector2) -> void:
 		"E   Board at south loop     W / S   Drive / brake     L   Switch     H   Whistle"]
 	for i in lines.size():
 		_text(p.x+55,p.y+127+i*40,lines[i],21,ACCENT if i in [0,3,6,10] else PAPER)
+
+var measuring := false
+var report := "F8    Sample frame times and draw calls"
+var frames := PackedFloat32Array()
+var peak_calls := 0
+var since := 0
+var previous := 0
+
+func begin_sample() -> void:
+	profiler = true
+	if DisplayServer.get_name()=="headless":
+		report = "Requires a window and GPU renderer"
+		return
+	frames.clear()
+	peak_calls = 0
+	since = Time.get_ticks_usec()
+	previous = since
+	measuring = true
+
+func _sample_frame() -> void:
+	var now := Time.get_ticks_usec()
+	var elapsed := (now-since)/1000000.0
+	frames.append((now-previous)*0.001)
+	previous = now
+	peak_calls = maxi(peak_calls,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+	report = "Sampling   ·   %.1f / 15 seconds" % elapsed
+	if elapsed>=15:
+		measuring = false
+		frames.sort()
+		var p95 := frames[floori(frames.size()*0.95)]
+		report = "%.1f FPS   /   p95 %.1f ms   /   peak %d calls" % [frames.size()/elapsed,p95,peak_calls]
+		print("BrickFrontier   ",report,"   ",get_viewport().get_window().size,"   ",RenderingServer.get_current_rendering_method())

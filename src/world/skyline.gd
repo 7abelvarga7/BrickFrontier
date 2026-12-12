@@ -30,5 +30,5 @@ func _ready() -> void:
 		torus.inner_radius = 32+i*3
 		k.shape(torus,Vector3.ZERO,Vector3(1,0.45,1),[K.WHITE,K.GOLD,K.SILVER][i],Vector3(0.22,0,0.31))
 	k.bake(ring).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ring.position = Vector3(54,29,-126)
+	ring.position = Vector3(43,24,-126)
 	ring.scale = Vector3.ONE*0.69

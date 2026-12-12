@@ -13,12 +13,15 @@ var rocket: Node3D
 var rover: Node3D
 var road := Color("465570")
 var world: Stream
+var walls := StaticBody3D.new()
+var skiff := Node3D.new()
 var beacon := Vector3(9,0,-16)
 var signs: Array[Label3D] = []
 var finish := ShaderMaterial.new()
 
 func _solid(p: Vector3, size: Vector3) -> void:
 	world.protected.append(AABB(p+position-size/2,size))
+	Stream.collider(walls,AABB(p-size/2,size))
 
 func lamp(p: Vector3, col: Color) -> void:
 	var bulb := OmniLight3D.new()
@@ -50,6 +53,8 @@ func shop(side: int, label: String, trim: Color) -> void:
 
 func populate(stream: Stream, planet := 0) -> void:
 	world = stream
+	add_child(walls)
+	road = [Color("465570"),Color("7e88a5"),Color("98483b"),Color("4b387e")][planet]
 	position.y = Terrain.GROUND*Grid.HEIGHT
 	finish.shader = K.Toy
 	for i in range(-10,12):
@@ -61,8 +66,8 @@ func populate(stream: Stream, planet := 0) -> void:
 			if i%3 == 0:
 				props.box(Vector3(4.81*side,0.23,i*2),Vector3(0.14,0.07,0.72),K.CYAN,Vector3.ZERO,true)
 	Print.add(self,"lane",Vector3(0,0.063,-5),Vector2(5,0.35),-K.X)
-	props.drum(Vector3(0,0.1,7),3.94,0.1,K.INK,Vector3.ZERO,false,-1,48)
-	Print.add(self,"pad",Vector3(0,0.18,7),Vector2.ONE*7.85,-K.X)
+	props.drum(Vector3(0,0.1,3.4),3.94,0.1,K.INK,Vector3.ZERO,false,-1,48)
+	Print.add(self,"pad",Vector3(0,0.18,3.4),Vector2.ONE*7.85,-K.X)
 	shop(-1,"REPAIRS",K.ORANGE)
 	shop(1,"SUPPLY",K.BLUE)
 	for side: int in [-1,1]:
@@ -124,7 +129,7 @@ func populate(stream: Stream, planet := 0) -> void:
 	props.drum(beacon+Vector3.UP*2,0.46,4,K.INK)
 	props.orb(beacon+Vector3.UP*4.2,Vector3.ONE*1.4,K.CYAN,true)
 	match planet:
-		1: road = Color("7e88a5")
+
 		2:
 			for i in 5:
 				var panel := Vector3(-17+i*7,3,-26)
@@ -137,6 +142,9 @@ func populate(stream: Stream, planet := 0) -> void:
 					var tip := Vector3(side*(19+i%2*3),5,i*5-12)
 					props.drum(tip-Vector3.UP*2.5,0.31,5,Color("8f42df"))
 					props.drum(tip,2.4,2.7,Color("f73fc7"),Vector3.ZERO,true,0.3,7)
+	if planet==0:
+		_coast()
+	_orbit()
 	props.bake(self,finish)
 	_starters()
 
@@ -151,7 +159,11 @@ func _starters() -> void:
 		var a := i*PI/2
 		k.box(Vector3(1.68*cos(a),1.75,1.68*sin(a)),Vector3(0.48,3.6,1.25),K.RED,Vector3(0,PI/2-a,0))
 	rocket = k.bake(self)
-	rocket.position = Vector3(0,0.32,-14)
+	rocket.position = Vector3(-7.6,0.2,-15.6)
+	add_child(skiff)
+	skiff.position = Vector3(0,1.82,-14)
+	const Plans := preload("res://src/vehicles/design.gd")
+	Plans.model(Plans.starter(3),skiff)
 	k = K.new()
 	k.box(Vector3(0,1.26,0),Vector3(3.1,0.97,4.6),K.WHITE)
 	k.box(Vector3(0,2.03,0),Vector3(2.87,1.06,2.52),K.INK)
@@ -177,3 +189,39 @@ func animate(point: Vector3, dt: float) -> int:
 		signs[i].visible = dist < (28 if i==0 else 10)
 		signs[i].text = "%s  ·  %d m" % [["Nova","Pax","Sol"][i],roundi(dist)]
 	return count
+
+const DOCKS := [Vector3(30,66,-23),Vector3(-37,68.4,-42),Vector3(7,63.6,-67)]
+
+func foundation(cell: Vector3i) -> bool:
+	if cell.y!=Terrain.GROUND-1:
+		return false
+	var base := Grid.macro(cell)
+	var patch := Rect2i(base.x,base.z,4,4)
+	return patch.intersects(Rect2i(-5,-21,10,44)) or patch.intersects(Rect2i(-16,-4,32,8)) or patch.intersects(Rect2i(-14,4,28,5))
+
+func _orbit() -> void:
+	var k := K.new()
+	for p: Vector3 in DOCKS:
+		k.drum(p+Vector3.LEFT*4+Vector3.UP*1.4,0.21,2.8,K.SILVER)
+		k.orb(p+Vector3.LEFT*4+Vector3.UP*3,Vector3.ONE*0.75,K.GOLD,true)
+		for i in 12:
+			k.drum(p+Vector3(3*cos(i*PI/6),0.09,3*sin(i*PI/6)),0.14,0.14,K.CYAN,Vector3.ZERO,true)
+	k.bake(self).position.y = -position.y
+
+func _coast() -> void:
+	# Accents inside the port are fused into the same static surface as the shops.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 137
+	for i in 156:
+		var side := -1 if i%2==0 else 1
+		var p := Vector3(side*rng.randf_range(6.1,18.6),0.12,rng.randf_range(8.9,20))
+		for j in 3:
+			props.box(p+Vector3(j*0.18,0.22,0),Vector3(0.14,rng.randf_range(0.37,0.78),0.16),Color("1c9544") if j%2 else Color("50c83f"),Vector3(0,0,(1-j)*0.39))
+		if i%6==0:
+			props.drum(p+Vector3.UP*0.66,0.26,0.14,K.GOLD if i%4 else K.WHITE)
+	for side: int in [-1,1]:
+		for i in 3:
+			var p := Vector3(side*(18+i*2),0,7-i*9)
+			props.drum(p+Vector3.UP*1.8,0.53,3.6,Color("734128"))
+			for n in 3:
+				props.drum(p+Vector3.UP*(4+n*1.84),3.1-n*0.62,3.98,Color("088250").lightened(n*0.11),Vector3.ZERO,false,0.62,8)

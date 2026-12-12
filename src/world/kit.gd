@@ -14,6 +14,7 @@ const Toy := preload("res://src/shaders/toy.gdshader")
 var pose := Transform3D.IDENTITY
 var _surface := SurfaceTool.new()
 var count := 0
+var _box := BoxMesh.new()
 
 func _init() -> void:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -37,7 +38,7 @@ func shape(mesh: PrimitiveMesh, pos: Vector3, size: Vector3, color: Color, rot :
 		_surface.add_index(base + i)
 
 func box(pos: Vector3, size: Vector3, color: Color, rot := Vector3.ZERO, glow := false) -> void:
-	shape(BoxMesh.new(),pos,size,color,rot,glow)
+	shape(_box,pos,size,color,rot,glow)
 
 func drum(pos: Vector3, radius: float, height: float, color: Color, rot := Vector3.ZERO, glow := false, top := -1.0, sides := 16) -> void:
 	var cylinder := CylinderMesh.new()

@@ -93,9 +93,16 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 					k.box(p+Vector3((i-1)*0.38,0,1.18),Vector3(0.26,0.14,0.1),K.CYAN,Vector3.ZERO,true)
 			"Drive","Steer","Gear":
 				var r := 0.47 if part.type=="Gear" else 0.86
-				k.drum(p,r,0.73,K.INK,K.Z)
-				k.drum(p,r*0.63,0.78,K.SILVER,K.Z)
-				k.drum(p,r*0.43,0.8,K.ORANGE,K.Z)
+				var rubber := K.new()
+				rubber.drum(Vector3.ZERO,r,0.73,K.INK,K.Z)
+				rubber.drum(Vector3.ZERO,r*0.63,0.78,K.SILVER,K.Z)
+				rubber.drum(Vector3.ZERO,r*0.43,0.8,K.ORANGE,K.Z)
+				for lug in 6:
+					var hub := Vector3(0,r*0.49,0).rotated(Vector3.RIGHT,lug*PI/3)
+					rubber.drum(hub,r*0.065,0.82,K.INK,K.Z)
+				var wheel := rubber.bake(root)
+				wheel.position = p
+				wheel.set_meta("axle",part.type)
 			"Spring": k.drum(p,0.24,0.73,K.GOLD)
 			"Lamp":
 				for side: int in [-1,1]:

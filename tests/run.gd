@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	root.size = Vector2i(1920,1080)
 	_grid_tests()
 	_ray_tests()
 	_mesh_tests()
@@ -25,6 +26,8 @@ func _run() -> void:
 	await _persistence()
 	await _flight()
 	await _rail_and_quests()
+	await _polish()
+	await _handling()
 	# Let the audio mixer release deferred playback handles on its next buffers.
 	await create_timer(0.25).timeout
 	print("BrickFrontier: %d checks, %d failures" % [_count, _failures])
@@ -329,5 +332,125 @@ func _rail_and_quests() -> void:
 	check(train.consist.size()==4 and train.vehicles.size()==4,"couple passenger wagon")
 	press(game,KEY_N)
 	check(game.sound.bank.size()==10 and game.sound.bank.jet.loop_end==22050,"generated PCM loop and sound bank")
+	game.free()
+	await process_frame
+
+func _polish() -> void:
+	var game := Main.instantiate() as Game
+	root.add_child(game)
+	game.world.configure(3,30)
+	check(await _settle(game.world,game.player.position),"audit port loaded")
+	await process_frame
+	var world := game.world
+	var parts := game.builder.Parts
+	var plate := Vector3i(6,40,17)
+	for kind in parts.KINDS.size():
+		var turn := Basis.IDENTITY
+		for axis: Vector3 in [Vector3.UP,Vector3.RIGHT,Vector3.BACK]:
+			turn = turn.rotated(axis,PI/2)
+			var item := parts.make(plate,kind,6,turn,1)
+			check(world.insert(item) and world.plate(plate)>0,"place %s rotated"%parts.KINDS[kind])
+			world.upload_parts()
+			check(world.remove_part(plate) and world.plate(plate)==0,"remove rotated part")
+	for i in parts.SIZES.size():
+		var shape := parts.make(plate,1,i,Basis.IDENTITY,1)
+		var span: Vector2i = parts.SIZES[i]
+		check(parts.footprint_cells(shape).size()==span.x*span.y,"footprint %d"%i)
+	check(world.insert(parts.make(Vector3i(1,33,15),9,4,Basis.IDENTITY,2)),"door fits")
+	var door := Vector3i(1,33,15)
+	check(world.toggle_door(door,game.player) and world.solid(door)==0 and world.plate(door)==2,"open door still targetable")
+	check(world.toggle_door(door,game.player) and world.solid(door)==2,"close door")
+	check(world.remove_part(door),"remove door")
+	check(Engine.max_fps==60 and ProjectSettings.get_setting("display/window/vsync/vsync_mode")==1,"60 cap and VSync by default")
+	check(not game.sky_env.fog_enabled and game.sky_env.tonemap_mode==Environment.TONE_MAPPER_ACES,"no foreground fog and ACES")
+	check(preload("res://src/shaders/toy.gdshader").get_shader_uniform_list().size()>0,"prop shader interface")
+	var camera := game.player.camera
+	for p: Vector3 in [game.player.position,game.port.rocket.global_position+Vector3.UP*11.6,game.skyline.ring.global_position,game.port.position+Vector3(10.5,7.22,1.57),game.port.position+Vector3(-10.5,7.22,1.57)]:
+		check(camera.is_position_in_frustum(p),"1080p composition %s"%p)
+	game.builder.aim()
+	var spot := game.builder.candidate.at as Vector3i
+	game.builder.clipboard = [parts.make(Vector3i.ZERO,1,0,Basis.IDENTITY,1),parts.make(Vector3i.RIGHT,1,0,Basis.IDENTITY,2)]
+	world.insert(parts.make(spot+Vector3i.RIGHT,1,0,Basis.IDENTITY,3))
+	check(not game.builder.paste() and world.plate(spot)==0,"overlap aborts whole paste")
+	world.remove_part(spot+Vector3i.RIGHT)
+	check(game.builder.paste() and game.builder.history(false) and world.plate(spot)==0,"paste and undo as group")
+	game.workshop(true)
+	press(game,KEY_4)
+	press(game,KEY_SPACE)
+	press(game,KEY_ENTER)
+	check(game.aboard and game.craft.design.size()==game.Design.starter(3).size()+1,"custom skiff assembled")
+	var slot := "audit_%d" % Time.get_ticks_usec()
+	check(game.save_world(slot),"in-vehicle save")
+	game.dismount()
+	check(game.load_world(slot) and game.aboard and game.craft.spaceworthy(),"restore pilot into ship")
+	check(await _settle(world,game.player.position),"vehicle restore ready")
+	for planet: int in [1,2,3,0]:
+		game.craft.position = Vector3(0,71,-14)
+		game.craft.landing = false
+		for i in 4:
+			await physics_frame
+		check(game.craft.orbit and game.travel(planet),"approach planet %d"%planet)
+		check(await _settle(world,game.player.position),"stream planet %d"%planet)
+		check(game.player.gravity==Terrain.GRAVITY[planet] and world.planet==planet,"local gravity and terrain")
+		check(not game.port.skiff.visible and game.craft.transform.is_finite(),"single skiff on approach")
+		check(world.edit(Vector3i(12,35,12),planet+1),"edit planet %d"%planet)
+	check(game.save_world(slot),"archive all planets")
+	check(game.load_world(slot) and game.planets.size()==4,"restore all planets")
+	for i in 4:
+		check(game.planets[i].edits[Vector3i(12,35,12)]==i+1,"distinct edits for planet %d"%i)
+	var dir := DirAccess.open("user://saves")
+	var corrupt := FileAccess.open("user://saves/"+slot+".sav",FileAccess.WRITE)
+	corrupt.store_32(0)
+	corrupt.close()
+	check(game.load_world(slot) and game.planets.size()==1,"recover backup if primary truncated")
+	dir.remove(slot+".sav")
+	dir.remove(slot+".bak")
+	game.free()
+	await process_frame
+
+func hold(key: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = key
+	e.physical_keycode = key
+	e.pressed = down
+	Input.parse_input_event(e)
+
+func _handling() -> void:
+	var game := Main.instantiate() as Game
+	root.add_child(game)
+	check(await _settle(game.world,game.player.position),"handling course streamed")
+	for index in 5:
+		var launch_at := Vector3(76,14,-13) if index==2 else Vector3(0,15,-14)
+		game.launch(index,launch_at)
+		var yaw := game.craft.rotation.y
+		hold(KEY_W,true)
+		if index in [3,4]:
+			hold(KEY_SPACE,true)
+		for i in 110:
+			await physics_frame
+			if i==50:
+				hold(KEY_A,true)
+		var ship := game.craft
+		check(ship.transform.is_finite() and ship.position.distance_to(launch_at)>8,"powered motion %d"%index)
+		check(absf(ship.rotation.y-yaw)>0.2,"steering %d"%index)
+		if index==2:
+			check(absf(ship.position.y-Terrain.WATER)<1.0,"speedboat stays afloat on river")
+		elif index in [1,3,4]:
+			check(ship.position.y>launch_at.y+4,"airborne %d"%index)
+		hold(KEY_A,false)
+		hold(KEY_SPACE,false)
+		hold(KEY_W,false)
+		game.dismount()
+		await process_frame
+	game.launch(3,Vector3(0,15,-14))
+	hold(KEY_SPACE,true)
+	for i in 172:
+		await physics_frame
+	hold(KEY_SPACE,false)
+	check(game.craft.orbit and game.travel(1),"rise through atmosphere with flight controls")
+	check(await _settle(game.world,game.player.position),"automatic approach streams destination")
+	for i in 380:
+		await physics_frame
+	check(absf(game.craft.position.y-game.craft.ride_height)<0.25 and absf(game.craft.linear_velocity.y)<0.5,"soft touchdown on Luna")
 	game.free()
 	await process_frame

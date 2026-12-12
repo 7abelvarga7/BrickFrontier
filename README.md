@@ -1,55 +1,87 @@
 # BrickFrontier
 
-Milestone 1 is a first-person creative sandbox. Start on the path facing the two towers. The ground, trees, gate and flags are made of editable bricks. The current tool places one-stud bricks three plates high in ten colors. The base layer stays solid.
+Explore Terra Port, assemble a vehicle one piece at a time, and link the beacons on four worlds. The project generates its models, decals, environments and sounds in Godot. The source tree contains no asset packs or compiled game binaries.
 
-## Run on Windows
+## Launch
 
-1. Extract the source ZIP or check out this branch. Import `project.godot` in standard Godot 4.3 or newer. The tested version is 4.7.2.
-2. Press **F5** to run the project. For a full-screen test, run the game in its own window with editor embedding disabled. You can also run `godot --path .` in the project root.
-3. Press **F11** on a 1920 × 1080 desktop. Confirm the HUD shows **Balanced / 1920 × 1080** and wait for **Ready**. Press **F3** to toggle the profiler. **Esc** opens the controls and graphics settings.
+Extract this branch's ZIP, import `project.godot` in standard Godot 4.7.2 and press **F5 in the editor**. From a terminal in the project root, run `godot --path .`. Play in a standalone window for full input capture. In the running game **F5 saves** and **F9 loads**. **M** opens the field guide. **Esc** brings up graphics options and a return-to-spawn button.
 
-## Controls
+## First trip
+
+1. Head down the avenue. Walk up to Nova outside the orange Repairs shop on the left and press **E**. Collect the three cyan power cells along the road.
+2. Stand by a cluster of crystals near either flag and press **X**. Walk to the glowing mast just right of the launchpad and press **E** for 25 studs and a flag.
+3. Press **E** beside the skiff on the round pad, or press **B**, **4**, **Enter** to launch your own. Hold **Space** until the orbital destination appears above 65 m. Release Space, cycle destinations with **O**, then press **Enter**. Let the skiff descend automatically. Space or Ctrl takes over vertical control.
+4. **E** disembarks. Scan and activate each world's relay to earn four flags. You can return to Terra by the same route. F5 records all visited worlds together.
+
+| World | Gravity | What to look for |
+| --- | ---: | --- |
+| Terra Port | 1.00 g | Blue-green ore, forest south, alpine mines north, canyons west and a river flowing east to the sea |
+| Luna Outpost | 0.25 g | Basalt craters, cobalt veins and a dark sky |
+| Pyros | 0.45 g | Red mesas, gold veins and a solar field |
+| Aurelia | 0.60 g | Violet ore, luminous plants and a ringed planet |
+
+There are three buildable orbital islands near **(30, −23)**, **(−37, −42)** and **(7, −67)** in X/Z coordinates. Approach a marker in the skiff and press **K** to dock. Exit in Creative to fly and build there. The local atmosphere and orbit share a grid. Selecting another world swaps the streamed terrain and starts an approach over its port.
+
+## Field controls
 
 | Input | Action |
 | --- | --- |
-| Mouse, WASD | Look and move |
-| Shift, Space | Sprint and jump |
-| F, then Space / Ctrl | Toggle flight, rise / descend |
-| Mouse wheel or 1–0 | Choose brick color |
-| Right click | Place at the translucent preview |
-| Left click | Break the brick under the crosshair |
-| Ctrl+Z, Ctrl+Y | Undo, redo |
-| Esc → Return to spawn | Return to the path without losing edits |
+| Mouse, WASD, Shift, Space | Look, move, sprint, jump or swim up |
+| V, F, Space / Ctrl | Change perspective, toggle Creative jetpack, ascend / descend |
+| E, X, U | Interact or board, scan, open the outfitter |
+| U then 1–5 | Change suit color, helmet, visor, emblem and jetpack. U closes the outfitter |
+| F6, C | Toggle Creative / Survival, craft eight parts from two ore |
+| H | Cycle clear, rain and snow. The day lasts 15 minutes |
+| Left / right mouse | Mine or remove a piece / place the hologram |
+| Q / Shift+Q, Tab | Cycle part type forward / back, change footprint |
+| R, T, G | Rotate around Y, X, Z |
+| Wheel or 1–0 | Select color |
+| Ctrl+C, Ctrl+V | Copy placed pieces within six studs and eighteen plates of the target, paste as one group |
+| Ctrl+Z, Ctrl+Y | Undo or redo in Creative |
+| F5 / F9 | Save or load a checkpoint |
+| F3, F8, F11 | Profiler, 15-second benchmark, fullscreen |
 
-Edits survive travel in this session. Closing the game clears them. File saves, more shapes, vehicles and survival are outside this milestone.
+Terrain uses 4×4 blocks. A stud is one horizontal unit. A plate is 0.4 units high and a brick is three plates. A shaped piece reserves its snapped footprint, including the empty portion of a slope. Arches have a passable opening. Target a door and use E to open or close it. Port foundations and the lowest terrain layer are protected.
 
-## Iris Xe benchmark
+Creative provides unlimited parts. Survival disables jetpack flight, blueprint duplication and undo. Mining yields ore, exposed veins also give crystals, and recovered parts return to inventory. The parked rover and skiff are free. A custom vehicle costs one crystal and one part per four attached components, rounded up. Falls can cost hearts. The checkpoint in `user://saves/frontier.sav` includes planet edits, the clipboard, vehicle plans, active vehicle, tracks, missions, outfit and inventory. A previous valid save is retained as `frontier.bak`. There is no autosave on ordinary exit.
 
-The targets are 60 FPS (16.67 ms per frame), fewer than 500 draw calls and under 3 GB of RAM on a 12th Gen i5 with Iris Xe and 16 GB RAM. They require a hardware measurement. The project uses Mobile rendering, disables VSync for measurement and leaves volumetric fog and SDFGI off.
+## Vehicles
 
-| Preset | Radius in chunks | 3D stud transition | Lighting and antialiasing |
-| --- | ---: | --- | --- |
-| Low | 10 | 7.2–12 studs | No shadows or AA |
-| Iris Xe Balanced (default) | 16 | 12–20 studs | Short directional shadows and FXAA |
-| High | 16 | 16.8–28 studs | Longer directional shadows and 2× MSAA |
+The starter rover is behind Supply on the right. **B** opens the workshop anywhere. Select **1** rover, **2** bush plane, **3** speedboat, **4** skiff or **5** helicopter. The speedboat starts on the eastern river when it is streamed. Other plans launch from the pad when it is in range.
 
-After the first load settles, record FPS, ms/frame and draw calls for 15 seconds facing the gate. Fly over it and continue straight for another 30 seconds. Compare the lowest sustained FPS while streaming with the stationary reading. Note stutters and the active chunk count. The HUD samples wall-clock frame time over roughly 300 ms. Its **Static** value is Godot-tracked static memory where available. Check the game process in Windows Task Manager for total working set. Exclude the editor process.
+| Workshop input | Action |
+| --- | --- |
+| Arrows and Page Up / Down | Move the attachment point in studs and plates |
+| A / D | Orbit the preview |
+| J / Shift+J | Cycle functional modules forward / back |
+| Q, Tab, C, R / T / G | Choose a building part, size, color and orientation |
+| Space / Delete | Attach at the cursor / remove the nearest part |
+| P | Attach the copied construction to the current plan |
+| Backspace | Restore the selected starter plan |
+| Enter / B | Launch / leave workshop |
 
-## Architecture
+A plan supports 128 parts and needs a seat and propulsion. Use a Core, Lift and Jet for orbital travel. Place modules thoughtfully. The workbench allows overlapping or disconnected pieces on one rigid body. Mass and center of mass include each attachment. W/S applies thrust or reverse, A/D steers, Shift boosts equipped craft. Use Space/Ctrl for lift or descent. Planes need forward airspeed. The vehicles use assisted upright handling and terrain height sampling. One active vehicle is kept at a time.
 
-- `src/core/` owns the plate grid and scene setup. A chunk spans 12 × 12 studs. A render page combines 4 × 4 chunks. The view loads whole pages touching the radius, so the active count varies with position.
-- `src/world/` builds deterministic terrain, removes hidden faces and merges top faces. Workers use immutable edit snapshots and a one-cell border. Only the main thread uploads meshes, at most one page per frame.
-- `src/shaders/` provides ABS highlights, seams, contact shading and the placement ghost. Nearby beveled studs share a mesh through MultiMesh batches. Analytic normal shading replaces distant stud geometry.
-- `src/player/` and `src/building/` share the live grid for collision and ray targeting. Changes apply immediately while meshes rebuild.
-- `src/ui/` contains the hotbar, graphics settings and profiler. `src/vehicles/` is reserved.
+## Rail
 
-## Verification
+The starter locomotive is on the south side of Terra Port near **(−20, 24)**. Turn around at spawn and head southwest. **E** boards or exits, **W** accelerates, **S** brakes, **H** whistles and **L** changes the nearby turnout. Gold rails mark the selected route. The siding ends at a buffer. Redeploy with the track tool to restart there or on the loop.
 
-Run both commands in the project root with Godot on PATH.
+1. Aim at a surface and press **N** to enter the track tool. **F** moves the starting point to your aim and **R** changes heading.
+2. Use **Q** to select straight, left, right, climb or descent. **Space** lays a section and advances the cursor. Straights are four studs long. A turn has a four-stud radius. Ramps change elevation by one brick.
+3. Start again at an existing joint with its original heading and lay a second outgoing section to make a switch. Routes are directional. Use **L** near the joint.
+4. **K** deploys at the joint nearest the cursor. **1** adds cargo, **2** adds passengers and **Delete** removes the last wagon. **N** returns to walking. The train supports up to eight cars.
+
+## Graphics and validation
+
+Forward+ defaults to VSync and a 60 FPS cap, FXAA, a 2048 shadow atlas, half-resolution SSAO, highlight glow and distant terrain haze. Godot offers two or four parallel shadow cascades. This project uses four cascades with three split boundaries. SSR is optional. **Esc** offers Low (10 chunks), Balanced (16) and High (16 with 2× MSAA), VSync On / Adaptive / Off, and a renderer restart. Switching renderer uses a separate resume checkpoint. A direct Mobile launch also works with `godot --path . --rendering-method mobile`.
+
+Run these in the project root.
 
 ```sh
 godot --headless --path . --quit
 godot --headless --path . --script tests/run.gd
 ```
 
-The runner exits with a nonzero status on failed checks. It exercises grid boundaries, face winding and culling, seams, background work, live scene controls, collision, placement, undo/redo and streaming. Headless runs cannot measure rendered FPS or verify the final GPU image.
+The suite exercises grid math, meshing, seam and worker behavior, collision, saves and backup recovery, all four worlds, powered vehicle handling, a skiff launch and landing, a complete rail lap, a switched siding, mission rewards and camera projection. Headless tests run without a graphics device.
+
+For an Iris Xe measurement, use a standalone 1920×1080 window, Balanced, VSync On. Wait for **F3** to report Ready, then press **F8**. Repeat while flying across the landscape. F8 reports average FPS, 95th percentile frame time and peak draw calls. The goals are 60 FPS, fewer than 500 draw calls and less than 3 GB total RAM. Use Task Manager for working set. Godot's static allocation counter covers only part of process memory.

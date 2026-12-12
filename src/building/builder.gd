@@ -7,7 +7,7 @@ const Stream := preload("res://src/world/stream.gd")
 const Ray := preload("res://src/building/ray.gd")
 const Parts := preload("res://src/building/parts.gd")
 const Kit := preload("res://src/world/kit.gd")
-const REACH := 26.0
+const REACH := 30.0
 const MAX_HISTORY := 256
 signal changed(placed: bool)
 
