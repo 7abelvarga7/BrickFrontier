@@ -1,0 +1,197 @@
+extends SceneTree
+
+const Grid := preload("res://src/core/grid.gd")
+const Terrain := preload("res://src/world/terrain.gd")
+const Job := preload("res://src/world/mesh_job.gd")
+const Ink := preload("res://src/world/palette.gd")
+const Stream := preload("res://src/world/stream.gd")
+const Ray := preload("res://src/building/ray.gd")
+const Game := preload("res://src/core/game.gd")
+const Main := preload("res://main.tscn")
+
+var _count := 0
+var _failures := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	_grid_tests()
+	_ray_tests()
+	_mesh_tests()
+	_seam_tests()
+	await _stream_tests()
+	await _scene_tests()
+	print("BrickFrontier: %d checks, %d failures" % [_count, _failures])
+	quit(1 if _failures else 0)
+
+func check(ok: bool, label: String) -> void:
+	_count += 1
+	if not ok:
+		_failures += 1
+		push_error("FAIL: " + label)
+
+func _grid_tests() -> void:
+	check(is_equal_approx(Grid.HEIGHT, 1.2) and Grid.BRICK_PLATES == 3, "three plates per brick")
+	for y in range(-Grid.LAYERS, Grid.LAYERS + 1):
+		var point := Vector3(-0.1, y * Grid.HEIGHT, 0)
+		check(Grid.brick_at(point) == Vector3i(-1, y, 0), "brick boundary %d" % y)
+		check(Grid.plate_at(point).y == 3 * y, "plate boundary %d" % y)
+		check(Grid.brick_at(point - Vector3.UP * 0.0001).y == y - 1, "below boundary %d" % y)
+		var cell := Vector3i(y, y, -y)
+		check(Grid.brick_at(Grid.center(cell)) == cell, "center roundtrip")
+	check(Grid.chunk_at(Vector2i(-1, -13)) == Vector2i(-1, -2), "signed chunks")
+	check(Grid.chunk_at(Vector2i(-12, 12)) == Vector2i(-1, 1), "exact chunk border")
+	for x in range(-100, 101):
+		var p := Vector2i(x, -x)
+		var local := p - Grid.origin(Grid.page_at(p))
+		check(local.x >= 0 and local.y >= 0 and local.x < Grid.PAGE and local.y < Grid.PAGE, "local page coordinates")
+	check(Grid.dirty_pages(Vector3i.ZERO).size() == 1, "interior edit")
+	check(Grid.dirty_pages(Vector3i(-24, 1, -24)).size() == 3, "corner edits dirty only face neighbors")
+	var pages := Grid.pages_in_view(Vector2i.ZERO, 16)
+	check(pages.front() == Vector2i.ZERO and pages.size() < 100, "nearest page first and bounded batch count")
+	for offset: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		check(pages.has(Grid.page_at(offset * 16 * Grid.CHUNK)), "16-chunk coverage")
+
+func _ray_tests() -> void:
+	var sample := func(c: Vector3i) -> int: return Ink.RED if c == Vector3i.ZERO else 0
+	var down := Ray.cast(Vector3(0.5, 4.0, 0.5), Vector3.DOWN, 3.0, sample)
+	check(down != null and down.normal == Vector3i.UP and down.id == Ink.RED, "cast through plates")
+	var side := Ray.cast(Vector3(-2, 0.5, 0.2), Vector3.RIGHT, 2.0, sample)
+	check(side != null and side.normal == Vector3i.LEFT, "side snap from negative x")
+	check(Ray.cast(Vector3(-2, 0.5, 0.2), Vector3.RIGHT, 1.99, sample) == null, "finite reach")
+	check(Ray.cast(Vector3.ONE, Vector3.ZERO, 10.0, sample) == null, "zero ray")
+
+func _mesh_tests() -> void:
+	var job := Job.new(Vector2i.ZERO)
+	job.terrain = Terrain.new(Vector2i.ZERO)
+	job.terrain.cells[Terrain.index(5, 1, 5)] = Ink.BLUE
+	job.terrain.cells[Terrain.index(6, 1, 5)] = Ink.BLUE
+	job.terrain.top = 2
+	job.mesh_cells()
+	check(job.indices.size() == 9 * 6, "two bricks share a culled face and one merged lid")
+	check(job.vertices.size() == job.colors.size() and job.vertices.size() == job.normals.size(), "channel lengths")
+	check(job.studs.size() == 1 and job.studs.values()[0].size() == 32, "two stud transforms")
+	var winding := true
+	for i in range(0, job.indices.size(), 3):
+		var a := job.vertices[job.indices[i]]
+		var b := job.vertices[job.indices[i+1]]
+		var c := job.vertices[job.indices[i+2]]
+		winding = winding and (b - a).cross(c - a).dot(job.normals[job.indices[i]]) < 0.0
+	check(winding, "clockwise triangles on all six sides")
+	check(job.make_mesh().get_surface_count() == 1, "single mesh surface per page")
+	var boundary := Job.new(Vector2i.ZERO)
+	boundary.terrain = Terrain.new(Vector2i.ZERO)
+	boundary.terrain.cells[Terrain.index(0, 1, 1)] = Ink.RED
+	boundary.terrain.cells[Terrain.index(-1, 1, 1)] = Ink.GOLD
+	boundary.terrain.top = 2
+	boundary.mesh_cells()
+	check(boundary.indices.size() == 5 * 6, "border face culled against padded neighbor")
+
+func _seam_tests() -> void:
+	var center := Terrain.new(Vector2i.ZERO)
+	var right := Terrain.new(Vector2i.RIGHT)
+	var same := Terrain.new(Vector2i.ZERO)
+	center.generate({})
+	right.generate({})
+	same.generate({})
+	check(center.cells == same.cells, "deterministic terrain")
+	var matches := true
+	for y in Grid.LAYERS:
+		for z in Grid.PAGE:
+			for x: int in [Grid.PAGE - 1, Grid.PAGE]:
+				if center.cells[Terrain.index(x, y, z)] != right.cells[Terrain.index(x - Grid.PAGE, y, z)]:
+					matches = false
+	check(matches, "neighbor storage agrees on both sides of the seam")
+	var north := Terrain.new(Vector2i.UP)
+	north.generate({})
+	var eave := Vector3i(6, Terrain.GROUND + 9, Terrain.GATE_Z - 3)
+	check(center.sample(eave) == Ink.RED and north.sample(eave) == Ink.RED, "gate roof meets its halo")
+
+func _settle(world: Stream, point: Vector3) -> bool:
+	var deadline := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline:
+		world.advance(point)
+		if world.is_settled():
+			return true
+		await process_frame
+	return false
+
+func _stream_tests() -> void:
+	var world := Stream.new()
+	root.add_child(world)
+	var near := Vector3(23.5, 8, 0.5)
+	world.configure(2, 12.0)
+	check(await _settle(world, near), "threaded near pages ready")
+	var cell := Vector3i(23, Grid.LAYERS - 1, 0)
+	check(world.edit(cell, Ink.RED), "place at top layer")
+	check(world.block(cell) == Ink.RED, "edit visible immediately")
+	world.advance(near)
+	check(world.edit(cell, Ink.BLUE), "edit during pending job")
+	check(await _settle(world, near) and world.block(cell) == Ink.BLUE, "latest revision wins")
+	check(world._pages[Vector2i.RIGHT].terrain.sample(cell) == Ink.BLUE, "neighbor halo refreshed")
+	check(not world.edit(Vector3i(0, 0, 0), 0) and not world.edit(cell + Vector3i.UP, Ink.RED), "protected floor and ceiling")
+	check(await _settle(world, Vector3(770, 10, -300)) and world.block(cell) == Grid.UNKNOWN, "far pages evicted")
+	check(await _settle(world, near) and world.block(cell) == Ink.BLUE, "edits survive streaming")
+	world.advance(Vector3(-400, 10, 400))
+	world.free()
+	await process_frame
+
+func _scene_tests() -> void:
+	var game := Main.instantiate() as Game
+	root.add_child(game)
+	check(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "mobile", "Mobile project")
+	check(game.world.radius == 16 and game.hud.preset == 1, "Balanced default")
+	check(await _settle(game.world, game.player.position), "default view loaded")
+	await process_frame
+	var world := game.world
+	print("Balanced: %d chunks, %d page meshes, %d near stud batches" % [world.active_chunks(), world._pages.size(), world._near.size()])
+	check(world._near.size() > 0 and world._near.size() <= 25, "stud LOD bounded")
+	check(world.active_chunks() >= 800 and world._pages.size() < 100, "full view batching")
+	check(game._loaded and game.player.position.is_equal_approx(Terrain.SPAWN), "safe spawn")
+	var flag := Vector3(10, (Terrain.GROUND + 16) * Grid.HEIGHT, Terrain.GATE_Z)
+	check(game.player.camera.is_position_in_frustum(flag), "spawn frames the landmark")
+	check(not game.sky_env.sdfgi_enabled and not game.sky_env.volumetric_fog_enabled, "Mobile lighting")
+	check(Stream.Plastic.get_shader_uniform_list().size() >= 3, "plastic shader compiles")
+	check(game.builder.preview.material_override.shader.get_shader_uniform_list().size() > 0, "ghost shader compiles")
+	var builder := game.builder
+	builder.aim()
+	check(builder.target != null and builder.preview.visible, "spawn looks at a buildable face")
+	if builder.target:
+		var spot := builder.target.cell + builder.target.normal
+		check(builder.build(true) and world.block(spot) == Ink.RED, "placement through live camera")
+		check(builder.build(false) and world.block(spot) == 0, "break new brick")
+		check(builder.history(false) and world.block(spot) == Ink.RED, "undo break")
+		check(builder.history(true) and world.block(spot) == 0, "redo break")
+		builder.select(0)
+		check(builder.slot == 10, "hotbar wraps")
+	var player := game.player
+	check(player.occupies(Grid.brick_at(player.position)), "player footprint")
+	var wall := Grid.brick_at(player.position) + Vector3i.RIGHT * 2
+	world.edit(wall, Ink.GOLD)
+	player.move_body(Vector3.RIGHT * 6)
+	check(is_equal_approx(player.position.x, wall.x - player.HALF_WIDTH), "swept wall collision")
+	player.reset()
+	world.edit(wall, Grid.EMPTY)
+	player.move_body(Vector3.DOWN * 8)
+	check(player.grounded and player.position.is_equal_approx(Terrain.SPAWN), "no tunnelling through floor")
+	player.jump()
+	player.step(1.0 / 60)
+	check(player.position.y > Terrain.SPAWN.y, "ground jump")
+	player.toggle_flight()
+	player.step(1.0 / 60)
+	check(player.flying and is_zero_approx(player.velocity.y), "flight hovers")
+	game._menu(true)
+	check(game.hud.menu and not builder.visible, "settings pause building")
+	game.hud._buttons[0].pressed.emit()
+	check(world.radius == 10 and not game.sun.shadow_enabled, "low preset via UI")
+	game.hud._buttons[2].pressed.emit()
+	check(world.radius == 16 and world.stud_end == 28.0 and game.sun.shadow_enabled, "high preset via UI")
+	game.hud.resume_requested.emit()
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_F3
+	game._unhandled_input(key)
+	check(not game.hud.profiler and not game.hud.menu, "F3 and resume")
+	game.free()
+	await process_frame

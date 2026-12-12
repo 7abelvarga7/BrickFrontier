@@ -1,0 +1,101 @@
+extends RefCounted
+
+const Grid := preload("res://src/core/grid.gd")
+const Terrain := preload("res://src/world/terrain.gd")
+const Ink := preload("res://src/world/palette.gd")
+
+var page: Vector2i
+var task_id := -1
+var terrain: Terrain
+var studs: Dictionary = {}
+var vertices := PackedVector3Array()
+var normals := PackedVector3Array()
+var colors := PackedColorArray()
+var indices := PackedInt32Array()
+var _palette := Ink.linear()
+
+func _init(key: Vector2i) -> void:
+	page = key
+
+# Called only by the owning worker. No nodes, rendering APIs or shared edits.
+func run(snapshot: Dictionary) -> void:
+	terrain = Terrain.new(page)
+	terrain.generate(snapshot)
+	mesh_cells()
+
+func mesh_cells() -> void:
+	var data := terrain.cells
+	for y in terrain.top:
+		for z in Grid.PAGE:
+			var run := 0
+			var top_color := 0
+			var row := Terrain.index(0, y, z)
+			for x in Grid.PAGE:
+				var i := row + x
+				var id := data[i]
+				var lid := id if id and (y + 1 == terrain.top or data[i + Terrain.AREA] == 0) else 0
+				if lid != top_color:
+					if top_color:
+						_top(run, x, y, z, top_color)
+					run = x
+					top_color = lid
+				if not id:
+					continue
+				# Do not emit any buried faces, including those across page borders.
+				var p := Vector3(x, y * Grid.HEIGHT, z)
+				var tint := _palette[id]
+				if not data[i - 1]:
+					_quad(p, Vector3.UP * Grid.HEIGHT, Vector3.BACK, Vector3.LEFT, tint)
+				if not data[i + 1]:
+					_quad(p + Vector3.RIGHT, Vector3.BACK, Vector3.UP * Grid.HEIGHT, Vector3.RIGHT, tint)
+				if not data[i - Terrain.WIDTH]:
+					_quad(p, Vector3.RIGHT, Vector3.UP * Grid.HEIGHT, Vector3.FORWARD, tint)
+				if not data[i + Terrain.WIDTH]:
+					_quad(p + Vector3.BACK, Vector3.UP * Grid.HEIGHT, Vector3.RIGHT, Vector3.BACK, tint)
+				if y > 0 and not data[i - Terrain.AREA]:
+					_quad(p, Vector3.BACK, Vector3.RIGHT, Vector3.DOWN, tint)
+			if top_color:
+				_top(run, Grid.PAGE, y, z, top_color)
+
+func _top(first: int, end: int, y: int, z: int, id: int) -> void:
+	var level := (y + 1) * Grid.HEIGHT
+	var tint := _palette[id]
+	_quad(Vector3(first, level, z), Vector3.RIGHT * (end - first), Vector3.BACK, Vector3.UP, tint)
+	for x in range(first, end):
+		var key := Grid.chunk_at(terrain.start + Vector2i(x, z))
+		if not studs.has(key):
+			studs[key] = PackedFloat32Array()
+		# MultiMesh's 3x4 row-major transform followed by linear RGBA.
+		var buffer: PackedFloat32Array = studs[key]
+		buffer.append_array(PackedFloat32Array([
+			1, 0, 0, x + 0.5, 0, 1, 0, level, 0, 0, 1, z + 0.5,
+			tint.r, tint.g, tint.b, 1
+		]))
+
+func _quad(p: Vector3, u: Vector3, v: Vector3, normal: Vector3, color: Color) -> void:
+	var base := vertices.size()
+	vertices.append(p)
+	vertices.append(p + u)
+	vertices.append(p + u + v)
+	vertices.append(p + v)
+	for j in 4:
+		normals.append(normal)
+		colors.append(color)
+	indices.append(base)
+	indices.append(base + 1)
+	indices.append(base + 2)
+	indices.append(base)
+	indices.append(base + 2)
+	indices.append(base + 3)
+
+func make_mesh() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if not indices.is_empty():
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_INDEX] = indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
