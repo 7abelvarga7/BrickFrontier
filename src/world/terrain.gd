@@ -4,9 +4,16 @@ const Grid := preload("res://src/core/grid.gd")
 const Ink := preload("res://src/world/palette.gd")
 const WIDTH := Grid.PAGE + 2
 const AREA := WIDTH * WIDTH
-const GROUND := 5
+const GROUND := 11
 const SPAWN := Vector3(0.0, GROUND * Grid.HEIGHT, 15.5)
-const GATE_Z := -45
+const SEA := 9.45
+const WATER := SEA * Grid.HEIGHT
+const MEADOW := 0
+const WOOD := 1
+const ALPINE := 2
+const DUNES := 3
+const COAST := 4
+var planet := 0
 
 # Each worker owns a padded page. The one-cell border is sampled in world
 # coordinates, including edits, so a worker never has to read a neighbor.
@@ -28,13 +35,28 @@ static func index(x: int, y: int, z: int) -> int:
 func sample(cell: Vector3i) -> int:
 	return cells[index(cell.x - start.x, cell.y, cell.z - start.y)]
 
+static func biome(x: int, z: int) -> int:
+	if Vector2(x,z).length()<48:
+		return MEADOW
+	if x>55 and absf(sin(x*0.007)*26+z)<14 or x > 157+45*sin(z*0.027):
+		return COAST
+	if z < -76+sin(x*0.042)*23:
+		return ALPINE
+	if x < -80 + 19*cos(z*0.02):
+		return DUNES
+	return WOOD if z>46 or x>39 or x < -40 else MEADOW
+
 func _height(x: int, z: int) -> int:
 	x = x & ~3
 	z = z & ~3
-	var rim := smoothstep(37.0, 75.0, Vector2(x, z).length())
-	var hills := _noise.get_noise_2d(x, z)
-	var ridge := maxf(0.0, _noise.get_noise_2d(0.45 * x + 90, 0.45 * z) + 0.05)
-	return GROUND + roundi(rim * (2.0 + 6.0 * hills + 24.0 * ridge * ridge))
+	var rim := smoothstep(39.0,74.0,Vector2(x,z).length())
+	var hills := _noise.get_noise_2d(x,z)
+	var level := 2.0+6.0*hills
+	match biome(x,z):
+		COAST: level = -6.0+2*hills
+		ALPINE: level = 9+24*absf(hills)+9*absf(_noise.get_noise_2d(x*0.45,z*0.45))
+		DUNES: level = 1+floor(12*smoothstep(-0.3,0.17,hills))
+	return GROUND+roundi(rim*level)
 
 func _write(x: int, y: int, z: int, color: int) -> void:
 	var dx := x - start.x
@@ -45,16 +67,30 @@ func _write(x: int, y: int, z: int, color: int) -> void:
 	top = maxi(top, y + 1)
 
 func generate(edits: Dictionary) -> void:
-	for z in range(start.y - 1, start.y + Grid.PAGE + 1):
-		for x in range(start.x - 1, start.x + Grid.PAGE + 1):
-			var height := clampi(_height(x, z), 2, Grid.LAYERS - 12)
-			var i := index(x - start.x, 0, z - start.y)
-			top = maxi(top, height)
-			for y in height - 1:
-				cells[i + y * AREA] = Ink.SOIL if y < height - 2 else Ink.CLAY
-			var shade := _noise.get_noise_2d((x & ~3) * 5.0, (z & ~3) * 5.0)
+	# Generate a column once per 4×4 block, clipping its padded halo.
+	for mz in range(start.y-4,start.y+Grid.PAGE+4,4):
+		for mx in range(start.x-4,start.x+Grid.PAGE+4,4):
+			var height := clampi(_height(mx,mz),2,Grid.LAYERS-12)
+			top = maxi(top,height)
+			var region := biome(mx,mz)
+			var shade := _noise.get_noise_2d(mx*5,mz*5)
 			var turf := Ink.FERN if shade < -0.19 else (Ink.MOSS if shade > 0.28 else Ink.GRASS)
-			cells[i + (height - 1) * AREA] = turf
+			if region==DUNES or height<=10:
+				turf = Ink.SAND
+			elif region==ALPINE:
+				turf = Ink.WHITE if height>27 else Ink.STONE
+			var tunnel := absi(mz+100+roundi(sin(mx*0.046)*8))<6 or absf(_noise.get_noise_2d(mx*1.7+84,mz*1.7))<0.115
+			for y in height:
+				var value := turf if y==height-1 else (Ink.CLAY if region==DUNES else Ink.SOIL)
+				if height>15 and tunnel:
+					if y>=11 and y<15:
+						continue
+					if y==10 or y==15:
+						value = Ink.AZURE if shade>0.17 else Ink.SLATE
+				for dz in range(maxi(-1,mz-start.y),mini(Grid.PAGE+1,mz-start.y+4)):
+					var row := index(0,y,dz)
+					for dx in range(maxi(-1,mx-start.x),mini(Grid.PAGE+1,mx-start.x+4)):
+						cells[row+dx] = value
 	_grove()
 	for cell: Vector3i in edits:
 		_write(cell.x, cell.y, cell.z, edits[cell])
@@ -69,7 +105,9 @@ func _grove() -> void:
 			if (absi(x) < 18 and absi(z) < 27) or (absi(x) < 9 and absi(z) < 38):
 				continue
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)
-			if bits % 5 == 0:
+			if y<=10 or biome(x & ~3,z & ~3) in [DUNES,ALPINE]:
+				continue
+			if bits % (2 if biome(x,z)==WOOD else 5) == 0:
 				_tree(x, y, z, 4 + ((bits >> 7) & 1))
 			elif bits % 3 == 0:
 				_write(x, y, z, Ink.GOLD if (bits & 1) else Ink.RED)

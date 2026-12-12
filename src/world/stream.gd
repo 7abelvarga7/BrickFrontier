@@ -250,3 +250,41 @@ func upload_parts() -> void:
 			mat.roughness = 0.08
 			glass.bake(group,mat)
 	rebuilt.clear()
+
+var planet := 0
+
+func snapshot() -> Dictionary:
+	# Only persist the owner of a terrain cell, never its seam copies.
+	var edits: Dictionary = {}
+	for key: Vector2i in _edits:
+		for c: Vector3i in _edits[key]:
+			if Grid.page_at(Vector2i(c.x,c.z))==key:
+				edits[c] = _edits[key][c]
+	return {"edits":edits,"parts":parts.duplicate(true)}
+
+func restore(data: Dictionary, id: int) -> void:
+	_exit_tree()
+	for key: Vector2i in _pages.keys():
+		_unload(key)
+	for batch: Node3D in batches.values():
+		batch.queue_free()
+	batches.clear()
+	rebuilt.clear()
+	_wanted.clear()
+	_pending.clear()
+	_dirty.clear()
+	_edits.clear()
+	_focus = Vector2i.MAX
+	planet = id
+	var edits: Dictionary = data.get("edits",{})
+	for cell: Vector3i in edits:
+		for page in Grid.dirty_pages(cell):
+			if not _edits.has(page):
+				_edits[page] = {}
+			_edits[page][cell] = edits[cell]
+	parts = data.get("parts",{}).duplicate(true)
+	occupied.clear()
+	for at: Vector3i in parts:
+		for cell in Parts.footprint_cells(parts[at]):
+			occupied[cell] = at
+		rebuilt[Grid.chunk_at(Vector2i(at.x,at.z))] = true

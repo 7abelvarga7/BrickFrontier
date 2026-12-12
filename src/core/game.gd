@@ -6,6 +6,16 @@ const Player := preload("res://src/player/controller.gd")
 const Builder := preload("res://src/building/builder.gd")
 const Hud := preload("res://src/ui/hud.gd")
 
+const Archive := preload("res://src/core/archive.gd")
+const Terrain := preload("res://src/world/terrain.gd")
+var climate := preload("res://src/world/climate.gd").new()
+var planets: Dictionary = {}
+var survival := false
+var ore := 0
+var gems := 0
+var stock := 10
+var message_time := 0.0
+var restoring := false
 var port := preload("res://src/world/port.gd").new()
 var skyline := preload("res://src/world/skyline.gd").new()
 var world := Stream.new()
@@ -22,6 +32,7 @@ func _ready() -> void:
 	add_child(port)
 	port.populate(world)
 	add_child(skyline)
+	add_child(climate)
 	Engine.max_fps = 60
 	player.world = world
 	add_child(player)
@@ -47,6 +58,8 @@ func _sync(mode: int) -> void:
 
 func _renderer() -> void:
 	if DisplayServer.get_name()=="headless":
+		return
+	if not save_world():
 		return
 	var method := "mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "forward_plus"
 	OS.set_restart_on_exit(true,PackedStringArray(["--rendering-method",method,"--path",ProjectSettings.globalize_path("res://")]))
@@ -122,15 +135,21 @@ func _process(delta: float) -> void:
 	world.advance(player.position)
 	if not _loaded and world.block(Grid.brick_at(player.position)) != Grid.UNKNOWN:
 		# Spawn on the highest brick if the player built over the start point.
-		var cell := Grid.brick_at(player.position)
-		for y in range(Grid.LAYERS - 1, -1, -1):
-			cell.y = y
-			if world.block(cell) > 0:
-				player.position.y = (y + 1) * Grid.HEIGHT
-				break
+		if not restoring:
+			var cell := Grid.plate_at(player.position)
+			for y in range(Grid.LAYERS*3-1,-1,-1):
+				cell.y = y
+				if world.plate(cell)>0:
+					player.position.y = (y+1)*Grid.PLATE_HEIGHT
+					break
+		restoring = false
 		_loaded = true
 	skyline.position = player.camera.global_position
 	if _loaded and not hud.menu:
+		climate.step(delta,player.position,sun,sky_env,skyline,port)
+		message_time -= delta
+		if message_time<=0:
+			hud.notice = ""
 		hud.gold += port.animate(player.position,delta)
 		hud.heading = -player.rotation.y
 		hud.point = Vector2(player.position.x,player.position.z)
@@ -140,7 +159,13 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _loaded and not hud.menu:
+		var fall := -player.velocity.y
 		player.step(delta)
+		if survival and player.grounded and fall>24:
+			hud.hearts -= 1
+			if hud.hearts<=0:
+				hud.hearts = 5
+				_reset()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -162,16 +187,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.look(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
-			MOUSE_BUTTON_LEFT: builder.build(false)
-			MOUSE_BUTTON_RIGHT: builder.build(true)
+			MOUSE_BUTTON_LEFT: _build(false)
+			MOUSE_BUTTON_RIGHT: _build(true)
 			MOUSE_BUTTON_WHEEL_UP: builder.select(builder.slot - 1)
 			MOUSE_BUTTON_WHEEL_DOWN: builder.select(builder.slot + 1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_F: player.toggle_flight()
+			KEY_F:
+				if not survival:
+					player.toggle_flight()
+			KEY_F5: save_world()
+			KEY_F9: load_world()
+			KEY_F6:
+				survival = not survival
+				_mode()
+			KEY_H:
+				climate.set_weather((climate.weather+1)%3)
+				tell(["Clear weather","Rain","Snow"][climate.weather])
+			KEY_C:
+				if event.ctrl_pressed and not survival:
+					tell("Copied %d pieces around the cursor" % builder.copy_nearby())
+				else:
+					craft()
 			KEY_V:
-				player.third = not player.third
-				player.view()
+				if event.ctrl_pressed and not survival:
+					tell("Blueprint built" if builder.paste() else "Aim at a clear surface with a copied blueprint")
+				else:
+					player.third = not player.third
+					player.view()
 			KEY_Q: builder.kind = wrapi(builder.kind+(-1 if event.shift_pressed else 1),0,builder.Parts.KINDS.size())
 			KEY_TAB: builder.size_id = (builder.size_id+1)%8
 			KEY_R: builder.rotate_part(Vector3.UP)
@@ -179,9 +222,104 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_G: builder.rotate_part(Vector3.BACK)
 			KEY_SPACE: player.jump()
 			KEY_Z, KEY_Y:
-				if event.ctrl_pressed:
+				if event.ctrl_pressed and not survival:
 					builder.history(event.keycode == KEY_Y or event.shift_pressed)
 			KEY_0: builder.select(10)
 			_:
 				if event.keycode >= KEY_1 and event.keycode <= KEY_9:
 					builder.select(event.keycode - KEY_0)
+
+func tell(text: String) -> void:
+	hud.notice = text
+	message_time = 4
+	hud.queue_redraw()
+
+func _mode() -> void:
+	builder.reset_history()
+	hud.mode = "SURVIVAL" if survival else "CREATIVE"
+	if survival:
+		player.flying = false
+	tell(hud.mode+"    ·    "+inventory())
+
+func inventory() -> String:
+	return "%d ore     %d crystals     %d parts     C  Craft" % [ore,gems,stock]
+
+func craft() -> void:
+	if survival and ore>=2:
+		ore -= 2
+		stock += 8
+	tell(inventory())
+
+func _build(place: bool) -> void:
+	if survival and place and stock<1:
+		tell("Mine two blocks and press C to craft parts")
+		return
+	builder.aim()
+	if not builder.target:
+		return
+	var id := builder.target.id
+	var placed := world.occupied.has(builder.target.cell)
+	if builder.build(place) and survival:
+		if place:
+			stock -= 1
+		elif placed:
+			stock += 1
+		else:
+			ore += 1
+			if id==builder.Ink.AZURE:
+				gems += 1
+		tell(inventory())
+
+func capture() -> void:
+	var state := world.snapshot()
+	var remaining: Array[bool] = []
+	for coin in port.coins:
+		remaining.append(coin.visible)
+	state.coins = remaining
+	planets[world.planet] = state
+
+func save_world(slot := "frontier") -> bool:
+	capture()
+	var state := {"planet":world.planet,"worlds":planets,"point":player.position,"yaw":player.rotation.y,
+		"pitch":player.camera.rotation.x,"flying":player.flying,"time":climate.time,"weather":climate.weather,
+		"gold":hud.gold,"hearts":hud.hearts,"flags":hud.flags,"survival":survival,"ore":ore,"gems":gems,
+		"stock":stock,"blueprint":builder.clipboard}
+	var ok := Archive.write(state,slot)
+	tell("World and blueprint saved" if ok else "Could not save world")
+	return ok
+
+func visit(id: int) -> void:
+	var state: Dictionary = planets.get(id,{})
+	world.restore(state,id)
+	builder.reset_history()
+	if state.has("coins"):
+		for i in port.coins.size():
+			port.coins[i].visible = state.coins[i]
+	player.reset()
+	_loaded = false
+
+func load_world(slot := "frontier") -> bool:
+	var state := Archive.read(slot)
+	if not state.has("worlds") or not state.has("point"):
+		tell("No readable save found")
+		return false
+	planets = state.worlds
+	visit(state.planet)
+	player.position = state.point
+	player.rotation.y = state.yaw
+	player.camera.rotation.x = state.pitch
+	climate.time = state.time
+	climate.set_weather(state.weather)
+	hud.gold = state.gold
+	hud.hearts = state.hearts
+	hud.flags = state.flags
+	ore = state.ore
+	gems = state.gems
+	stock = state.stock
+	survival = state.survival
+	_mode()
+	player.flying = state.flying
+	builder.clipboard = state.blueprint
+	restoring = true
+	tell("World restored")
+	return true

@@ -22,6 +22,7 @@ func _run() -> void:
 	_seam_tests()
 	await _stream_tests()
 	await _scene_tests()
+	await _persistence()
 	print("BrickFrontier: %d checks, %d failures" % [_count, _failures])
 	quit(1 if _failures else 0)
 
@@ -194,5 +195,35 @@ func _scene_tests() -> void:
 	key.keycode = KEY_F3
 	game._unhandled_input(key)
 	check(game.hud.profiler and not game.hud.menu, "F3 and resume")
+	game.free()
+	await process_frame
+
+func _persistence() -> void:
+	var game := Main.instantiate() as Game
+	root.add_child(game)
+	game.world.configure(2,12)
+	var world := game.world
+	check(await _settle(world,game.player.position),"small home zone")
+	var at := Vector3i(23,40,5)
+	var piece := game.builder.Parts.make(at,1,7,Basis.IDENTITY,2)
+	check(world.insert(piece),"4×4 plate across page")
+	check(not world.insert(piece),"occupied footprint rejected")
+	check(world.plate(at+Vector3i(3,0,3))==2 and world.plate(at+Vector3i.UP)==0,"one plate high")
+	check(world.edit(Vector3i(23,8,1),0),"edge mine")
+	game.builder.clipboard = [piece]
+	game.survival = true
+	game.ore = 2
+	game.craft()
+	check(game.stock==18 and game.ore==0,"craft from mined material")
+	var slot := "test_%d" % Time.get_ticks_usec()
+	check(game.save_world(slot),"save archive")
+	world.remove_part(at)
+	game.stock = 0
+	check(game.load_world(slot) and game.stock==18,"restore economy")
+	check(await _settle(world,game.player.position),"restore pages")
+	check(world.plate(at)==2 and world.block(Vector3i(23,8,1))==0,"chunk and plate round trip")
+	check(world._pages[Vector2i.RIGHT].terrain.sample(Vector3i(23,8,1))==0,"restored halo")
+	check(game.builder.clipboard.size()==1,"blueprint restored")
+	DirAccess.open("user://saves").remove(slot+".sav")
 	game.free()
 	await process_frame

@@ -71,6 +71,15 @@ func aim() -> void:
 	preview.visible = true
 
 func _apply(change: Dictionary, forward: bool) -> bool:
+	if change.has("group"):
+		var applied: Array = []
+		for p: Dictionary in change.group:
+			if not _apply({"placed":true,"part":p},forward):
+				for done: Dictionary in applied:
+					_apply({"placed":true,"part":done},not forward)
+				return false
+			applied.append(p)
+		return true
 	if change.has("terrain"):
 		var cells: Dictionary = change.terrain
 		for c: Vector3i in cells:
@@ -144,3 +153,43 @@ func history(redo: bool) -> bool:
 	destination.append(source.pop_back())
 	aim()
 	return true
+
+var clipboard: Array = []
+
+func copy_nearby() -> int:
+	aim()
+	if not target:
+		return 0
+	var origin := world.occupied.get(target.cell,target.cell) as Vector3i
+	var group: Array = []
+	var lowest := origin
+	for p: Dictionary in world.parts.values():
+		var d: Vector3i = (p.at-origin).abs()
+		if d.x<=6 and d.y<=18 and d.z<=6:
+			group.append(p.duplicate())
+			lowest = lowest.min(p.at)
+	if not group.is_empty():
+		for p: Dictionary in group:
+			p.at -= lowest
+		clipboard = group
+	return group.size()
+
+func paste() -> bool:
+	aim()
+	if not target or clipboard.is_empty():
+		return false
+	var group: Array = []
+	for p: Dictionary in clipboard:
+		var item := p.duplicate()
+		item.at += target.cell+target.normal
+		group.append(item)
+	var change := {"group":group}
+	if not _apply(change,true):
+		return false
+	_undo.push_back(change)
+	_redo.clear()
+	return true
+
+func reset_history() -> void:
+	_undo.clear()
+	_redo.clear()

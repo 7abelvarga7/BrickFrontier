@@ -90,7 +90,9 @@ func step(delta: float) -> void:
 	var wish := basis * direction.normalized() * speed
 	velocity.x = move_toward(velocity.x, wish.x, 85.0 * delta)
 	velocity.z = move_toward(velocity.z, wish.z, 85.0 * delta)
-	if flying:
+	if world.planet==0 and position.y<Terrain.WATER and not flying:
+		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) else maxf(-3,velocity.y-8*delta)
+	elif flying:
 		velocity.y = wish.y
 	elif grounded and _jump:
 		velocity.y = 11.8

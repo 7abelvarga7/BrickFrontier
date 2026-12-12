@@ -1,0 +1,76 @@
+extends Node3D
+const Terrain := preload("res://src/world/terrain.gd")
+const Port := preload("res://src/world/port.gd")
+const SkyLine := preload("res://src/world/skyline.gd")
+var ocean := MeshInstance3D.new()
+var rain := CPUParticles3D.new()
+var time := 0.36
+var weather := 0
+var tick := 1.0
+var moon := MeshInstance3D.new()
+var space := 0.0
+
+func _ready() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE*490
+	plane.subdivide_width = 96
+	plane.subdivide_depth = 96
+	ocean.mesh = plane
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://src/shaders/water.gdshader")
+	ocean.material_override = mat
+	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ocean)
+	moon.mesh = SphereMesh.new()
+	moon.scale = Vector3.ONE*14
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color("a0c6ff")
+	moon.material_override = glow
+	add_child(moon)
+	rain.amount = 490
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(18,1,18)
+	rain.lifetime = 2.2
+	rain.local_coords = false
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain.emitting = false
+	add_child(rain)
+	set_weather(0)
+
+func set_weather(index: int) -> void:
+	weather = index
+	rain.emitting = index!=0
+	var drop := BoxMesh.new()
+	drop.size = Vector3(0.033,0.48,0.033) if index==1 else Vector3.ONE*0.115
+	rain.mesh = drop
+	rain.gravity = Vector3(1,-27 if index==1 else -7,0)
+	rain.restart()
+	rain.emitting = index!=0
+
+func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, sky: SkyLine, port: Port) -> void:
+	time = fposmod(time+dt/900.0,1)
+	ocean.position = Vector3(snappedf(point.x,10),Terrain.WATER,snappedf(point.z,10))
+	rain.position = point+Vector3.UP*(14 if weather==1 else 10)
+	moon.position = point+Vector3(-74,36,-94)
+	tick += dt
+	if tick<0.18:
+		return
+	tick = 0.0
+	var angle := (time-0.25)*TAU
+	var daylight := smoothstep(-0.18,0.36,sin(angle))
+	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
+	sky_mat.sky_top_color = Color("070a2a").lerp(Color("1174eb"),daylight)
+	sky_mat.sky_horizon_color = Color("25275e").lerp(Color("c7eeff"),daylight)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	sky_mat.ground_bottom_color = Color("141e3a").lerp(Color("7ba8b7"),daylight)
+	env.ambient_light_energy = lerpf(0.49,0.74,daylight)
+	sun.rotation = Vector3(-angle,-0.59,0)
+	sun.light_energy = daylight*1.92
+	sun.light_color = Color("ff9366").lerp(Color("fff4dc"),daylight)
+	sky.night.visible = daylight<0.5
+	moon.visible = daylight<0.5
+	sky.clouds.visible = daylight>0.25
+	for lamp in port.lamps:
+		lamp.light_energy = lerpf(4.0,0.38,daylight) if lamp.light_color.r>0.9 else 1.7
+	port.finish.set_shader_parameter("lamps",2.2-daylight)
