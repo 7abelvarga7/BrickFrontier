@@ -9,3 +9,5 @@ C1 owns downtown/midtown data. C2 owns other hero data and recipes. D owns colla
 Minimal hunks only. Never reprint unchanged files. Preserve other workers' changes.
 Parallel workers NEVER run tests/run.gd or foundry_audit.gd; only Lead runs full verification once with failure-only output.
 Workers may run one filtered parse check. Report paths, API changes, status and blockers in ten lines or less.
+Do not compile Windows binaries locally. The cloud pipeline (.github/workflows/build_windows_exe.yml)
+automatically builds and uploads BrickFrontier.exe on push.
