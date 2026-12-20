@@ -76,17 +76,16 @@ func _height(x: int, z: int) -> int:
 	x &= mask
 	z &= mask
 	if generation>=2 and planet==0 and x>=48 and x<1872 and absi(z)<=852:
-		var width := 25.0+18.0*(1.0-smoothstep(70.0,126.0,absf(z-120.0)))
-		var bank := absf(x-1200.0-15.0*sin(z*PI/240.0))-width
-		var i:=Vector2i(floori((x-60)/120.0),floori((z+840)/120.0))
-		var lot:=Rect2i(68+i.x*120,-832+i.y*120,104,104)
-		if lot.has_point(Vector2i(x,z)) and i.x!=9:
-			if Elevation.pass_road(i): return GROUND+Elevation.junction(i)
-			var local:=Vector2i(x,z)-lot.position
-			if local.y>=48 and local.y<56 and local.x<Elevation.flights(i)*2:
-				return GROUND+Elevation.terrace(i)-ceili((Elevation.flights(i)-local.x*0.5)/3.0)
-			return GROUND+Elevation.terrace(i)
-		return GROUND+floori(maxf(0,Elevation.offset(x+1,z+1)-0.25)/1.2+0.001)-roundi(7.0*(1.0-smoothstep(-6.0,0.0,bank)))
+		var i:=Elevation.index_at(x,z)
+		if not Elevation.GRID.has_point(i): return GROUND
+		var amount:=Elevation.sample_height(x+1,z+1)
+		var clear:=0.0
+		var cell:=Vector2i(x,z)-Elevation.CITY.position-i*120
+		if cell.y>=56 and cell.y<64 and cell.x>=8 and cell.x<8+2*Elevation.flights(i):
+			amount=Elevation.sample_height(x+0.5,z+1)-0.05
+		if i.x!=9 and not Rect2i(68+i.x*120,-832+i.y*120,104,104).has_point(Vector2i(x,z)):
+			clear=minf(0.25,maxf(0.0,amount))
+		return GROUND+floori((amount-clear)/1.2+0.0001)
 	if planet==0 and generation>=2 and z< -852 and z>= -980:
 		for exit_x:int in [600,1560]:
 			var road_x:=exit_x+12.0*(1.0-cos(clampf((-z-13-840)/96.0,0,1)*PI))
@@ -110,6 +109,8 @@ func _height(x: int, z: int) -> int:
 				level = -7.0 + hills*2
 				for center: Vector2 in [Vector2(-280,-230),Vector2(-410,-60),Vector2(-180,240),Vector2(-480,410)]:
 					level += 18.0*(1.0-smoothstep(26,80,center.distance_to(Vector2(x,z))))
+			elif x>1600 and z>840:
+				level=1+3*floorf(smoothstep(-0.25,0.22,hills)*5)
 			elif z>840 and x>50:
 				level = 3+floorf(smoothstep(-0.2,0.2,hills)*5)*3
 			elif x>1860 or z< -840:
@@ -138,12 +139,15 @@ func generate(edits: Dictionary) -> void:
 		_pads = Foundations.pads(planet)
 	for mz in range(start.y-span,start.y+Grid.PAGE+span,span):
 		for mx in range(start.x-span,start.x+Grid.PAGE+span,span):
-			var height := clampi(_height(mx,mz),2,Grid.LAYERS-12)
+			var urban:=generation>=2 and planet==0 and mx>=48 and mx<1872 and absi(mz)<=852
+			var height := clampi(_height(mx,mz),1 if urban else 2,Grid.LAYERS-2 if urban else Grid.LAYERS-12)
 			top = maxi(top,height)
 			var region := biome(mx,mz)
 			if generation>=2 and planet==0:
 				if mx>=48 and mx<1872 and absi(mz)<=852:
 					region = MEADOW
+				elif mx>1600 and mz>840:
+					region = ALPINE
 				elif mz>840 and mx>50:
 					region = DUNES
 				elif mx>1860 or mz< -840:
@@ -168,12 +172,16 @@ func generate(edits: Dictionary) -> void:
 					turf = Ink.CLAY
 				if planet==0 and absi(mx)<5 and absi(mz)<5:
 					turf = Ink.GRASS
+			if urban:
+				turf=Ink.SLATE if height>=GROUND else Ink.STONE
 			var tunnel := absi(mz+100+roundi(sin(mx*0.046)*8))<6 or absf(_noise.get_noise_2d(mx*1.7+84,mz*1.7))<0.115
 			for y in height:
 				var value := turf if y==height-1 else (Ink.CLAY if region==DUNES else Ink.SOIL)
 				# Exposed cliffs show continuous courses across neighboring blocks.
 				if planet == 0 and y < height - 1:
-					if region == ALPINE:
+					if urban:
+						value = Ink.SLATE if y%5<4 else Ink.STONE
+					elif region == ALPINE:
 						value = Ink.SLATE if y % 6 < 4 else Ink.STONE
 					elif region == DUNES and y % 5 == 0:
 						value = Ink.SAND

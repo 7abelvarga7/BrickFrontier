@@ -1,4 +1,7 @@
 shader_type spatial;
+#include "res://assets/shaders/finish.gdshaderinc"
+uniform sampler2D finish_map : repeat_enable, filter_linear_mipmap;
+uniform sampler2D road_map : repeat_enable, filter_linear_mipmap;
 varying vec3 point;
 varying vec3 side;
 void vertex(){
@@ -12,6 +15,16 @@ void fragment(){
 	vec2 edge=abs(fract(coord+0.5)-0.5);
 	vec2 line=1.-smoothstep(vec2(0.002),vec2(0.011)+pixel,edge);
 	float seam=max(line.x,line.y)*(1.-smoothstep(0.015,0.11,max(pixel.x,pixel.y)));
-	ALBEDO=COLOR.rgb*(1.-0.26*seam);
-	ROUGHNESS=0.36+seam*0.25;
+	vec3 finish=texture(finish_map,coord).rgb;
+	vec2 slope=(finish.rg-0.5)*(1.-smoothstep(0.012,0.15,max(pixel.x,pixel.y)));
+	vec3 relief=side.y>0.5?vec3(slope.x,0.,slope.y):(side.x>side.z?vec3(0.,slope.y,slope.x):vec3(slope,0.));
+	NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*relief);
+	vec3 pigment=swatch(COLOR.rgb);
+	if(side.y>0.9 && distance(COLOR.rgb,vec3(166.,169.,162.)/255.)<0.009){
+		float tactile=texture(road_map,fract(coord*vec2(2.,2.))*0.5+0.5).r;
+		pigment*=1.-0.07*tactile*(1.-smoothstep(0.02,0.09,max(pixel.x,pixel.y)));
+	}
+	ALBEDO=pigment*(1.-0.26*seam);
+	ROUGHNESS=finish.b;
+	SPECULAR=0.38;
 }

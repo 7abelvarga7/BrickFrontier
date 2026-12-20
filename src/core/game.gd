@@ -126,6 +126,7 @@ func _lighting() -> void:
 	sky_env.fog_sky_affect = 0.15
 	var environment := WorldEnvironment.new()
 	environment.environment = sky_env
+	preload("res://foundry/day_night_rig.gd").configure(sky_env)
 	add_child(environment)
 	sun.rotation_degrees = Vector3(-45.0, -34.0, 0.0)
 	sun.light_color = Color("fff0d5")
@@ -188,7 +189,7 @@ func _process(delta: float) -> void:
 			var cell := Grid.plate_at(player.position)
 			for y in range(Grid.LAYERS*3-1,-1,-1):
 				cell.y = y
-				if world.plate(cell)>0:
+				if world.occupied.has(cell) or world.block(Grid.base(cell))>0:
 					player.position.y = (y+1)*Grid.PLATE_HEIGHT
 					break
 		restoring = false
@@ -1026,7 +1027,7 @@ func _city_shuttle() -> void:
 	var inbound := player.position.x<60
 	player.reset()
 	if inbound:
-		player.position = Vector3(906,14,7)
+		player.position = Vector3(906,14+preload("res://src/world/elevation_map.gd").offset(906,7),7)
 		player.rotation.y = PI
 		player.camera.rotation.x = -0.08
 	player.view()

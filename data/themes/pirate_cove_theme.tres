@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ThemePack" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://foundry/theme_pack.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"pirate_cove"
+palettes = [["005965", "773c26", "e49a39", "6f1832"]]
+roof_rules = PackedStringArray("gable", "lookout")
+flora = PackedInt32Array(3, 7, 11)
+props = {"port": ["barrel", "lantern"]}
+ad_atlas = PackedStringArray("ALL ABOARD")
+vehicles = PackedInt32Array(0, 5, 13)
+citizens = PackedInt32Array(0, 2, 7)

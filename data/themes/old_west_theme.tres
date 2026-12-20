@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ThemePack" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://foundry/theme_pack.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"old_west"
+palettes = [["ab482a", "783422", "b77536", "274850"]]
+roof_rules = PackedStringArray("parapet", "gable")
+flora = PackedInt32Array(6, 7, 9)
+props = {"street": ["post", "lantern"]}
+ad_atlas = PackedStringArray("LAST STOP")
+vehicles = PackedInt32Array(0, 9)
+citizens = PackedInt32Array(0, 2, 4)

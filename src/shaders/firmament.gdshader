@@ -6,7 +6,7 @@ uniform float planet_scale = 1.0;
 void sky() {
 	vec3 d=EYEDIR;
 	vec3 sky_color=mix(horizon,d.y>0.0?zenith:ground,pow(abs(d.y),0.52));
-	vec3 center=normalize(vec3(0.48,1.05,-0.75));
+	vec3 center=normalize(vec3(0.51,1.48,-0.69));
 	float facing=dot(center,d);
 	if(facing>0.91) {
 		vec3 east=normalize(cross(center,vec3(0.,1.,0.)));

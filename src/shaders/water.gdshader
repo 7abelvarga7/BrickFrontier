@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha;
 varying vec2 ocean;
+uniform bool river=false;
+uniform bool city_terrain=false;
 uniform float wind : hint_range(0.0, 1.0) = 0.0;
 
 void vertex() {
@@ -21,9 +23,15 @@ void fragment() {
 	vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
 	NORMAL = (VIEW_MATRIX * vec4(normal, 0.0)).xyz * (FRONT_FACING ? 1.0 : -1.0);
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = mix(vec3(0.006, 0.49, 0.55), vec3(0.008, 0.19, 0.53), rim);
-	ALBEDO += vec3(0.06, 0.21, 0.23) * dot(lip, lip);
-	ROUGHNESS = 0.46 + wind * 0.12;
-	SPECULAR = 0.21;
-	ALPHA = 0.66 + 0.28 * rim;
+	if(city_terrain && !river && abs(ocean.x-1200.)<60. && abs(ocean.y)<840.) discard;
+	float width=25.+18.*(1.-smoothstep(70.,126.,abs(ocean.y-120.)));
+	float bank=width-abs(ocean.x-1200.-15.*sin(ocean.y*0.01308997));
+	float deep=river?smoothstep(0.,10.,bank):0.7;
+	vec3 tint=mix(vec3(0.038,0.29,0.28),vec3(0.009,0.094,0.176),deep);
+	float foam=river?1.-smoothstep(0.1,1.7,abs(bank-2.+ripple.x*0.32)):0.;
+	ALBEDO = mix(tint,vec3(0.03,0.105,0.2),rim)+0.23*foam;
+	ALBEDO += vec3(0.04,0.13,0.14)*dot(lip,lip);
+	ROUGHNESS=0.54+wind*0.09;
+	SPECULAR=0.14;
+	ALPHA=0.79+0.18*rim;
 }

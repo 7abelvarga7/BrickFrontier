@@ -95,7 +95,7 @@ func step(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, wish.z, 85.0 * delta)
 	if grounded and not flying and not _jump and wish.length_squared()>0 and _low_step(velocity*delta):
 		position.y += Grid.PLATE_HEIGHT
-	if world.planet==0 and position.y<Terrain.WATER and not flying:
+	if world.planet==0 and position.y<world.water_level(position) and not flying:
 		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A) else maxf(-3,velocity.y-8*delta)
 	elif flying:
 		velocity.y = wish.y

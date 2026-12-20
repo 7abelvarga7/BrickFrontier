@@ -143,7 +143,7 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 			var p:=a+fwd*(lo+pingpong(phase,span))
 			p.y+=Grade.offset(p.x,p.z)
 			_put(kind,p,fwd if phase<span else -fwd,serial,eye)
-	if i.x==9 or (i.y==10 and i.x in [3,4]): return
+	if Grade.use_for(i) not in ["lot","park"]: return
 	var center:=start+Vector3(60,Grade.terrace(i)*1.2,60)
 	if center.distance_squared_to(eye)>180*180: return
 	if district==5:

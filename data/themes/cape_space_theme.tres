@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ThemePack" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://foundry/theme_pack.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"cape_space"
+palettes = [["2b5872", "904d29", "306963", "485879", "ab723d"]]
+roof_rules = PackedStringArray("hangar", "beacon")
+flora = PackedInt32Array(2, 6, 9)
+props = {"port": ["crate", "gantry", "beacon"]}
+ad_atlas = PackedStringArray("LAUNCH DAY")
+vehicles = PackedInt32Array(5, 6, 9, 10)
+citizens = PackedInt32Array(0, 4, 6)

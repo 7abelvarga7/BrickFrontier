@@ -57,6 +57,7 @@ var _stud_material := ShaderMaterial.new()
 
 func _init() -> void:
 	_material.shader = Plastic
+	_material.set_shader_parameter("city_terrain",true)
 	_stud_material.shader = Plastic
 	_stud_material.set_shader_parameter("stud_mesh", true)
 
@@ -249,7 +250,7 @@ var rebuilt: Dictionary = {}
 
 var city_blocked:Callable
 func plate(cell: Vector3i) -> int:
-	if cell.x>=48 and cell.y>=30 and city_blocked.is_valid() and city_blocked.call(cell):
+	if cell.x>=46 and cell.y>=2 and city_blocked.is_valid() and city_blocked.call(cell):
 		return 255
 	if occupied.has(cell):
 		return parts[occupied[cell]].color
@@ -419,6 +420,7 @@ func restore(data: Dictionary, id: int) -> void:
 	_focus = Vector2i.MAX
 	planet = id
 	generation = data.get("generation",2)
+	_material.set_shader_parameter("city_terrain",id==0 and generation>=2)
 	_removed = data.get("removed",{}).duplicate()
 	_site_ready = false
 	routes.clear()
@@ -547,3 +549,9 @@ func plan_sites() -> void:
 			print("Prestige installed ",site_audit[site.id]," catalog ",histogram)
 		if conflicts:
 			push_warning("%s skipped %d overlapping pieces"%[site.id,conflicts])
+
+
+func water_level(at:Vector3) -> float:
+	if planet==0 and generation>=2 and absf(at.x-1200)<60 and absf(at.z)<840:
+		return Terrain.GROUND*Grid.HEIGHT-4.0
+	return Terrain.WATER

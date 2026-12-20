@@ -30,6 +30,7 @@ func _run() -> void:
 			for point: Vector2i in [pad.position,pad.get_center(),pad.end-Vector2i.ONE]:
 				var area := _sample(planet,Grid.page_at(point))
 				var ground := Vector3i(point.x,Terrain.GROUND-1,point.y)
+				if planet==0 and point.x>=60: ground.y=area._height(point.x,point.y)-1
 				_check(area.sample(ground)>0 and area.sample(ground+Vector3i.UP)==0,"level pad %s"%point)
 		for p: Vector2i in [Vector2i(1,-2),Vector2i(-3,0),Vector2i(0,1),Vector2i(0,3)]:
 			var page := _sample(planet,p)

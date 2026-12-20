@@ -10,17 +10,27 @@ const SIDES:=[-1,1]
 static func build(p:RefCounted) -> void:
 	var id:int=p.index.x*7+p.index.y*13
 	var x:=48+(id%3)*12
-	p.box(Vector3(60,0.12,60),Vector3(102,0.12,102),"659440","trim")
-	p.box(Vector3(60,0.21,60),Vector3(66,0.1,34),"277b9b","trim")
-	var hub:=Vector3(18,0,60)
+	# Keep the west stair slot open across every LOD.
+	for side:int in SIDES:
+		var z:=60+side*28
+		p.box(Vector3(60,0.12,z),Vector3(102,0.12,46),"466f34","trim")
+	var hub:=Vector3(21,0,42 if id%2 else 78)
 	_gazebo(p,hub,id)
-	var basin:=Vector3(101,0,60)
-	for k in 4:
-		var r:=12-k*3
-		p.box(basin+Vector3.UP*(k*1.35+0.44),Vector3(r,0.5,r),CREAM if k%2==0 else BRASS,"trim")
-		p.box(basin+Vector3.UP*(k*1.35+0.76),Vector3(r-1,0.14,r-1),WATER,"trim")
-	p.box(basin+Vector3.UP*2.7,Vector3(1,5.4,1),COPPER)
-	p.box(basin+Vector3.UP*5.7,Vector3.ONE,BRASS,"glow")
+	var basin:=Vector3(79,0,120-hub.z)
+	match id%4:
+		0,1:
+			p.box(basin+Vector3.UP*0.21,Vector3(54,0.1,14),"205873","trim")
+			for k in 4:
+				var r:=12-k*3
+				p.box(basin+Vector3.UP*(k*1.35+0.54),Vector3(r,0.5,r),CREAM if k%2==0 else BRASS,"trim")
+				p.box(basin+Vector3.UP*(k*1.35+0.86),Vector3(r-1,0.14,r-1),WATER,"trim")
+			p.box(basin+Vector3.UP*2.7,Vector3(1,5.4,1),COPPER)
+			p.box(basin+Vector3.UP*5.7,Vector3.ONE,BRASS,"glow")
+		2,3:
+			for n in 6:
+				var bed:=basin+Vector3(n*8-20,0.55,0)
+				p.box(bed,Vector3(6,0.76,10),"744631","trim")
+				if p.lod<2: Flora.tree(p,bed+Vector3.UP*0.38,n+id)
 	if p.lod==2:return
 	for side:int in SIDES:
 		var z:=60+side*26
@@ -46,32 +56,22 @@ static func build(p:RefCounted) -> void:
 		p.box(seat+Vector3(0,0.77,-side*0.78),Vector3(5,1.4,0.28),"965932","trim")
 		for leg:int in SIDES:
 			p.box(seat+Vector3(leg*2,-0.5,0),Vector3(0.35,1,1.4),SLATE,"trim")
-	for i in 23:
-		var y:=0.4+sin(i*PI/22)*2.65
-		p.box(Vector3(x,y*0.5,38+i*2),Vector3(6,y,2),"af8253")
-		for side:int in SIDES:
-			p.box(Vector3(x+3*side,y+0.7,38+i*2),Vector3(0.32,1.4,0.32),CREAM,"trim")
-			p.box(Vector3(x+3*side,y+1.4,38+i*2),Vector3(0.48,0.43,2),COPPER,"trim")
-	if p.lod!=0:return
+	if p.lod!=0 or id%4>=2:return
 	p.lights.append(basin+Vector3.UP*5.7)
 	for j in 8:
 		var u:=Vector3.RIGHT.rotated(Vector3.UP,j*PI/4)
 		for k in 3:
 			p.box(basin+u*(0.8+1.45*k)+Vector3.UP*(4.1-1.35*k),Vector3(0.34,1.8,0.34),WATER,"glass")
-		var duck:=Vector3(34+j*7,0.62,48+posmod(j*7+id,24))
+		var duck:=basin+Vector3(-23+j*6,0.62,-4+posmod(j*7+id,8))
 		if absf(duck.x-x)<5:continue
 		p.box(duck,Vector3(1.3,0.62,0.8),CREAM,"trim")
 		p.box(duck+Vector3(0.46,0.56,0),Vector3.ONE*0.64,COPPER,"trim")
 		p.box(duck+Vector3(0.94,0.51,0),Vector3(0.52,0.17,0.43),"fea326","trim")
 		p.box(duck+Vector3(1.4,-0.29,1.2),Vector3(2.5,0.8,2.5),"739936","stud")
-	for k in 6:
-		p.box(Vector3(27+k*0.3,0.75+k*1.2,60),Vector3(9-k,1.2,14-k),SLATE if k%2 else "596961","trim")
-		p.box(Vector3(31.67-k*0.2,0.9+k*1.2,60),Vector3(0.54,1.22,7-k*0.5),WATER,"trim")
-	for j in 16:
-		var reed:=Vector3(29+j*4,1,44+posmod(id+j,2)*32)
-		if absf(reed.x-x)>4:
-			p.box(reed,Vector3(0.23,1.7,0.23),"779441","trim")
-			p.box(reed+Vector3.UP,Vector3(0.4,0.69,0.4),"844628","trim")
+	for j in 12:
+		var reed:=basin+Vector3(-23+j*4,1,-7 if j%2 else 7)
+		p.box(reed,Vector3(0.23,1.7,0.23),"779441","trim")
+		p.box(reed+Vector3.UP,Vector3(0.4,0.69,0.4),"844628","trim")
 
 static func _gazebo(p:RefCounted,a:Vector3,id:int) -> void:
 	var shade:String=[COPPER,"a73c36","355e89"][id%3]

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
+uniform bool city_terrain = false;
 uniform bool stud_mesh = false;
 uniform float view_distance = 192.0;
 uniform vec2 stud_range = vec2(12.0, 20.0);
@@ -52,7 +53,7 @@ void fragment() {
 		n = normalize(n + bevel * (0.78 * detail));
 		occlusion -= 0.54 * groove * detail;
 		polish += 0.13 * groove * detail;
-		if (face.y > 0.5) {
+		if (face.y > 0.5 && !(city_terrain && grid.x >= 48.0 && grid.x < 1872.0 && abs(grid.z) < 852.0)) {
 			float mapped = smoothstep(stud_range.x, stud_range.y, d);
 			vec2 uv = fract(grid.xz) - 0.5;
 			float r = length(uv);
@@ -64,6 +65,13 @@ void fragment() {
 			occlusion *= 1.0 - ring * 0.42 * fade;
 			polish += 0.042 * smoothstep(0.26, 0.31, r) * fade;
 		} else if (abs(face.y) < 0.5) {
+			if(city_terrain && grid.x>=48. && grid.x<1872. && abs(grid.z)<852.){
+				vec2 masonry=vec2(abs(face.x)>0.5?grid.z:grid.x,grid.y);
+				masonry.x=(masonry.x+mod(floor(masonry.y),2.))/2.;
+				vec2 joint=abs(fract(masonry+0.5)-0.5);
+				float grout=smoothstep(0.0,0.035,min(joint.x,joint.y));
+				tint=mix(vec3(0.08,0.073,0.065),vec3(0.24,0.22,0.19),grout*(0.78+0.12*sin(floor(grid.y)*1.61)));
+			}
 			occlusion *= 0.82 + 0.18 * smoothstep(0.0, 0.38, cell.y + 0.5);
 		}
 	}
@@ -73,7 +81,7 @@ void fragment() {
 	ALBEDO = tint * mix(0.24, 1.0, occlusion) + 0.035 * rim;
 	BACKLIGHT = tint * vec3(0.09, 0.045, 0.03);
 	AO = occlusion;
-	ALBEDO = mix(ALBEDO, vec3(0.48,0.72,0.91), smoothstep(view_distance*0.8,view_distance,d)*0.19);
+	ALBEDO = mix(ALBEDO, vec3(0.48,0.72,0.91), smoothstep(224.0,950.0,d)*0.08);
 	ROUGHNESS = polish;
 	SPECULAR = 0.45;
 	CLEARCOAT = 0.24;

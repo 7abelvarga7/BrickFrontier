@@ -12,7 +12,7 @@ const SIDES := [-1,1]
 
 static func build(p: RefCounted) -> void:
 	if p.index in [Vector2i(3,10),Vector2i(4,10)]: return
-	var seed_id: int = p.index.x*31+p.index.y*53
+	var seed_id: int = p.index.x*31+p.index.y*53+int(p.meta.variant)*8
 	if p.district==5:
 		preload("res://src/world/parks/garden.gd").build(p)
 		return
@@ -33,7 +33,7 @@ static func build(p: RefCounted) -> void:
 				width = 29
 				depth = 21
 			var floors := 3+id%3
-			var tint:=preload("res://src/core/city_palette.gd").wall(p.district,id)
+			var tint:String=p.CityStyle.wall(p.district,id)
 			match p.district:
 				0:
 					floors = 11+id%22
@@ -66,7 +66,7 @@ static func _house(p: RefCounted,a: Vector3,w: int,d: int,f: int,c: String,id: i
 	var front := a+Vector3.BACK*(s*d*0.5)
 	var yaw := 0.0 if s==1 else PI
 	if p.lod==2:
-		p.box(a+Vector3.UP*h*0.5,Vector3(w,h,d),c,"facade" if not industrial else "trim")
+		p.box(a+Vector3.UP*h*0.5,Vector3(w,h,d),c,"facade")
 	else:
 		# Interior starts five studs behind the street line.
 		p.box(a+Vector3(0,h*0.5,-s*2.5),Vector3(w,h,d-5),c,"solid")
@@ -100,7 +100,7 @@ static func _house(p: RefCounted,a: Vector3,w: int,d: int,f: int,c: String,id: i
 				p.box(a+Vector3(edge*(w*0.5+0.07),h*0.5,0),Vector3(0.13,h,d-1),STEEL,"window")
 			for level in range(0,f,2 if t else 1):
 				p.box(front+Vector3(0,level*5+4.4,0),Vector3(w,1,1),c,"trim")
-		p.box(a+Vector3.UP*(h+0.25),Vector3(w+1,0.5,d+1),IVORY,"trim")
+		p.box(a+Vector3.UP*(h+0.25),Vector3(w+1,0.5,d+1),"485365" if t or industrial else "926848","trim")
 		for k in (3 if t else 0):
 			var vent := a+Vector3(k*4-4,h+1.5,d*0.5-2)
 			p.box(vent,Vector3(3.6,2,4),STEEL,"trim")

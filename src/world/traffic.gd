@@ -185,19 +185,27 @@ func _express(camera: Vector3, night: float) -> void:
 			var u := fposmod(elapsed*24+lane*205+i*60,5280)
 			var offset := 53*sign_x
 			var x := u-0.5*clampf(u-270-offset,0,120)-0.5*clampf(u-1410-offset,0,120)
-			var pos := Vector3(960+sign_x*(x-900),23.2,-70+4*lane)
+			var pos := Vector3(960+sign_x*(x-900),37.2,-70+4*lane)
 			if u>=1920:
 				var v:=u-1920
 				if v<780:
-					pos=Vector3(960+sign_x*900,23.2,-60-v)
+					pos=Vector3(960+sign_x*900,37.2,-60-v)
 					fwd=Vector3.FORWARD
 				elif v<2580:
-					pos=Vector3(960+sign_x*(1680-v),23.2,-840)
+					pos=Vector3(960+sign_x*(1680-v),37.2,-840)
+					pos.z+=Elevation.north_bend(pos.x)
 					fwd=Vector3.LEFT*sign_x
+					fwd.z=fwd.x*(Elevation.north_bend(pos.x+1)-Elevation.north_bend(pos.x-1))*0.5
+					fwd=fwd.normalized()
 				else:
-					pos=Vector3(960-sign_x*900,23.2,-840+v-2580)
+					pos=Vector3(960-sign_x*900,37.2,-840+v-2580)
 					fwd=Vector3.BACK
 				pos+=fwd.cross(Vector3.UP)*(1.5+3*(lane%3))
+			if u<1920 and lane in [2,3] and pos.x>180 and pos.x<1740:
+				pos.z+=Elevation.skyway_bend(pos.x)
+				fwd.z=fwd.x*(Elevation.skyway_bend(pos.x+1)-Elevation.skyway_bend(pos.x-1))*0.5
+				fwd=fwd.normalized()
+				pos.y+=snappedf(minf(10,minf(pos.x-180,1740-pos.x)/12),0.4)
 			var d := pos.distance_squared_to(camera)
 			if d<160000:
 				_car(FLEET[(i+lane*3)%12],pos,fwd,camera,lane*88+i,false)
@@ -218,7 +226,7 @@ func _trains(camera: Vector3) -> void:
 				var z := clampf(u-1400-ARC,0,200)
 				var a := clampf((u-1400)/20,0,PI/2)+clampf((u-1600-ARC)/20,0,PI/2)
 				var tangent := Vector3(cos(a),0,sin(a))*flip
-				var pos := Vector3(900,21.2,120)+Vector3(x-900+20*sin(a),0,z-100-20*cos(a))*flip
+				var pos := Vector3(900,39.2,120)+Vector3(x-900+20*sin(a),0,z-100-20*cos(a))*flip
 				pos += tangent.cross(Vector3.UP)*direction*2.5
 				if pos.distance_squared_to(camera)<160000:
 					_put(10,pos,tangent*direction)
@@ -248,7 +256,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	_trains(camera)
 	for j in 9:
 		var z:=fposmod(elapsed*6+j*186,1680)-840
-		var boat:=Vector3(1200+15*sin(z*PI/240),11.34,z)
+		var boat:=Vector3(1200+15*sin(z*PI/240),9.2,z)
 		if boat.distance_squared_to(camera)<160000:
 			_put(13,boat,Vector3(15*PI/240*cos(z*PI/240),0,1))
 	for i in batches.size():
@@ -291,7 +299,7 @@ func promote(at:Vector3) -> Dictionary:
 # A local circulator climbs the eastbound ramp and descends the next
 # ramp via the east cross street. All points use absolute street heights.
 func _local_routes(camera:Vector3) -> void:
-	for x:int in [480,600]:
+	for x:int in [480]:
 		var center:=Vector3(x,13.47,420)
 		if camera.distance_squared_to(center)>160000: continue
 		for j in 3:
@@ -307,12 +315,17 @@ func _local_routes(camera:Vector3) -> void:
 
 func _ramp_point(u:float) -> Vector3:
 	# Two 594 m traverses with a return via the waterfront street.
+	var p:=Vector3.ZERO
 	if u<594:
-		var h:=clampf(minf(u-5,589-u)*0.12,0.22,10)
 		var z:=-43.5-6.5*smoothstep(84,108,minf(u,594-u))
+		var low:=Elevation.offset(1260 if u<297 else 1860,-60)+0.4
+		var h:=lerpf(low,24,clampf(minf(u-7,587-u)/84,0,1))
 		return Vector3(1263+u,13.2+h,z)
 	if u<648:
-		return Vector3(1857,LEVEL,lerpf(-43.5,-3,(u-594)/54))
-	if u<1242:
-		return Vector3(1857-(u-648),LEVEL,-3)
-	return Vector3(1263,LEVEL,lerpf(-3,-43.5,(u-1242)/54))
+		p=Vector3(1857,LEVEL,lerpf(-43.5,-3,(u-594)/54))
+	elif u<1242:
+		p=Vector3(1857-(u-648),LEVEL,-3)
+	else:
+		p=Vector3(1263,LEVEL,lerpf(-3,-43.5,(u-1242)/54))
+	p.y+=Elevation.offset(p.x,p.z)
+	return p

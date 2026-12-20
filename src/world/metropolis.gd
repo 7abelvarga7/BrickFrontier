@@ -107,6 +107,23 @@ func _ready() -> void:
 		m.shader=load("res://src/world/"+k+".gdshader")
 		materials[k]=m
 	materials.window=materials.facade
+	materials.stone=brick
+	materials.road=brick
+	preload("res://foundry/atlas_foundry.gd").bind_city(materials)
+	var water:=ShaderMaterial.new()
+	water.shader=preload("res://src/shaders/water.gdshader")
+	water.set_shader_parameter("river",true)
+	var plane:=PlaneMesh.new()
+	plane.size=Vector2(120,120)
+	plane.subdivide_width=29
+	plane.subdivide_depth=29
+	plane.material=water
+	for row in C.COUNT.y:
+		var reach:=MeshInstance3D.new()
+		reach.mesh=plane
+		reach.position=C.origin(Vector2i(9,row))+Vector3(60,-4,60)
+		reach.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(reach)
 
 func _plan(at:Vector2) -> void:
 	focus=at
@@ -207,7 +224,7 @@ func _install(p:Parcel) -> void:
 	for s:Array in p.signs:
 		if s[2]>=20 or s[1].begins_with("DAILY NEWS"): continue
 		var label:=Label3D.new()
-		label.position=s[0]
+		label.position=s[0]+Basis(Vector3.UP,s[3]).z*0.18
 		label.rotation.y=s[3]
 		label.text=s[1]
 		label.font_size=48

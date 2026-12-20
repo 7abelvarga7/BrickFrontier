@@ -174,20 +174,20 @@ func _physics_process(dt: float) -> void:
 	if not is_finite(floor_y):
 		linear_velocity = Vector3.ZERO
 		return
-	var water: bool = world.planet==0 and floor_y<Terrain.WATER and m.Hull>0
+	var water: bool = world.planet==0 and floor_y<world.water_level(position) and m.Hull>0
 	# Reject an abrupt cliff or beach before the spring calculation. Otherwise
 	# a hull stepping onto land can turn penetration into a large upward impulse.
 	var cliff := floor_y+clearance-position.y > 1.35
-	var beached: bool = m.Hull>0 and world.planet==0 and not water and last_safe.is_finite() and last_safe.y<Terrain.WATER+1.2
+	var beached: bool = m.Hull>0 and world.planet==0 and not water and last_safe.is_finite() and last_safe.y<world.water_level(position)+1.2
 	if last_safe.is_finite() and (cliff or beached):
 		position = last_safe
 		linear_velocity = Vector3.ZERO
 		floor_y = _floor_at(position)
-		water = world.planet==0 and floor_y<Terrain.WATER and m.Hull>0
+		water = world.planet==0 and floor_y<world.water_level(position) and m.Hull>0
 	else:
 		last_safe = position
 	if water:
-		floor_y = Terrain.WATER - clearance*clampf(0.44+mass/(config.displacement*22.68),0.45,0.88)
+		floor_y = world.water_level(position) - clearance*clampf(0.44+mass/(config.displacement*22.68),0.45,0.88)
 	ride_height = floor_y+clearance
 	var throttle := axis(KEY_W,KEY_S)
 	var ascend := axis(KEY_SPACE,KEY_CTRL)
@@ -306,8 +306,8 @@ func _animate(dt: float, speed: float, surge: float, contact: bool, water: bool,
 	var blend := 1-exp(-dt*(10 if road_drive else 5))
 	chassis.rotation = chassis.rotation.lerp(Vector3(pitch,0,bank),blend)
 	if wake:
-		wake.visible = water and absf(speed)>2.0 and absf(position.y-Terrain.WATER)<1.1
-		wake.position = Vector3(0,Terrain.WATER-position.y+0.105+0.03*sin(clock*11),signf(speed)*1.5)
+		wake.visible = water and absf(speed)>2.0 and absf(position.y-world.water_level(position))<1.1
+		wake.position = Vector3(0,world.water_level(position)-position.y+0.105+0.03*sin(clock*11),signf(speed)*1.5)
 		wake.rotation.y = PI if speed<0 else 0.0
 		wake.scale.z = clampf(absf(speed)/24,0.08,1.3)
 	for i in wheels.size():

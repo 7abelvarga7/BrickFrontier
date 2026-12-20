@@ -19,7 +19,7 @@ func _run() -> void:
 	assert(await _arrive(game))
 	game._pad_key(KEY_F7)
 	assert(await _arrive(game))
-	assert(game.hud.place=="BRICKSBURG" and game.player.position.y<15)
+	assert(game.hud.place=="BRICKSBURG" and absf(game.player.position.y-13.2-preload("res://src/world/elevation_map.gd").offset(906,7))<1.6)
 	while not game.city.pending.is_empty() or not game.city.queue.is_empty():
 		await process_frame
 	assert(game.city.active.size()==210)

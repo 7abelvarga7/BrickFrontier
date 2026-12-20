@@ -74,25 +74,20 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	var cover := 0.78 if sky_weather == 1 else 0.49 if sky_weather == 2 else 0.0
 	var water := ocean.material_override as ShaderMaterial
 	water.set_shader_parameter("wind", cover)
+	water.set_shader_parameter("city_terrain",port.world.generation>=2)
 	var sky_mat := env.sky.sky_material as ShaderMaterial
 	var zenith := Color("152653").lerp(Color("1476de"), daylight)
-	var band := Color("475d85").lerp(Color("c8f2ff"), daylight).lerp(Color("ff9965"), twilight)
+	var band := Color("475d85").lerp(Color("89b8ee"), daylight).lerp(Color("ff9965"), twilight)
 	zenith = zenith.lerp(Color("718498"), cover * daylight)
 	band = band.lerp(Color("ccd6e3"), cover * daylight)
-	sky_mat.set_shader_parameter("ground",Color("252849").lerp(Color("94aba8"),daylight))
-	env.ambient_light_sky_contribution = lerpf(1.0,0.35,night)
-	env.ambient_light_color = Color("99b8ea")
-	env.ambient_light_energy = lerpf(0.76,0.95,night) + cover * 0.12
+	sky_mat.set_shader_parameter("ground",Color("252849").lerp(Color("4a5b74"),daylight))
 	env.fog_enabled = space<0.25 and port.world.planet==0
 	env.fog_density = 0.00042 + cover * 0.0006
-	env.fog_light_color = band
-	env.fog_light_energy = lerpf(0.28,0.75,daylight)
 	# Reuse the same shadow map for cool moonlight after dusk.
 	var lunar := elevation < 0 and port.world.planet == 0 and space<0.3
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY if lunar else DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
 	moon.position = sky.global_position + sun.transform.basis.z * 1360.0
-	sun.light_energy = (0.87 if lunar else 1.66) * smoothstep(0.0, 0.32, absf(elevation)) * (1.0 - cover * 0.68)
-	sun.light_color = Color("9ebdff") if lunar else Color("fff4df").lerp(Color("ff9d59"), twilight)
+	preload("res://foundry/day_night_rig.gd").apply(env,sun,elevation,daylight,cover,lunar)
 	sky.night.visible = daylight<0.5
 	moon.visible = lunar
 	sky.clouds.visible = daylight>0.25
