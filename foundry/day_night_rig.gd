@@ -10,10 +10,11 @@ static func configure(env:Environment)->void:
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("7898d3")
 	env.ambient_light_energy=0.53
-	env.adjustment_saturation=1.07
+	env.adjustment_enabled=true
+	env.adjustment_saturation=1.12
 	env.adjustment_contrast=1.035
 	env.fog_mode=Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin=224.0
+	env.fog_depth_begin=290.0
 	env.fog_depth_end=2350.0
 	env.fog_depth_curve=1.45
 	env.fog_sky_affect=0.0
@@ -26,7 +27,7 @@ static func apply(env:Environment,sun:DirectionalLight3D,elevation:float,day:flo
 	env.ambient_light_color=Color("6380c1").lerp(Color("8eade2"),day)
 	env.fog_light_color=Color("243e72").lerp(Color("7898be"),day).lerp(Color("eeb486"),gold*0.55)
 	env.fog_light_energy=lerpf(0.22,0.57,day)
-	sun.light_energy=(0.76 if lunar else 1.26)*smoothstep(0.0,0.28,absf(elevation))*(1.0-cover*0.68)
+	sun.light_energy=(0.76 if lunar else 1.86)*smoothstep(0.0,0.28,absf(elevation))*(1.0-cover*0.68)
 	sun.light_color=Color("8caeff") if lunar else Color("fff3dc").lerp(Color("ff9f4b"),gold)
 	if elevation< -0.18: return Phase.NIGHT
 	if elevation<0.06: return Phase.BLUE_HOUR

@@ -1,0 +1,15 @@
+{
+  "id": "old_west_canyon_town",
+  "biome": "red_desert",
+  "theme": "old_west",
+  "seed": 1859,
+  "stamps": [
+    {"kind":"mesa_plateau","x":34,"z":27,"radius":22,"height":14},
+    {"kind":"river_canyon","x":-22,"z":0,"radius":10,"height":9},
+    {"kind":"arch_rock","x":-38,"z":-18,"radius":8,"height":11},
+    {"kind":"flatten_pad","x":9,"z":-6,"radius":16,"height":2}
+  ],
+  "flora": ["cactus","boulder"],
+  "lots": ["saloon","stables","sheriff","water_tower"],
+  "tiles": ["trail","boardwalk","rail_crossing"]
+}

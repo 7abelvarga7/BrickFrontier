@@ -36,6 +36,8 @@ var landmark_protected := true
 
 const Metro := preload("res://src/world/metropolis.gd")
 var city:Metro
+var foundation_restore:Dictionary={}
+signal quest_warning(text:String)
 
 func _ready() -> void:
 	Input.joy_connection_changed.connect(_pad_connection)
@@ -196,6 +198,7 @@ func _process(delta: float) -> void:
 		_loaded = true
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
 	if is_instance_valid(city):
+		city.traffic.player_vehicle=craft
 		city.step(delta if not hud.menu else 0.0,skyline.position,climate.night,port.lamps)
 	if _loaded and not hud.menu and not hud.book and not hud.inventory.visible:
 		if world.planet==0 and world.generation>=2:
@@ -361,13 +364,17 @@ func _unhandled_input(event: InputEvent) -> void:
 					player.view()
 			KEY_Q: builder.kind = wrapi(builder.kind+(-1 if event.shift_pressed else 1),0,builder.Parts.KINDS.size())
 			KEY_TAB: builder.size_id = (builder.size_id+1)%builder.Parts.SIZES.size()
-			KEY_R: builder.rotate_part(Vector3.UP)
+			KEY_R:
+				if event.ctrl_pressed and event.shift_pressed and not survival:
+					_repair_block()
+				else: builder.rotate_part(Vector3.UP)
 			KEY_T: builder.rotate_part(Vector3.RIGHT)
 			KEY_G: builder.rotate_part(Vector3.BACK)
 			KEY_SPACE: player.jump()
 			KEY_Z, KEY_Y:
 				if event.ctrl_pressed and not survival:
-					builder.history(event.keycode == KEY_Y or event.shift_pressed)
+					if not builder.history(event.keycode == KEY_Y or event.shift_pressed):
+						tell("No safe edit available. Move clear of the edited cells.")
 			KEY_0: builder.select(10)
 			_:
 				if event.keycode >= KEY_1 and event.keycode <= KEY_9:
@@ -395,6 +402,30 @@ func craft_parts() -> void:
 		stock += 8
 	tell(inventory())
 
+func _repair_block()->void:
+	if world.planet!=0: return
+	builder.aim()
+	var point:=player.position
+	if builder.target and not builder.target.city.is_empty(): point=builder.target.city.position
+	var i:=preload("res://world/bricksburg_plan.gd").index_at(point.x,point.z)
+	if is_instance_valid(city) and city.active.has(i):
+		if city.editor.restore_block(i):
+			builder._record_city(true)
+			tell("Block restored")
+		else: tell("No damage on this block")
+		return
+	var restored:=0
+	for cell:Vector3i in foundation_restore.keys():
+		if player.occupies(cell) or world.block(cell)!=0: continue
+		var clear:=true
+		for layer in 3:
+			if world.occupied.has(Vector3i(cell.x,cell.y*3+layer,cell.z)): clear=false
+		if clear and world.edit(cell,foundation_restore[cell]):
+			restored+=1
+			foundation_restore.erase(cell)
+	if restored: builder.reset_history()
+	tell("Restored %d foundation bricks"%restored)
+
 func _build(place: bool) -> void:
 	if builder.painting:
 		builder.paint()
@@ -406,13 +437,23 @@ func _build(place: bool) -> void:
 	if not builder.target:
 		return
 	var id := builder.target.id
-	if not place and not world.occupied.has(builder.target.cell) and port.foundation(Grid.base(builder.target.cell)):
+	var foundation:=world.planet==0 and not place and not world.occupied.has(builder.target.cell) and port.foundation(Grid.base(builder.target.cell))
+	if survival and foundation:
 		tell("Port foundation    ·    Mine the meadow beyond the buildings")
 		return
 	var placed := world.occupied.has(builder.target.cell)
-	if builder.build(place) and survival:
+	if not builder.build(place): return
+	if foundation:
+		for cell:Vector3i in builder._undo.back().terrain:
+			foundation_restore[cell]=id
+		var warning:="Quest area changed. Ctrl+Shift+R restores the port foundation."
+		quest_warning.emit(warning)
+		tell(warning)
+	if survival:
 		if place:
 			stock -= 1
+		elif id==255:
+			pass # Salvage comes from the editor drop signal.
 		elif placed:
 			stock += 1
 		else:
@@ -426,6 +467,10 @@ func capture() -> void:
 	var remaining: Array[bool] = []
 	for coin in port.coins:
 		remaining.append(coin.visible)
+	if is_instance_valid(city):
+		state.city_layout_version=3
+		city.editor.delta.quest_warning=not foundation_restore.is_empty()
+		state.world_delta=city.editor.save_data()
 	state.coins = remaining
 	state.rail = rail.save()
 	if rail.visible:
@@ -443,7 +488,9 @@ func save_world(slot := "frontier") -> bool:
 	if craft and craft.has_meta("street_model"):
 		state.vehicle.street_model = craft.get_meta("street_model")
 	state.train_driver = rail.driving
+	state.foundation_restore=foundation_restore.duplicate()
 	state.schema_version = 2
+	state.city_layout_version=3
 	state.hotbar = builder.save_bar()
 	state.active_slot = builder.active_slot
 	state.landmark_protected = landmark_protected
@@ -456,10 +503,24 @@ func _install_routes() -> void:
 	if is_instance_valid(city):
 		city.free()
 	world.city_blocked = Callable()
+	world.city_pick=Callable()
+	world.city_editor_bridge=null
+	climate.events=null
+	world.traffic=null
 	if world.planet==0 and world.generation>=2:
 		city=Metro.new()
 		add_child(city)
 		world.city_blocked=city.blocked
+		world.city_pick=city.pick_ray
+		world.city_editor_bridge=city.editor
+		climate.events=city.editor.events
+		world.traffic=city.traffic
+		var state:Dictionary=planets.get(0,{})
+		if state.get("city_layout_version",0)==3: city.editor.load_data(state.get("world_delta",{}))
+		city.editor.drop.connect(func(_at:Vector3,_material:String)->void:
+			if survival: stock+=1)
+		city.editor.impact.connect(func(at:Vector3,_strength:float)->void:
+			if player.position.distance_squared_to(at)<1600: sound.play("pop"))
 	world.plan_sites()
 	rail.install_routes(world.routes)
 
@@ -512,6 +573,7 @@ func load_world(slot := "frontier") -> bool:
 	bench.load_garage(state.get("garage",{}))
 	expedition.restore(state.get("missions",{}))
 	_dress()
+	foundation_restore=state.get("foundation_restore",{})
 	planets = state.worlds
 	visit(state.planet)
 	player.position = state.point

@@ -3,6 +3,9 @@ const C := preload("res://src/core/city_contract.gd")
 const Parcel := preload("res://src/world/parcel.gd")
 const Elevation:=preload("res://src/world/elevation_map.gd")
 const Boards:=preload("res://src/world/signage/boards.gd")
+const Kit:=preload("res://foundry/building_kit.gd")
+const UNIT:=AABB(-Vector3.ONE*0.5,Vector3.ONE)
+var editor:=preload("res://foundry/city_editor_bridge.gd").new()
 var crowds:=preload("res://src/npcs/crowd_system.gd").new()
 var pending:Dictionary={}
 var active:Dictionary={}
@@ -85,6 +88,9 @@ func _refresh_sectors() -> void:
 
 
 func _ready() -> void:
+	add_child(editor)
+	editor.setup(self)
+	traffic.nav=editor.nav
 	add_child(lamps)
 	add_child(traffic)
 	add_child(crowds)
@@ -121,7 +127,7 @@ func _ready() -> void:
 	for row in C.COUNT.y:
 		var reach:=MeshInstance3D.new()
 		reach.mesh=plane
-		reach.position=C.origin(Vector2i(9,row))+Vector3(60,-4,60)
+		reach.position=C.origin(Vector2i(9,row))+Vector3(60,Elevation.WATER,60)
 		reach.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(reach)
 
@@ -151,9 +157,13 @@ func _drop(i:Vector2i) -> void:
 	for key:Vector2i in entry.keys_used:
 		obstacles[key].erase(i)
 		if obstacles[key].is_empty(): obstacles.erase(key)
+	for key:Vector2i in entry.pick_keys:
+		picks[key]=picks[key].filter(func(item:Array)->bool: return item[2]!=i)
+		if picks[key].is_empty(): picks.erase(key)
 	if entry.lod==2: updates[i/4]=true
 	if is_instance_valid(entry.node): entry.node.queue_free()
 	active.erase(i)
+	editor.events.chunk_unloaded.emit(i)
 	dirty=true
 
 func blocked(cell:Vector3i) -> bool:
@@ -161,9 +171,55 @@ func blocked(cell:Vector3i) -> bool:
 	if not obstacles.has(key): return false
 	var p:=(Vector3(cell)+Vector3.ONE*0.5)*C.Grid.UNIT
 	for list:Array in obstacles[key].values():
-		for b:AABB in list:
-			if b.has_point(p): return true
+		for item:Array in list:
+			var b:AABB=item[0]
+			if b.has_point(p) and (item.size()==2 or UNIT.has_point(item[2]*p)): return true
 	return false
+
+# Trace rendered trim as well as solid bays. Restrict exact oriented-box
+# tests to the bins crossed by the short build ray.
+func pick_ray(origin:Vector3,dir:Vector3,reach:float)->Dictionary:
+	var result:Dictionary={}
+	var finish:=origin+dir*reach
+	var low:=(origin.min(finish)/8).floor()
+	var high:=(origin.max(finish)/8).floor()
+	for x in range(int(low.x),int(high.x)+1):
+		for z in range(int(low.z),int(high.z)+1):
+			for item:Array in picks.get(Vector2i(x,z),[]):
+				var bounds:AABB=item[0]
+				if bounds.intersects_segment(origin,finish)==null: continue
+				var inverse:Transform3D=item[1]
+				var local:=inverse*origin
+				var point:Variant=UNIT.intersects_segment(local,inverse*finish)
+				if point==null: continue
+				var hit:Vector3=inverse.affine_inverse()*point
+				var distance:=origin.distance_to(hit)
+				if distance>=reach: continue
+				var face:=Vector3.ZERO
+				var axis:int=point.abs().max_axis_index()
+				face[axis]=signf(point[axis])
+				var surface:=inverse.basis.transposed()*face
+				axis=surface.abs().max_axis_index()
+				var normal:=Vector3i.ZERO
+				normal[axis]=1 if surface[axis]>0 else -1
+				var cell:=C.Grid.plate_at(hit+dir*0.001)
+				result={"parcel":item[2],"structural_id":item[3],"position":hit,"cell":cell,"normal":normal}
+				reach=distance
+				finish=hit
+	return result
+
+var picks:Dictionary={}
+func _index_pick(t:Transform3D,i:Vector2i,id:String,entry:Dictionary)->void:
+	t.origin+=C.origin(i)
+	if is_zero_approx(t.basis.determinant()): return
+	var b:=t*UNIT
+	var item:=[b,t.affine_inverse(),i,id]
+	for x in range(floori(b.position.x/8),floori(b.end.x/8)+1):
+		for z in range(floori(b.position.z/8),floori(b.end.z/8)+1):
+			var key:=Vector2i(x,z)
+			if not picks.has(key): picks[key]=[]
+			picks[key].append(item)
+			entry.pick_keys[key]=true
 
 func _install(p:Parcel) -> void:
 	var i:=p.index
@@ -171,8 +227,10 @@ func _install(p:Parcel) -> void:
 	if active.has(i): _drop(i)
 	var node:=StaticBody3D.new()
 	node.position=C.origin(i)
-	var entry:Dictionary={"node":node,"lod":p.lod,"lights":[],"keys_used":[],"ads":[]}
+	var entry:Dictionary={"parcel":p,"pick_keys":{},"node":node,"lod":p.lod,"lights":[],"keys_used":[],"ads":[]}
 	active[i]=entry
+	p=editor.apply_delta(p) as Parcel
+	entry.rendered=p
 	dirty=true
 	for s:Array in p.signs:
 		if s[2]>=20 or s[1].begins_with("DAILY NEWS"):
@@ -181,38 +239,53 @@ func _install(p:Parcel) -> void:
 	if p.lod==2:
 		node.free()
 		entry.far=p.batches.get("facade",[])
+		editor.events.chunk_loaded.emit(i)
 		updates[i/4]=true
 		return
 	add_child(node)
 	for v:Vector3 in p.lights:
 		var pos:=node.position+v
-		var lane:=minf(absf(wrapf(v.x,-60,60)),absf(wrapf(v.z,-60,60)))<8
-		var h:=13.69+Elevation.offset(pos.x,pos.z) if lane else 13.26+Elevation.terrace(i)*1.2
+		var h:=C.START.y+Elevation.sample_height(pos.x,pos.z)+0.06
 		entry.lights.append(Vector4(pos.x,pos.y,pos.z,h))
-	for kind:String in p.batches:
-		var data:Array=p.batches[kind]
+	for batch:String in p.batches:
+		var kind:=batch.get_slice("@",0)
+		var data:Array=p.batches[batch]
 		var mm:=MultiMesh.new()
 		mm.transform_format=MultiMesh.TRANSFORM_3D
 		mm.use_colors=true
-		mm.mesh=stud_mesh if kind=="stud" else cube
+		mm.mesh=stud_mesh if kind=="stud" else Kit.mesh(batch.get_slice("@",1) if batch.contains("@") else "cube")
 		mm.instance_count=data.size()>>1
 		for j in mm.instance_count:
 			mm.set_instance_transform(j,data[2*j])
 			mm.set_instance_color(j,data[2*j+1])
+			if p.lod==0: _index_pick(data[2*j],i,p.tags[batch][j][0],entry)
 		var mesh:=MultiMeshInstance3D.new()
 		mesh.multimesh=mm
 		if kind=="stud": mesh.visibility_range_end=110
 		mesh.material_override=materials.get(kind,materials.brick)
 		if p.lod!=0 or kind=="glass": mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mesh)
-	for b:AABB in p.bounds:
-		var shape:=BoxShape3D.new()
-		shape.size=b.size
+	for n in p.bounds.size():
+		var b:=p.bounds[n]
+		var id:String=p.bound_ids[n]
 		var collider:=CollisionShape3D.new()
-		collider.shape=shape
 		collider.position=b.get_center()
-		node.add_child(collider)
 		b.position+=node.position
+		var item:=[b,id]
+		if p.slopes.has(id):
+			var t:Transform3D=p.slopes[id]
+			var shape:=ConvexPolygonShape3D.new()
+			var points:=PackedVector3Array()
+			for j in 8: points.append(t.basis*UNIT.get_endpoint(j))
+			shape.points=points
+			collider.shape=shape
+			t.origin+=node.position
+			item.append(t.affine_inverse())
+		else:
+			var shape:=BoxShape3D.new()
+			shape.size=b.size
+			collider.shape=shape
+		node.add_child(collider)
 		for x in range(floori(b.position.x/8),floori(b.end.x/8)+1):
 			for z in range(floori(b.position.z/8),floori(b.end.z/8)+1):
 				var key:=Vector2i(x,z)
@@ -220,7 +293,7 @@ func _install(p:Parcel) -> void:
 				if not obstacles[key].has(i):
 					obstacles[key][i]=[]
 					entry.keys_used.append(key)
-				obstacles[key][i].append(b)
+				obstacles[key][i].append(item)
 	for s:Array in p.signs:
 		if s[2]>=20 or s[1].begins_with("DAILY NEWS"): continue
 		var label:=Label3D.new()
@@ -231,6 +304,7 @@ func _install(p:Parcel) -> void:
 		label.pixel_size=float(s[2])/(32*maxi(1,label.text.length()))
 		label.visibility_range_end=145
 		node.add_child(label)
+	editor.events.chunk_loaded.emit(i)
 
 func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
 	var point:=Vector2(at.x,at.z)

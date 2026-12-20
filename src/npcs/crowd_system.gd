@@ -118,7 +118,7 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 		var station:=horizontal and i.x in [2,6,8,11] and (i.y+(1 if side==2 else 0)) in [7,9]
 		var fwd:Vector3=FACES[side]
 		var inside:=fwd.cross(Vector3.UP)
-		var a:=start+Vector3(60,0.38,60)-60*fwd-52.75*inside
+		var a:=start+Vector3(60,0.38,60)-60*fwd-52.85*inside
 		# Disjoint walks stay clear of lane crossings, lamp bases and staircases.
 		for slot in 3:
 			var serial:=code+side*53+slot*19

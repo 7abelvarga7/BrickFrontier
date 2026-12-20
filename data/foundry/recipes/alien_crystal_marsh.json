@@ -1,0 +1,15 @@
+{
+  "id": "alien_crystal_marsh",
+  "biome": "crystal_marsh",
+  "theme": "pirate_cove",
+  "seed": 4137,
+  "stamps": [
+    {"kind":"coast_beach","x":0,"z":-28,"radius":31,"height":3},
+    {"kind":"volcano_caldera","x":-27,"z":23,"radius":15,"height":9},
+    {"kind":"lake_basin","x":8,"z":-6,"radius":20,"height":2},
+    {"kind":"flatten_pad","x":27,"z":15,"radius":10,"height":1}
+  ],
+  "flora": ["crystal","fungi","coral","vine"],
+  "lots": ["ruin","pier","research_post"],
+  "tiles": ["causeway","ruins","shrine"]
+}

@@ -24,31 +24,24 @@ static func _express(p:RefCounted)->void:
 	var i:int=p.index.x
 	if i<1 or i>13:return
 	var climb:=i in [1,13]
-	var n:=26 if climb else 10
-	var span:=4.8 if climb else 12.0
-	for j in n:
-		var x:=j*span if climb else j*span+6.0
-		var length:=span
-		if climb and j in [0,25]:
-			length=span*0.5
-			x+=1.2 if j==0 else -1.2
-		var h:=UPPER if not climb else MAIN+0.4*(j if i==1 else n-1-j)
-		if h<=MAIN:continue
-		var thickness:=minf(h-MAIN,1.3)
-		_strip(p,Vector3(x,h-thickness/2,60),Vector3(length,thickness,9),ROAD,true)
+	var grade:=(1 if i==1 else -1)/12.0 if climb else 0.0
+	for j in 10:
+		var x:=j*12.0+6
+		var h:=UPPER if not climb else MAIN+5.0+grade*(x-60)
+		_strip(p,Vector3(x,h-0.65,60),Vector3(12,1.3,9),ROAD,true,"road",grade)
 		if p.lod<2:
-			_strip(p,Vector3(x,h+0.022,60),Vector3(0.7*minf(6,span),0.03,0.22),"ffbd29",true,"trim")
+			_strip(p,Vector3(x,h+0.022,60),Vector3(4.2,0.03,0.22),"ffbd29",true,"trim",grade)
 		if h>25:
-			for s:int in [-1,1]:
-				_strip(p,Vector3(x,h+0.44,60+s*4.35),Vector3(length,0.88,0.3),"465470",true)
+			for side:int in [-1,1]:
+				_strip(p,Vector3(x,h+0.44,60+side*4.35),Vector3(12,0.88,0.3),"465470",true,"solid",grade)
 	if not climb:
 		for x:int in [25,95]:
 			for side:int in [-1,1]:
-				p.box(Vector3(x,28.1,60+side*12.35),Vector3(2,8.2,0.66),STEEL)
+				_support(p,Vector3(x,28.1,60+side*12.35),Vector3(2,8.2,0.66),STEEL)
 			p.box(Vector3(x,32,60),Vector3(2,1.5,25),STEEL,"trim")
 
 static func _highway(p:RefCounted) -> void:
-	p.box(Vector3(60,23.3,60),Vector3(120,1.4,26),ROAD)
+	_ramp(p,Vector3(60,23.3,60),Vector3(120,1.4,26),0.0,ROAD)
 	for s:int in [-1,1]:
 		var ramp:bool = p.index.x in [0,4,10,14]
 		if ramp:
@@ -58,21 +51,24 @@ static func _highway(p:RefCounted) -> void:
 				p.box(Vector3(30 if rising else 90,24.6,60+s*12.7),Vector3(60,1.2,0.6),STONE)
 			var wx:float=60+p.index.x*120+(0 if rising else 120)
 			var floor_y:=Elevation.offset(wx,-60+s*16.5)
-			var count:=maxi(1,roundi((MAIN-floor_y-0.4)/0.4))
-			var step:=84.0/count
-			for k in range(-1,count+1):
-				var span:=step if k<count else 18.0
-				if k<0:span=2.0
-				var y:=minf(MAIN,floor_y+0.4*maxi(1,k+1))
-				var x:=10+k*step+span*0.5
-				if k<0:x=9
+			var approach:=floor_y+0.22
+			var grade:=(MAIN-approach)/86.0*(1 if rising else -1)
+			for k in 2:
+				var span:=86.0 if k==0 else 18.0
+				var x:=51.0 if k==0 else 103.0
 				if not rising: x=120-x
-				p.box(Vector3(x,y/2,60+s*16.5),Vector3(span,y,7),ROAD)
-				p.box(Vector3(x,y+0.48,60+s*19.8),Vector3(span,0.96,0.4),STONE)
+				var y:=(MAIN+approach)/2 if k==0 else MAIN
+				var tilt:=grade if k==0 else 0.0
+				_ramp(p,Vector3(x,y-0.75,60+s*16.5),Vector3(span,1.5,7),tilt,ROAD)
+				_ramp(p,Vector3(x,y+0.48,60+s*19.8),Vector3(span,0.96,0.4),tilt,STONE)
+			for u:int in [40,80,104]:
+				var top:=lerpf(approach,MAIN,minf(1,(u-8.0)/86))-1.5
+				_support(p,Vector3(u if rising else 120-u,top/2,60+s*16.5),Vector3(2,top,2),STONE)
+
 		else:
 			p.box(Vector3(60,24.6,60+s*12.7),Vector3(120,1.2,0.6),STONE)
 		for x:int in [24,96]:
-			p.box(Vector3(x,5.1 if p.index.x==9 else 11.3,60+s*8),Vector3(2.6,35 if p.index.x==9 else 22.6,2.6),STONE)
+			_support(p,Vector3(x,5.1 if p.index.x==9 else 11.3,60+s*8),Vector3(2.6,35 if p.index.x==9 else 22.6,2.6),STONE)
 		if p.index.x==9:
 			p.box(Vector3(60,31,60+s*13),Vector3(120,1,1),"496471","trim")
 			if p.lod==2: continue
@@ -122,15 +118,7 @@ static func _rail(p:RefCounted) -> void:
 				for x:int in [79,95]:
 					var floor_y:=Elevation.offset(i.x*120+60+x,i.y*120-840+side*7)
 					p.box(Vector3(x,(25.2+floor_y)/2,side*7.5),Vector3(1.2,25.2-floor_y,0.75),STEEL)
-				# Descend to the actual elevated sidewalk at each tread.
-				for k in 66:
-					var x:=73.5-k
-					var top:=26.4-0.4*(k+1)
-					var ground:=Elevation.offset(i.x*120+60+x,i.y*120-840+side*7)+0.38
-					if top<=ground: break
-					p.box(Vector3(x,top-0.43,side*7.0),Vector3(1,0.86,1.9),STONE)
-					if k%10==0 and top-ground>0.86:
-						p.box(Vector3(x,(top+ground-0.86)/2,side*7),Vector3(0.8,top-ground-0.86,0.9),STEEL,"trim")
+				_station_steps(p,i,side)
 
 	if i.x in [1,13] and i.y in [7,8]:
 		_beam(p,Vector3(0,0,20 if i.y==7 else 0),Vector3(0,0,100 if i.y==8 else 120))
@@ -147,9 +135,12 @@ static func _rail(p:RefCounted) -> void:
 			prev = nxt
 
 static func _pier(p:RefCounted,at:Vector3,a:float) -> void:
+	p.tag("rail/pier_%s"%at,"rail",true,true)
 	var extra:=13 if p.index.x==9 else 0
 	p.box(at+Vector3.UP*(12.35-extra*0.5),Vector3(1.3,24.7+extra,0.72),STONE,"solid",a)
+	p.nav.reserve("pier",AABB(at-Vector3(0.75,extra,0.75),Vector3(1.5,25.1+extra,1.5)))
 	p.box(at+Vector3.UP*24.7,Vector3(1.5,0.8,7.5),STONE,"solid",a)
+	p.tag("","")
 
 static func _beam(p:RefCounted,a:Vector3,b:Vector3) -> void:
 	var u := (b-a).normalized()
@@ -157,8 +148,11 @@ static func _beam(p:RefCounted,a:Vector3,b:Vector3) -> void:
 	var span := a.distance_to(b)
 	for s:int in [-1,1]:
 		var center := (a+b)*0.5+u.cross(Vector3.UP)*2.5*s
+		p.tag("rail/beam_%s"%center,"rail",false,true)
+		p.nav.reserve("rail",Transform3D(Basis(Vector3.UP,yaw),center+Vector3.UP*26.9)*AABB(Vector3(-span/2,-2,-1.5),Vector3(span,5,3)))
 		p.box(center+Vector3.UP*25.35,Vector3(span+(0.65 if span<4 else 0.0),0.9,1.5),"63707b","solid",yaw)
 		p.box(center+Vector3.UP*25.9,Vector3(span+(0.56 if span<4 else 0.0),0.2,1.08),"d7e2ea","trim",yaw)
+	p.tag("","")
 
 # The outer carriageway crosses over the north avenue. Corners are open
 # junctions, with the divider ending before the turn.
@@ -174,9 +168,9 @@ static func _return_way(p:RefCounted) -> void:
 			for k:int in [25,95]:
 				var dz:=Elevation.north_bend(60+i.x*120+int(k))
 				for side:int in [-1,1]:
-					p.box(Vector3(k,5.1,dz+side*7),Vector3(2,35,2),STONE)
+					_support(p,Vector3(k,5.1,dz+side*7),Vector3(2,35,2),STONE)
 			return
-		p.box(Vector3(60,23.3,0),Vector3(120,1.4,22),ROAD)
+		_ramp(p,Vector3(60,23.3,0),Vector3(120,1.4,22),0.0,ROAD)
 		for s:int in [-1,1]:
 			if s<0 and i.x in [4,12]:
 				for dx:int in [24,96]:
@@ -184,49 +178,80 @@ static func _return_way(p:RefCounted) -> void:
 				continue
 			var span:=96 if i.x in [0,14] else 120
 			p.box(Vector3(60+(120-span)*(1 if i.x==0 else -1)*0.5,24.5,10.7*s),Vector3(span,1,0.6),STONE)
-			p.box(Vector3(60,5.1 if i.x==9 else 11.3,7*s),Vector3(2,35 if i.x==9 else 22.6,2),STONE)
+			_support(p,Vector3(60,5.1 if i.x==9 else 11.3,7*s),Vector3(2,35 if i.x==9 else 22.6,2),STONE)
 	if i.x not in [0,14]: return
 	var x:=0 if i.x==0 else 120
 	var lo:float=11 if i.y==0 else 0
 	var hi:float=47 if i.y==6 else 120
 	var mid:float=(lo+hi)/2
-	p.box(Vector3(x,23.3,mid),Vector3(22,1.4,hi-lo),ROAD)
+	_ramp(p,Vector3(x,23.3,mid),Vector3(22,1.4,hi-lo),0.0,ROAD)
 	for s:int in [-1,1]:
 		p.box(Vector3(x+s*10.7,24.5,mid),Vector3(0.6,1,hi-lo),STONE)
-		p.box(Vector3(x+s*7,11.3,mid),Vector3(2,22.6,2),STONE)
+		_support(p,Vector3(x+s*7,11.3,mid),Vector3(2,22.6,2),STONE)
 	if i.y in [0,6]:
 		var side:=1 if x==0 else -1
 		var z:=0 if i.y==0 else 60
-		p.box(Vector3(x-side*5.5,23.3,z),Vector3(11,1.4,22 if i.y==0 else 26),ROAD)
+		_ramp(p,Vector3(x-side*5.5,23.3,z),Vector3(11,1.4,22 if i.y==0 else 26),0.0,ROAD)
 
-static func _outbound(p:RefCounted) -> void:
-	# Two northern exits fan away from the elevated carriageway
-	# and disappear into the terraced approach at grade.
-	for k in 60:
-		var h:float=(60-k)*0.4
-		var x:=60+12.0*(1.0-cos(k*PI/59))
-		var z:float=-11.82-1.64*k
-		p.box(Vector3(x,h/2,z),Vector3(14,h,1.64),ROAD)
+static func _station_steps(p:RefCounted,i:Vector2i,side:int)->void:
+	var floor_y:=Elevation.offset(i.x*120+60+74,i.y*120-840+side*7)+0.38
+	var drop:=26.4-floor_y
+	var steps:=maxi(1,ceili(drop/0.8))
+	var run:=15.0/steps
+	p.tag("station_%d/stairs"%side,"rail",true,true)
+	p.nav.reserve("stairs",AABB(Vector3(56,floor_y,side*6.2-1.8),Vector3(18,drop,3.6)))
+	for flight in 2:
+		var z:=side*(5.3+1.8*flight)
+		for k in steps:
+			var x:=74-(k+0.5)*run if flight==0 else 59+(k+0.5)*run
+			var top:=26.4-drop*0.5*(flight+float(k+1)/steps)
+			p.box(Vector3(x,top-0.42,z),Vector3(run,0.84,1.8),STONE)
+	var mid:=26.4-drop/2
+	p.box(Vector3(57.5,mid-0.42,side*6.2),Vector3(3,0.84,3.6),STONE)
+	var base:=Elevation.offset(i.x*120+117.5,i.y*120-840+side*7)
+	p.box(Vector3(57.5,(mid+base)/2,side*6.2),Vector3(1,mid-base,0.8),STEEL)
+	p.tag("","")
+
+static func _outbound(p:RefCounted)->void:
+	for k in 20:
+		var x0:=72-12*cos(k*PI/20)
+		var x1:=72-12*cos((k+1)*PI/20)
+		var h:=MAIN*(1-(k+0.5)/20.0)
+		var point:=Vector3((x0+x1)/2,h,-11-4.92*(k+0.5))
+		var basis:=Basis(Vector3.RIGHT*14,Vector3.UP*1.5,Vector3(x0-x1,1.2,4.92))
+		_emit(p,Transform3D(basis,point-Vector3.UP*0.75),ROAD,"road")
 		for side:int in [-1,1]:
-			p.box(Vector3(x+7.82*side,h*0.46,z),Vector3(1.64,h*0.92,1.64),"786752","stone")
-			p.box(Vector3(x+6.6*side,h+0.5,z),Vector3(0.65,1,1.64),STONE)
-		if p.lod==0 and k%2==0:
-			p.box(Vector3(x,h+0.018,z),Vector3(0.22,0.02,1.4),PAINT,"trim")
+			basis.x=Vector3.RIGHT*0.65
+			basis.y=Vector3.UP
+			_emit(p,Transform3D(basis,point+Vector3(side*6.6,0.5,0)),STONE,"solid")
+		if k%4==1 and h>2:
+			_support(p,point-Vector3.UP*(h+1.5)/2,Vector3(2,h-1.5,3),STONE)
 
-# Sheared end sections meet at identical X planes. Use enclosing boxes
-# only for near physics. No Node or rendering API is touched on workers.
-static func _strip(p:RefCounted,at:Vector3,size:Vector3,color:String,upper:bool,kind:String="road")->void:
+static func _ramp(p:RefCounted,at:Vector3,size:Vector3,grade:float,color:String)->void:
+	var basis:=Basis.from_scale(size)
+	basis.x.y=grade*size.x
+	_emit(p,Transform3D(basis,at),color,"road" if color==ROAD else "solid")
+
+static func _strip(p:RefCounted,at:Vector3,size:Vector3,color:String,upper:bool,kind:String="road",grade:float=0.0)->void:
 	var x:float=60+p.index.x*120+at.x
 	var l:=x-size.x/2
 	var r:=x+size.x/2
 	var a:=Elevation.skyway_bend(l) if upper else Elevation.north_bend(l)
 	var b:=Elevation.skyway_bend(r) if upper else Elevation.north_bend(r)
 	at.z+=(a+b)*0.5
-	p.box(at,size,color,kind)
-	var key:="facade" if p.lod==2 else ("brick" if kind=="trim" else kind)
-	var data:Array=p.batches[key]
-	var t:Transform3D=data[-2]
-	t.basis.x.z=b-a
-	data[-2]=t
-	if p.lod==0 and kind=="road":
-		p.bounds[-1]=t*AABB(-Vector3.ONE*0.5,Vector3.ONE)
+	var basis:=Basis.from_scale(size)
+	basis.x.z=b-a
+	basis.x.y=grade*size.x
+	_emit(p,Transform3D(basis,at),color,kind)
+
+static func _emit(p:RefCounted,t:Transform3D,color:String,kind:String)->void:
+	p.tag("viaduct/%s"%t.origin,"bridge",false,true)
+	if kind!="trim": p.nav.reserve("bridge",t*AABB(-Vector3.ONE*0.5,Vector3.ONE))
+	p.slope(t,color,kind)
+	p.tag("","")
+
+static func _support(p:RefCounted,at:Vector3,size:Vector3,color:String)->void:
+	p.tag("viaduct/pier_%s"%at,"bridge",true,true)
+	p.nav.reserve("pier",AABB(at-size/2,size))
+	p.box(at,size,color)
+	p.tag("","")

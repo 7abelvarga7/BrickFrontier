@@ -35,6 +35,7 @@ var rotor_speed := 0.0
 var clock := 0.0
 var road_pitch := 0.0
 var road_roll := 0.0
+var envelope:=AABB()
 var wheel_roll: Array[float] = []
 
 func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
@@ -46,6 +47,7 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	Assembler.install(self,config)
 	for box: AABB in config.boxes:
 		clearance = maxf(clearance,-box.position.y)
+		envelope=envelope.merge(box)
 	gravity_scale = 0
 	lock_rotation = true
 	continuous_cd = true
@@ -164,8 +166,24 @@ func _wheel_floor(ground: float, dt: float) -> float:
 func spaceworthy() -> bool:
 	return config.modules.Core>0 and config.modules.Lift>0 and config.modules.Jet>0
 
+# Sweep the craft centre against the moving fleet expanded by its hull.
+func _traffic_contact(dt:float)->bool:
+	if not is_instance_valid(world.traffic): return false
+	var hull:=transform*envelope
+	var center:=hull.get_center()
+	var half:=hull.size*0.5
+	var motion:=linear_velocity*dt
+	for obstacle:AABB in world.traffic.nearby:
+		var expanded:=AABB(obstacle.position-half,obstacle.size+2*half)
+		if expanded.has_point(center) and motion.dot(center-obstacle.get_center())>=0: continue
+		if expanded.intersects_segment(center,center+motion)!=null: return true
+	return false
+
 func _physics_process(dt: float) -> void:
 	if freeze or not is_instance_valid(world):
+		return
+	if _traffic_contact(dt):
+		linear_velocity=Vector3.ZERO
 		return
 	var m: Dictionary = config.modules
 	var floor_y := _floor_at(position)
@@ -177,7 +195,7 @@ func _physics_process(dt: float) -> void:
 	var water: bool = world.planet==0 and floor_y<world.water_level(position) and m.Hull>0
 	# Reject an abrupt cliff or beach before the spring calculation. Otherwise
 	# a hull stepping onto land can turn penetration into a large upward impulse.
-	var cliff := floor_y+clearance-position.y > 1.35
+	var cliff := floor_y+clearance-position.y > (0.41 if position.x>=46 and world.city_blocked.is_valid() else 1.35)
 	var beached: bool = m.Hull>0 and world.planet==0 and not water and last_safe.is_finite() and last_safe.y<world.water_level(position)+1.2
 	if last_safe.is_finite() and (cliff or beached):
 		position = last_safe
@@ -276,7 +294,7 @@ func _physics_process(dt: float) -> void:
 		if absf(dy)<0.04 and absf(linear_velocity.y)<0.25:
 			landing = false
 	if dy>0.4:
-		position.y = ride_height
+		position.y = minf(ride_height,position.y+0.4)
 		linear_velocity.y = maxf(0,linear_velocity.y)
 		vertical = 0
 	if position.y>=Altitude.CEILING:

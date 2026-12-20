@@ -13,7 +13,7 @@ static func module(key: String, at: Vector3) -> Dictionary:
 	return {"type":key,"pos":at}
 
 static func starter(index: int) -> Array:
-	var items := [module("Frame",Vector3.ZERO),module("Seat",Vector3(0,0.93,0)),module("Lamp",Vector3(0,0,-2.25))]
+	var items := [module("Frame",Vector3.ZERO),module("Seat",Vector3(0,0.93,0)),module("Lamp",Vector3(0,0.11,-2.30))]
 	for side: int in [-1,1]:
 		match index:
 			0:

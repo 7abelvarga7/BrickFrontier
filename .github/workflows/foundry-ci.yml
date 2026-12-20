@@ -1,0 +1,36 @@
+name: Foundry verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.8
+        run: |
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Parse, regression suite and audit
+        run: |
+          for target in --quit tests/run.gd tools/foundry_audit.gd; do
+            args=(--quit)
+            if [[ "$target" != --quit ]]; then args=(-s "$target" -- brick_city); fi
+            timeout 300 godot --headless --path . "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/check.log" || exit 1
+            if grep -Eq 'SCRIPT ERROR|Parse Error|FAIL|^ERROR:' "$RUNNER_TEMP/check.log"; then exit 1; fi
+          done
+        shell: bash
+      - name: Render reference views on manual runs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          export XDG_DATA_HOME="$RUNNER_TEMP/views"
+          xvfb-run -a godot --audio-driver Dummy --rendering-method gl_compatibility -s tools/capture_views.gd
+          find "$XDG_DATA_HOME" -name foundry.png -exec cp {} "$RUNNER_TEMP/foundry.png" \;
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: foundry-views
+          path: ${{ runner.temp }}/foundry.png

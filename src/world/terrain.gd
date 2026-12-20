@@ -19,6 +19,8 @@ const GRAVITY := [1.0,0.25,0.45,0.6]
 const VEINS := [Ink.AZURE,Ink.BLUE,Ink.GOLD,Ink.VIOLET]
 const Foundations := preload("res://src/world/settlements/foundations.gd")
 const Biomes := preload("res://src/world/biome_defs/biomes.gd")
+const Field:=preload("res://foundry/terrain_field.gd")
+var field:Field
 var planet := 0
 var generation := 2
 var _pads: Array[Rect2i] = []
@@ -75,6 +77,11 @@ func _height(x: int, z: int) -> int:
 	var mask := ~3 if generation==1 else ~1
 	x &= mask
 	z &= mask
+	if field!=null: return GROUND+floori(field.height(x,z)/Grid.HEIGHT)
+	if generation>=2 and planet==0 and absi(z)>=840 and absi(z)<960 and absi(x-1200)<64:
+		var distance:=absf(x+1-Elevation.channel_center(z+1))
+		var channel:=Elevation.BED*(1-smoothstep(15,25,distance))
+		if distance<25: return GROUND+floori(channel*(1-smoothstep(864,960,absi(z)))/Grid.HEIGHT)
 	if generation>=2 and planet==0 and x>=48 and x<1872 and absi(z)<=852:
 		var i:=Elevation.index_at(x,z)
 		if not Elevation.GRID.has_point(i): return GROUND
@@ -173,7 +180,11 @@ func generate(edits: Dictionary) -> void:
 				if planet==0 and absi(mx)<5 and absi(mz)<5:
 					turf = Ink.GRASS
 			if urban:
-				turf=Ink.SLATE if height>=GROUND else Ink.STONE
+				var i:=Elevation.index_at(mx,mz)
+				if i.x==9 or height<GROUND:
+					turf=Ink.STONE
+				elif Elevation.district(i) not in [Elevation.District.HILLS,Elevation.District.PARK] and height==GROUND:
+					turf=Ink.SLATE
 			var tunnel := absi(mz+100+roundi(sin(mx*0.046)*8))<6 or absf(_noise.get_noise_2d(mx*1.7+84,mz*1.7))<0.115
 			for y in height:
 				var value := turf if y==height-1 else (Ink.CLAY if region==DUNES else Ink.SOIL)

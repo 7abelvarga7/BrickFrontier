@@ -81,17 +81,36 @@ func recolor(id: int) -> void:
 
 func sample_target() -> void:
 	aim()
+	if target and target.id==255 and not target.city.is_empty():
+		var color:Color=world.city_editor_bridge.sample_at(target.city)
+		if color.a<=0: return
+		var best:=INF
+		for i in range(1,Ink.COLORS.size()):
+			var c:Color=Ink.COLORS[i]
+			var d:=Vector3(c.r-color.r,c.g-color.g,c.b-color.b).length_squared()
+			if d<best:
+				best=d
+				target.id=i
 	if not target or target.id<=0 or target.id>=Ink.COLORS.size():
 		return
 	var item := {"part_id":5,"color_id":target.id,"rotation":0}
 	if world.occupied.has(target.cell):
 		var part: Dictionary = world.parts[world.occupied[target.cell]]
 		item.part_id = Catalog.legacy_id(part.kind,part.size)
-		item.rotation = Coords.rotation(part.turn)
+		item.rotation = maxi(0,Coords.rotation(part.turn))
 	assign(active_slot,item)
+
+func _record_city(place:bool)->bool:
+	_undo.append({"city":true})
+	if _undo.size()>MAX_HISTORY: _undo.pop_front()
+	_redo.clear()
+	changed.emit(place)
+	return true
 
 func paint() -> bool:
 	aim()
+	if target and target.id==255 and not target.city.is_empty():
+		return world.city_editor_bridge.paint_at(target.city,Ink.COLORS[slot]) and _record_city(true)
 	if not target or not world.occupied.has(target.cell):
 		return false
 	var part: Dictionary = world.parts[world.occupied[target.cell]]
@@ -116,7 +135,7 @@ func rotate_part(axis: Vector3) -> void:
 	turn = turn.rotated(axis,PI/2)
 	turn = Basis(turn.x.round(),turn.y.round(),turn.z.round())
 	if visible:
-		slots[active_slot].rotation = Coords.rotation(turn)
+		slots[active_slot].rotation = maxi(0,Coords.rotation(turn))
 		slot_changed.emit(active_slot,slots[active_slot])
 
 func label() -> String:
@@ -128,8 +147,18 @@ func label() -> String:
 
 # Align 2×2 or 4×4 pieces to equivalent footprints.
 # Alt keeps the original one-stud cursor for offsets and overhangs.
-func _anchor() -> Vector3i:
+func _anchor(dimensions:=Vector3i.ONE) -> Vector3i:
 	var cell := target.cell+target.normal
+	for axis in 3:
+		if target.normal[axis]<0: cell[axis]-=dimensions[axis]-1
+	if target.normal.y>0 and kind>=Parts.BLOOM:
+		if world.occupied.has(target.cell):
+			var base:Vector3i=world.occupied[target.cell]
+			var support:Vector3i=world.parts[base].extent
+			if support.x>=dimensions.x and support.z>=dimensions.z:
+				cell.x=clampi(cell.x,base.x,base.x+support.x-dimensions.x)
+				cell.z=clampi(cell.z,base.z,base.z+support.z-dimensions.z)
+		return cell
 	var span: Vector2i = Parts.SIZES[size_id]
 	if kind>2 or size_id not in [4,7] or absf(turn.y.y)<0.99 or Input.is_physical_key_pressed(KEY_ALT):
 		return cell
@@ -152,21 +181,31 @@ func _anchor() -> Vector3i:
 
 func aim() -> void:
 	var view := player.camera.global_transform
-	target = Ray.cast(view.origin,-view.basis.z,REACH,world.plate,true)
+	target = Ray.cast(view.origin,-view.basis.z,REACH,world.base_plate,true)
+	if world.city_pick.is_valid() and view.origin.x+REACH>=46:
+		var city:Dictionary=world.city_pick.call(view.origin,-view.basis.z,target.distance if target else REACH)
+		if not city.is_empty():
+			target=Ray.Hit.new()
+			target.city=city
+			target.cell=city.cell
+			target.normal=city.normal
+			target.id=255
 	preview.visible = false
 	valid = false
 	if not target or target.normal == Vector3i.ZERO:
 		return
-	candidate = Parts.make(_anchor(),kind,size_id,turn,slot)
-	for axis in 3:
-		if target.normal[axis]<0:
-			candidate.at[axis] -= candidate.extent[axis]-1
+	candidate = Parts.make(Vector3i.ZERO,kind,size_id,turn,slot)
+	candidate.at=_anchor(candidate.extent)
 	valid = true
 	if painting:
-		valid = world.occupied.has(target.cell) and not (world.landmark_protected and world.is_landmark(target.cell))
-		if not world.occupied.has(target.cell):
+		if not target.city.is_empty():
+			candidate=Parts.make(target.cell,1,0,Basis.IDENTITY,slot)
+		elif world.occupied.has(target.cell):
+			valid=not (world.landmark_protected and world.is_landmark(target.cell))
+			candidate=world.parts[world.occupied[target.cell]]
+		else:
+			valid=false
 			return
-		candidate = world.parts[world.occupied[target.cell]]
 	else:
 		for cell in Parts.footprint_cells(candidate):
 			if cell.y<0 or cell.y>=Grid.LAYERS*3 or world.plate(cell)!=0 or player.occupies_plate(cell):
@@ -190,7 +229,7 @@ func aim() -> void:
 	preview.visible = true
 
 func _committed(change: Dictionary, undo := false) -> void:
-	if not bus:
+	if not bus or change.has("city"):
 		return
 	var cells: Array[Vector3i] = []
 	if change.has("terrain"):
@@ -202,9 +241,16 @@ func _committed(change: Dictionary, undo := false) -> void:
 			cells.append_array(Parts.footprint_cells(item))
 	else:
 		cells = Parts.footprint_cells(change.part)
+	if world.city_editor_bridge and not undo:
+		if change.has("paint"):
+			world.city_editor_bridge.events.brick_painted.emit(change.part.at,Ink.COLORS[change.after])
+		elif change.get("placed",false) or change.has("group"):
+			for cell:Vector3i in cells: world.city_editor_bridge.events.brick_placed.emit(cell)
 	bus.edit_committed.emit(world.planet,cells,undo)
 
 func _apply(change: Dictionary, forward: bool) -> bool:
+	if change.has("city"):
+		return world.city_editor_bridge.redo() if forward else world.city_editor_bridge.undo()
 	if change.has("paint"):
 		painter.world = world
 		return painter.apply_edit({"part":change.part,"color":change.after if forward else change.before})
@@ -241,8 +287,11 @@ func _apply(change: Dictionary, forward: bool) -> bool:
 
 func build(place: bool) -> bool:
 	aim()
-	if not target or (place and (not preview.visible or not valid)) or (not place and target.id==255):
+	if not target or (place and (not preview.visible or not valid)):
 		return false
+	if not place and target.id==255:
+		if target.city.is_empty() or target.cell.y<0: return false
+		return world.city_editor_bridge.break_at(target.city) and _record_city(false)
 	var change := {"placed":place}
 	if place:
 		change.part = candidate

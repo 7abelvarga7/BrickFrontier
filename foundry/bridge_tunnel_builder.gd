@@ -13,7 +13,7 @@ static func build(p:RefCounted)->void:
 
 # Terrace tunnel spans the first level section and is shouldered on both banks.
 static func _tunnel(p:RefCounted)->void:
-	var h:=Elevation.junction(p.index)*1.2
+	var h:=Elevation.junction(p.index)*1.2+(Elevation.junction(p.index+Vector2i.ONE)-Elevation.junction(p.index))*0.2
 	for s:int in [-1,1]:
 		var sill:=Vector3(60,h,24+s*8.5)
 		p.box(sill+Vector3.UP*4,Vector3(24,8,2.5),STONE,"stone")
@@ -28,10 +28,16 @@ static func _waterfront(p:RefCounted) -> void:
 	for s:int in [-1,1]:
 		for t in range(8,112,4):
 			var z:float=p.index.y*120-840+t+2
-			var x:=clampf(Elevation.channel_center(z)-1140+s*(Elevation.channel_radius(z)+1),17,103)
-			p.box(Vector3(x,0.19,t+2),Vector3(6,0.38,4),"a6a9a2","solid")
-			p.box(Vector3(x+s*6,0.02,t+2),Vector3(6,0.4,4),ROAD,"road")
-			p.box(Vector3(x-s*2,-6.2,t+2),Vector3(1,12.4,4),STONE,"stone")
+			var left:=_bank(z-2,s)
+			var right:=_bank(z+2,s)
+			var dx:=right-left
+			var x:=(right+left)/2
+			_quay(p,Vector3(x,0.19,t+2),Vector3(6,0.38,4),dx,STONE,"solid","sidewalk")
+			_quay(p,Vector3(x+s*6,0.02,t+2),Vector3(6,0.4,4),dx,ROAD,"road","road")
+			for tier in 3:
+				var depth:=-Elevation.BED/3
+				_quay(p,Vector3(x-s*(2-tier*0.1),-(tier+0.5)*depth,t+2),Vector3(1+0.2*tier,depth,4),dx,STONE,"stone","wall")
+			_quay(p,Vector3(x+s*2.9,0.38,t+2),Vector3(0.2,0.16,4),dx,STONE,"trim","curb")
 			var width:=absf(x-60.0)
 			var garden:=43.0-width
 			if garden>0.05:
@@ -40,8 +46,9 @@ static func _waterfront(p:RefCounted) -> void:
 				if garden>6 and t%20==8 and p.lod<2 and p.index.y!=6:
 					preload("res://src/world/flora_library.gd").tree(p,Vector3(patch,0.06,t+2),t+p.index.y)
 			if p.lod==0 and t%8==0:
-				p.box(Vector3(x+s*6,0.24,t+2),Vector3(0.17,0.02,3),PAINT,"trim")
+				_quay(p,Vector3(x+s*6,0.24,t+2),Vector3(0.17,0.02,3),dx*0.75,PAINT,"trim","")
 		if p.lod==2:continue
+		p.tag("bridge/arch_%d"%s,"bridge",false,true)
 		var at:=Vector3(39,0.38,s*7.7)
 		if p.index.y%2==1:
 			for x:int in [39,81]:
@@ -57,6 +64,22 @@ static func _waterfront(p:RefCounted) -> void:
 			prev=nxt
 		p.box(Vector3(60,-0.36,s*7.7),Vector3(104,0.8,0.6),STONE,"trim")
 		for x:int in [39,81]:
+			p.tag("bridge/pier_%d_%d"%[x,s],"bridge",true,true)
+			p.nav.reserve("pier",AABB(Vector3(x-1.5,-12.45,s*7.25-1.5),Vector3(3,12.5,3)))
 			p.box(Vector3(x,-6.2,s*7.25),Vector3(3,12.5,3),STONE)
+		p.tag("","")
 		if p.index.y in [7,8]:
 			p.box(Vector3(60+s*33,0.07,65),Vector3(22,0.3,4),"907560")
+	p.tag("","")
+
+static func _bank(z:float,side:int)->float:
+	return clampf(Elevation.channel_center(z)-1140+side*(Elevation.channel_radius(z)+1),17,103)
+
+static func _quay(p:RefCounted,at:Vector3,size:Vector3,dx:float,color:String,kind:String,band:String)->void:
+	var basis:=Basis.from_scale(size)
+	basis.z.x=dx
+	var t:=Transform3D(basis,at)
+	p.tag("quay/%s"%at,"road" if kind=="road" else "stone",true,true)
+	if not band.is_empty(): p.nav.reserve(band,t*AABB(-Vector3.ONE*0.5,Vector3.ONE))
+	p.slope(t,color,kind)
+	p.tag("","")

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/shaders/weather.gdshaderinc"
 
 uniform bool city_terrain = false;
 uniform bool stud_mesh = false;
@@ -70,7 +71,7 @@ void fragment() {
 				masonry.x=(masonry.x+mod(floor(masonry.y),2.))/2.;
 				vec2 joint=abs(fract(masonry+0.5)-0.5);
 				float grout=smoothstep(0.0,0.035,min(joint.x,joint.y));
-				tint=mix(vec3(0.08,0.073,0.065),vec3(0.24,0.22,0.19),grout*(0.78+0.12*sin(floor(grid.y)*1.61)));
+				tint=mix(vec3(0.19,0.125,0.085),vec3(0.56,0.365,0.205),grout*(0.78+0.12*sin(floor(grid.y)*1.61)));
 			}
 			occlusion *= 0.82 + 0.18 * smoothstep(0.0, 0.38, cell.y + 0.5);
 		}
@@ -81,9 +82,9 @@ void fragment() {
 	ALBEDO = tint * mix(0.24, 1.0, occlusion) + 0.035 * rim;
 	BACKLIGHT = tint * vec3(0.09, 0.045, 0.03);
 	AO = occlusion;
-	ALBEDO = mix(ALBEDO, vec3(0.48,0.72,0.91), smoothstep(224.0,950.0,d)*0.08);
-	ROUGHNESS = polish;
-	SPECULAR = 0.45;
+	ALBEDO = weather_color(ALBEDO,face.y);
+	ROUGHNESS = weather_finish(polish,face.y);
+	SPECULAR = 0.45 + 0.28*u_wetness;
 	CLEARCOAT = 0.24;
 	CLEARCOAT_ROUGHNESS = 0.24;
 }

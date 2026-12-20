@@ -1,0 +1,15 @@
+{
+  "id": "middle_zealand_village",
+  "biome": "highland_meadow",
+  "theme": "middle_zealand",
+  "seed": 721,
+  "stamps": [
+    {"kind":"rolling_hills","x":0,"z":0,"radius":64,"height":7},
+    {"kind":"lake_basin","x":-28,"z":25,"radius":17,"height":6},
+    {"kind":"cave_tunnel","x":22,"z":-30,"radius":6,"height":4},
+    {"kind":"flatten_pad","x":2,"z":1,"radius":15,"height":3}
+  ],
+  "flora": ["oak","willow","hedge","pine"],
+  "lots": ["mill","inn","cottage","keep"],
+  "tiles": ["castle_wall","gate","courtyard"]
+}

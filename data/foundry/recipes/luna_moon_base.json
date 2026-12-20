@@ -1,0 +1,14 @@
+{
+  "id": "luna_moon_base",
+  "biome": "lunar_regolith",
+  "theme": "cape_space",
+  "seed": 1969,
+  "stamps": [
+    {"kind":"impact_crater","x":-24,"z":12,"radius":21,"height":8},
+    {"kind":"impact_crater","x":-7,"z":-30,"radius":9,"height":3},
+    {"kind":"flatten_pad","x":18,"z":-2,"radius":19,"height":1}
+  ],
+  "flora": ["boulder"],
+  "lots": ["repairs","supply","rocket_launchpad","workshop_gate"],
+  "tiles": ["airlock","glass_corridor","habitat"]
+}

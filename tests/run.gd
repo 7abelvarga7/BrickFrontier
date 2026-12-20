@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.size = Vector2i(1920,1080)
+	preload("res://tests/foundry_regression.gd").run(check)
 	_pad_tests()
 	_grid_tests()
 	_ray_tests()

@@ -2,7 +2,10 @@ extends RefCounted
 
 # Seven scan lines per glyph, independent of OS fonts and locale.
 const ABC := {
-"2":[14,17,1,2,4,8,31],
+"0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],
+"3":[30,1,1,14,1,1,30],"4":[2,6,10,18,31,2,2],"5":[31,16,16,30,1,1,30],
+"6":[14,16,16,30,17,17,14],"7":[31,1,2,4,8,8,8],"8":[14,17,17,14,17,17,14],
+"9":[14,17,17,15,1,1,14],
 "A":[14,17,17,31,17,17,17],"B":[30,17,17,30,17,17,30],"C":[15,16,16,16,16,16,15],
 "D":[30,17,17,17,17,17,30],"E":[31,16,16,30,16,16,31],"F":[31,16,16,30,16,16,16],
 "G":[15,16,16,23,17,17,15],"H":[17,17,17,31,17,17,17],"I":[31,4,4,4,4,4,31],
@@ -16,6 +19,7 @@ const ABC := {
 const PAPER := "fff3d4"
 const INK := "102244"
 const THEMES := {
+	"DAILY NEWS":["130e21","38203e","NIGHT LINE OPEN"],
 	"BRIXCORP":["17498a","0b2048","THE SKY IS OURS"],
 	"PANTS?":["e76630","a22441","HALF OFF TODAY"],
 	"STAY IN LINE":["006e6a","09394d","ORDER IS BLISS"],
@@ -103,7 +107,7 @@ static func panel(origin:Vector3,s:Array,lod:int) -> Array:
 		if led:
 			var line:=title+"    +    "
 			var img:=Image.create(line.length()*24,44,false,Image.FORMAT_RGB8)
-			img.fill(Color("130e21"))
+			img.fill(Color(THEMES["DAILY NEWS"][0]))
 			_text(img,line,0,8,4,"ff4a19")
 			img.generate_mipmaps()
 			mat.set_shader_parameter("art",ImageTexture.create_from_image(img))

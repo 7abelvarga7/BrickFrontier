@@ -15,7 +15,7 @@ const RIVER:=Rect2i(1140,-840,120,1680)
 const BLUFF:=Vector2i(6,2)
 const FOUNTAIN:=Vector2i(3,10)
 const MARKET:=Vector2i(4,10)
-const WATER:=-4.0
+const WATER:=-1.86
 const BED:=-12.0
 const COURSE:=1.2
 const PASS:=[Vector2i(3,1),Vector2i(6,1),Vector2i(12,1)]
@@ -47,27 +47,30 @@ static func junction(i:Vector2i) -> int:
 	var x:=clampi(i.x,0,15)
 	var z:=clampi(i.y,0,14)
 	if x==0 or x==15 or z==0 or z==14 or x in [9,10]: return 0
-	if z==1: return mini(22,mini(x,15-x)*11)
-	if z==2: return mini(30,mini(x,15-x)*15)
 	if z in [10,11] and x in [3,4,5]: return 0
-	if x>=5 and x<=12 and z>=3 and z<=9:
-		return 10+posmod(x*3+z*2,5)
 	if x<=2 and z>=4 and z<=10: return 0
-	return clampi(roundi(6.0+4.0*sin(1.37*x)+2.0*cos(1.83*z)),0,11)
+	var rim:=mini(mini(x,15-x),mini(absi(x-9),absi(x-10)))
+	var ridge:=7.0+sin(x*0.72)+cos(z*0.86)
+	if x>=5 and x<=12 and z<=9: ridge=11+sin(x*0.72+z*0.86)
+	if z==3: ridge=13
+	if z==10 or z==11: ridge=minf(ridge,4)
+	if z<=2: ridge=11.0*z
+	return mini((8 if z<=2 else 6)*mini(rim,14-z),roundi(ridge))
 
 static func terrace(i:Vector2i) -> int:
 	if i==BLUFF: return 51
-	return maxi(maxi(junction(i),junction(i+Vector2i.RIGHT)),maxi(junction(i+Vector2i.DOWN),junction(i+Vector2i.ONE)))
+	var sum_height:=junction(i)+junction(i+Vector2i.RIGHT)+junction(i+Vector2i.DOWN)+junction(i+Vector2i.ONE)
+	return roundi(sum_height*0.25)
 
 static func flights(i:Vector2i) -> int:
-	if i==BLUFF or i.x==9 or i in PASS: return 0
+	if i==BLUFF or i.x==9 or i in PASS or district(i)==District.PARK: return 0
 	var west:=(junction(i)+junction(i+Vector2i.DOWN))*1.5
 	return clampi(terrace(i)*3-roundi(west)-1,0,48)
 
 static func offset(x:float,z:float) -> float:
 	var i:=index_at(x,z)
 	var local:=Vector2(x,z)-Vector2(CITY.position+i*EDGE)
-	return Sculpt.street(local,Vector4(junction(i),junction(i+Vector2i.RIGHT),junction(i+Vector2i.DOWN),junction(i+Vector2i.ONE))*COURSE,EDGE,12,0.4)
+	return Sculpt.street(local,Vector4(junction(i),junction(i+Vector2i.RIGHT),junction(i+Vector2i.DOWN),junction(i+Vector2i.ONE))*COURSE,EDGE,12,0.0)
 
 static func channel_center(z:float) -> float:
 	return 1200.0+15.0*sin(z*PI/240.0)
@@ -79,19 +82,37 @@ static func sample_height(x:float,z:float) -> float:
 	var i:=index_at(x,z)
 	if not GRID.has_point(i): return 0.0
 	if i.x==9:
-		return snappedf(Sculpt.channel(x,channel_center(z),channel_radius(z),-BED,7),COURSE)
+		return Sculpt.channel(x,channel_center(z),channel_radius(z),-BED,10)
 	var local:=Vector2(x,z)-Vector2(CITY.position+i*EDGE)
-	if local.x<8 or local.x>=112 or local.y<8 or local.y>=112: return offset(x,z)
-	if i in PASS: return junction(i)*COURSE
-	if i.y==6 and i.x in [0,4,10,14] and absf(absf(local.y-60)-16)<4: return 0.0
-	if i==BLUFF: return 62.0
+	var street:=offset(x,z)
+	var dist:=Vector2(60,60)-(local-Vector2(60,60)).abs()
+	var edge:=minf(dist.x,dist.y)
+	if edge<=8: return street
 	var h:=terrace(i)*COURSE
+	if i==BLUFF:
+		var r:=(local-Vector2(60,60)).length()
+		var climb:=clampf((52-r)/39,0,1)
+		var ridge:=sin(local.x*0.18)*cos(local.y*0.12)*2.1
+		return 62.0 if climb>=1 else lerpf(street,62.0,climb)+ridge*sin(PI*climb)
+	if i in PASS:
+		var t:=clampf((local.x-24)/72,0,1)
+		var progress:=t+(2-2*t)*smoothstep(31,53,local.y)+2*t*smoothstep(67,89,local.y)
+		var start:=junction(i)*COURSE
+		var finish:=junction(i+Vector2i.ONE)*COURSE
+		var grade:=lerpf(start,finish,progress/3)
+		var mouth:=(local.x<=24 and local.y<=31) or (local.x>=96 and local.y>=89)
+		return grade if mouth else lerpf(street,grade,smoothstep(8,16,edge))
+	if i.y==6 and i.x in [0,4,10,14] and absf(absf(local.y-60)-16)<4:
+		return minf(h,street)
+	if district(i)==District.PARK:
+		var hill:=1.0-smoothstep(0,1,((local-Vector2(60,60))/Vector2(24,15)).length())
+		h+=hill*(3.4+sin(x*0.17+z*0.13))
 	if local.y>=56 and local.y<64 and local.x<8+flights(i)*2:
 		var west:=offset(CITY.position.x+EDGE*i.x,CITY.position.y+EDGE*i.y+60)
 		var count:=96 if flights(i)==48 else flights(i)
 		var run:=2.0*flights(i)/count
 		return lerpf(west+0.38,h+0.042,(floorf((local.x-8)/run)+1)/count)
-	return h
+	return lerpf(street,h,clampf((edge-8)/6,0,1))
 
 static func parcel(i:Vector2i) -> Dictionary:
 	assert(GRID.has_point(i))
@@ -123,7 +144,7 @@ static func classify(x:float,z:float) -> String:
 		if bank < 4: return "sidewalk"
 		if bank < 10: return "road"
 		return "park"
-	if edge<9.5 and absf(terrace(i)*COURSE-offset(x,z))>1.0: return "retaining_wall"
+	if edge<9.5 and district(i)!=District.PARK and i not in PASS and absf(terrace(i)*COURSE-offset(x,z))>1.0: return "retaining_wall"
 	match use_for(i):
 		"bluff","park": return "park"
 		"fountain":

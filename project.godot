@@ -26,3 +26,21 @@ occlusion_culling/use_occlusion_culling=false
 [debug]
 gdscript/warnings/untyped_declaration=2
 gdscript/warnings/inference_on_variant=2
+
+[shader_globals]
+u_time_of_day={
+"type": "float",
+"value": 0.0
+}
+u_night_glow={
+"type": "float",
+"value": 0.0
+}
+u_wetness={
+"type": "float",
+"value": 0.0
+}
+u_snow_cover={
+"type": "float",
+"value": 0.0
+}

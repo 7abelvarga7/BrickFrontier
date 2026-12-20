@@ -17,6 +17,13 @@ static func build(p:RefCounted)->void:
 			for x:int in [21,99]:
 				for z:int in [21,99]:
 					if x==z: continue
+					for side:int in [-1,1]:
+						for axis:Vector3 in [Vector3.RIGHT,Vector3.BACK]:
+							var at:=Vector3(x,0.19,z)+axis.cross(Vector3.UP)*side*9.8
+							for j in range(1 if axis==Vector3.RIGHT else 0,4 if axis==Vector3.RIGHT else 5):
+								p.box(at+axis*(j-2)*4.9+Vector3.UP*0.68,Vector3(0.32,1.36,0.32),Stone)
+							for y:float in [0.52,1.17]:
+								p.box(at+Vector3.UP*y,axis*19.6+Vector3.ONE*0.13,Brass,"trim")
 					p.box(Vector3(x,0.12,z),Vector3(20,0.15,20),"386738","trim")
 					if p.lod<2:
 						for j in 3:
@@ -24,12 +31,12 @@ static func build(p:RefCounted)->void:
 
 static func _court(p:RefCounted)->void:
 	var variant:int=p.meta.variant
-	var cut:int=p.Elevation.flights(p.index)*2+8
-	if cut<111:
-		p.box(Vector3((cut+112)*0.5,0.063,60),Vector3(112-cut,0.04,7.8),"614f49","trim")
+	var cut:int=maxi(14,p.Elevation.flights(p.index)*2+8)
+	if cut<106:
+		p.box(Vector3((cut+106)*0.5,0.063,60),Vector3(106-cut,0.04,7.8),"614f49","trim")
 	for side:int in [-1,1]:
 		var z:=60+6*side
-		p.box(Vector3(60,0.105,z),Vector3(96,0.12,3.8),"426738","trim")
+		p.box(Vector3(60,0.105,z),Vector3(92,0.12,3.8),"426738","trim")
 		if p.lod==2:continue
 		for j in 4:
 			var a:=Vector3(22+j*24,0.17,z)
@@ -61,27 +68,27 @@ static func _market(p:RefCounted)->void:
 			Flora.tree(p,Vector3(60+side*(14+10*j),0.05,60-side*49),j+1)
 
 static func _bluff(p:RefCounted)->void:
-	# Two plates form the summit above the 51-course stone foundation.
-	for step in 2:
-		p.box(Vector3(60,0.2+step*0.4,60),Vector3(88-2*step,0.4,88-2*step),Stone)
-	for ring in 3:
-		for j in 16:
-			var ang:=TAU*j/16
-			var a:=Vector3(60,1.3+ring,55)+Vector3.RIGHT.rotated(Vector3.UP,ang)*(22-ring*2)
-			p.box(a,Vector3(2.4,1,8.2),Brass if ring==2 else Jade,"trim",ang)
-			if ring==2 and j%2==0:
-				p.box(a+Vector3.UP*5,Vector3(2,10,2),"e8c691")
-	for level in 9:
-		var r:=21.0*sqrt(1.0-pow(level/9.0,2))
-		for s in 6:
-			p.box(Vector3(60,14.4+level*2,55),Vector3(r*2,2,0.53*r),Jade if level%3 else Brass,"trim",s*PI/6)
-	p.box(Vector3(60,31.9,55),Vector3(3,3,3),"ffac31","glow")
-	for j in 9:
-		var a:=Vector3(60+(j-4)*2,0,112.8)
-		var drop:float=p.rise-p.Elevation.offset(780+a.x,-480.0)-0.25
-		p.box(a+Vector3(0,0.42,-8),Vector3(1.98,0.35,16.9),"277ea0","trim")
-		p.box(a+Vector3(0,-drop/2+0.2,0),Vector3(1.96,drop+0.5,1.1),"479aaa" if j%2 else "397c99","trim")
-		p.box(a+Vector3(0,-drop+0.2,0),Vector3(2,2.5,1.7),"abdfdf","glass")
+	var base:=Vector3(60,0,60)
+	for j in 3:
+		var width:=24.0-1.6*j
+		p.shape("cylinder",base+Vector3.UP*(0.2+0.4*j),Vector3(width,0.4,width),Stone if j==0 else "e1c89d")
+	for j in 12:
+		var angle:=j*TAU/12
+		var point:=base+Vector3.RIGHT.rotated(Vector3.UP,angle)*8.55
+		p.shape("cylinder",point+Vector3.UP*4.4,Vector3(1.05,6.4,1.05),"eedbbb")
+		for y:float in [1.55,7.25]:
+			p.box(point+Vector3.UP*y,Vector3(1.55,0.65,1.55),Brass,"trim",angle)
+		if p.lod<2:
+			p.shape("arch",point+Vector3.UP*5.25,Vector3(4.4,4.6,0.48),"e8d2a4","trim",angle+PI/2+PI/12)
+	p.shape("cylinder",base+Vector3.UP*4.4,Vector3(11,6.4,11),"35566d","glass")
+	for j in 3:
+		var width:float=[21.0,18.0,16.0][j]
+		p.shape("cylinder",base+Vector3.UP*(8.1+j),Vector3(width,1,width),Brass if j==1 else "ddc7a6")
+	p.shape("dome",base+Vector3.UP*14.1,Vector3(15,7,15),Jade,"trim")
+	p.shape("cylinder",base+Vector3.UP*17.9,Vector3(2.4,1.3,2.4),Brass,"trim")
+	p.shape("cone",base+Vector3.UP*19.4,Vector3(2,2,2),"ffcb69","glow")
 	if p.lod<2:
-		for s:int in [-1,1]:
-			for j in 8: Flora.tree(p,Vector3(23+s*1.5+74*(1 if s==1 else 0),0.8,24+10*j),j)
+		for j in 24:
+			var a:=base+Vector3.RIGHT.rotated(Vector3.UP,TAU*j/24)*(30+5*sin(j*2.2))
+			a.y=floorf(p.Elevation.sample_height(780+a.x,-600+a.z)/1.2)*1.2-p.rise
+			Flora.tree(p,a,j)

@@ -1,4 +1,6 @@
 extends RefCounted
+const Plan:=preload("res://world/bricksburg_plan.gd")
+const Organic:=preload("res://foundry/organic_foundry.gd")
 const Flora:=preload("res://src/world/flora_library.gd")
 const CREAM:="eeddbc"
 const BRASS:="c9913d"
@@ -7,16 +9,22 @@ const COPPER:="16635a"
 const WATER:="49acbc"
 const SIDES:=[-1,1]
 
+static func _ground(p:RefCounted,at:Vector3)->Vector3:
+	var world:Vector3=p.C.origin(p.index)+at
+	at.y+=Plan.sample_height(world.x,world.z)-p.rise
+	return at
+
 static func build(p:RefCounted) -> void:
 	var id:int=p.index.x*7+p.index.y*13
 	var x:=48+(id%3)*12
 	# Keep the west stair slot open across every LOD.
 	for side:int in SIDES:
 		var z:=60+side*28
-		p.box(Vector3(60,0.12,z),Vector3(102,0.12,46),"466f34","trim")
-	var hub:=Vector3(21,0,42 if id%2 else 78)
+		p.box(Vector3(60,0.12,z),Vector3(92,0.12,36),"78a947","trim")
+	var hub:=_ground(p,Vector3(24,0,46 if id%2 else 74))
+	p.nav.reserve("pavilion",AABB(hub-Vector3(8,0,8),Vector3(16,12,16)))
 	_gazebo(p,hub,id)
-	var basin:=Vector3(79,0,120-hub.z)
+	var basin:=_ground(p,Vector3(78,0,42 if hub.z>60 else 78))
 	match id%4:
 		0,1:
 			p.box(basin+Vector3.UP*0.21,Vector3(54,0.1,14),"205873","trim")
@@ -30,28 +38,33 @@ static func build(p:RefCounted) -> void:
 			for n in 6:
 				var bed:=basin+Vector3(n*8-20,0.55,0)
 				p.box(bed,Vector3(6,0.76,10),"744631","trim")
-				if p.lod<2: Flora.tree(p,bed+Vector3.UP*0.38,n+id)
+				if p.lod<2: Organic.build(p,"oak",bed+Vector3.UP*0.38,7.6,n+id)
 	if p.lod==2:return
 	for side:int in SIDES:
 		var z:=60+side*26
-		p.box(Vector3(60,0.25,z),Vector3(102,0.14,6),"caa36c","trim")
+		p.box(Vector3(60,0.25,z),Vector3(92,0.14,6),"caa36c","trim")
 		for i in 12:
-			Flora.tree(p,Vector3(15+i*8,0.15,60+side*(35+(i*5+id)%11)),id+i+side)
+			Organic.build(p,"pine" if i%2 else "maple",_ground(p,Vector3(16+i*8,0.15,60+side*(35+(i*5+id)%10))),7.4,id+i+side)
 		if p.lod==1:continue
-		for i in 50:
-			var u:=11+i*2
+		for i in 46:
+			var u:=15+i*2
 			p.box(Vector3(u,0.33,z+side*2.5),Vector3(1.95,0.05,0.8),CREAM if i%2 else SLATE,"trim")
 			var curve:=z+side*(8+5*sin(i*0.19+id))
 			p.box(Vector3(u,0.25+(i%2)*0.012,curve),Vector3(2,0.15,3.8),"c08858","trim")
 		for j in 6:
-			var base:=Vector3(19+16*j,0,z-side*3.7)
-			if absf(base.x-x)<7:continue
-			Flora.flowers(p,base+Vector3(0,0,-side*3),id+j)
+			var base:=_ground(p,Vector3(19+16*j,0,z+side*3.7))
+			var band:=AABB(base-Vector3(1,0,1),Vector3(2,6,2))
+			if absf(base.x-x)<7 or not p.nav.clear(band):continue
+			p.nav.reserve("lamp",band)
+			Flora.flowers(p,base+Vector3(0,0,side*2),id+j)
 			p.box(base+Vector3.UP*2.3,Vector3(0.3,4.6,0.3),SLATE,"trim")
 			p.box(base+Vector3.UP*4.9,Vector3(0.95,1.3,0.95),"ffdda4","glow")
 			p.box(base+Vector3.UP*5.66,Vector3(1.3,0.28,1.3),COPPER,"trim")
 			p.lights.append(base+Vector3.UP*4.9)
-		var seat:=Vector3(60+24*side,1.1,60+22*side)
+		var seat:=_ground(p,Vector3(60+16*side,1.1,60+30*side))
+		var space:=AABB(seat-Vector3(3,1,1),Vector3(6,3,2))
+		if not p.nav.clear(space): continue
+		p.nav.reserve("bench",space)
 		p.box(seat,Vector3(5,0.32,1.7),"965932","trim")
 		p.box(seat+Vector3(0,0.77,-side*0.78),Vector3(5,1.4,0.28),"965932","trim")
 		for leg:int in SIDES:
@@ -75,14 +88,18 @@ static func build(p:RefCounted) -> void:
 
 static func _gazebo(p:RefCounted,a:Vector3,id:int) -> void:
 	var shade:String=[COPPER,"a73c36","355e89"][id%3]
-	p.box(a+Vector3.UP*0.25,Vector3(14,0.29,14),CREAM,"trim")
+	p.shape("cylinder",a+Vector3.UP*0.25,Vector3(14,0.29,14),CREAM,"trim")
 	for j in 8:
 		var base:=a+Vector3.RIGHT.rotated(Vector3.UP,j*PI/4)*6.15
-		p.box(base+Vector3.UP*3.45,Vector3(0.7,6.9,0.7),CREAM)
+		p.shape("cylinder",base+Vector3.UP*3.45,Vector3(0.7,6.9,0.7),CREAM)
 		if p.lod==0:
 			p.box(base+Vector3.UP*6.28,Vector3(1.4,0.46,1.4),BRASS,"trim")
-	for k in 6:
-		p.box(a+Vector3.UP*(7+k*0.71),Vector3(16-k*2,0.71,16-k*2),shade if k%3 else BRASS,"trim")
+	p.shape("cylinder",a+Vector3.UP*6.92,Vector3(14.4,0.46,14.4),CREAM,"trim")
+	p.shape("cylinder",a+Vector3.UP*7.2,Vector3(14.9,0.14,14.9),BRASS,"trim")
+	p.shape("cone",a+Vector3.UP*8.6,Vector3(15,2.7,15),shade,"trim")
+	p.shape("cylinder",a+Vector3.UP*10,Vector3(3.2,1.35,3.2),CREAM,"trim")
+	p.shape("dome",a+Vector3.UP*11.31,Vector3(4,1.4,4),shade,"trim")
+	p.shape("cone",a+Vector3.UP*12.47,Vector3(0.48,1.1,0.48),BRASS,"trim")
 	if p.lod!=0:return
 	for side:int in SIDES:
 		var pole:=a+Vector3(0,0,9*side)

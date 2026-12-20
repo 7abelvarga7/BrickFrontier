@@ -80,13 +80,14 @@ static func coach(k:Kit,g:Kit,id:int) -> void:
 	k.box(Vector3(0,roof+0.23,1.47),Vector3(1.56,0.21,2.41),METAL)
 	k.box(Vector3(0,2.66,-d-0.03),Vector3(2.34,0.38,0.12),DARK)
 	# LED route glyphs A1, B2, M1.
-	var glyphs:Array=[["010","101","111","101","101"],["110","101","110","101","110"],["101","111","111","101","101"],["010","110","010","010","111"],["110","001","010","100","111"]]
+	const Boards:=preload("res://src/world/signage/boards.gd")
+	var route:="M1" if train else ("B2" if levels==2 else "A1")
 	for n in 2:
-		var glyph:Array=glyphs[(2 if train else id-7) if n==0 else (4 if levels==2 else 3)]
-		for y in 5:
-			for x in 3:
-				if glyph[y][x]=="1":
-					k.box(Vector3((n*4+x-3)*0.1,2.66+(2-y)*0.061,-d-0.103),Vector3(0.083,0.052,0.04),Kit.GOLD,Vector3.ZERO,true)
+		var glyph:Array=Boards.ABC[route[n]]
+		for y in 7:
+			for x in 5:
+				if glyph[y] & (16>>x):
+					k.box(Vector3((5-n*6-x)*0.074,2.66+(3-y)*0.047,-d-0.103),Vector3(0.06,0.038,0.04),Kit.GOLD,Vector3.ZERO,true)
 
 static func barge(k:Kit,g:Kit) -> void:
 	k.box(Vector3.ZERO,Vector3(3.2,0.65,11),Color("194462"))

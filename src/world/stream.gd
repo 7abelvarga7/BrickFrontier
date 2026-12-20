@@ -249,9 +249,15 @@ var batches: Dictionary = {}
 var rebuilt: Dictionary = {}
 
 var city_blocked:Callable
+var city_editor_bridge:Node3D
+var city_pick:Callable
+var traffic:Node3D
 func plate(cell: Vector3i) -> int:
-	if cell.x>=46 and cell.y>=2 and city_blocked.is_valid() and city_blocked.call(cell):
+	if cell.x>=46 and city_blocked.is_valid() and city_blocked.call(cell):
 		return 255
+	return base_plate(cell)
+
+func base_plate(cell:Vector3i)->int:
 	if occupied.has(cell):
 		return parts[occupied[cell]].color
 	if absi(cell.x)>22 or absi(cell.z)>28 or cell.y<Terrain.GROUND*3 or cell.y>Terrain.GROUND*3+25:
@@ -553,5 +559,5 @@ func plan_sites() -> void:
 
 func water_level(at:Vector3) -> float:
 	if planet==0 and generation>=2 and absf(at.x-1200)<60 and absf(at.z)<840:
-		return Terrain.GROUND*Grid.HEIGHT-4.0
+		return Terrain.GROUND*Grid.HEIGHT+preload("res://world/bricksburg_plan.gd").WATER
 	return Terrain.WATER

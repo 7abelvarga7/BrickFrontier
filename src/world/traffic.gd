@@ -15,6 +15,12 @@ const LEVEL := 13.42
 var lights: Array = []
 var batches: Array[MultiMesh] = []
 var counts := PackedInt32Array()
+var player_vehicle:Node3D
+var nav:=preload("res://foundry/contracts/nav_clearance.gd").new()
+var nearby:Array[AABB]=[]
+var lanes:Dictionary={}
+var delayed:Dictionary={}
+var previous:Dictionary={}
 var elapsed := 0.0
 var accumulator := 0.0
 var circuits: Dictionary = {}
@@ -80,8 +86,19 @@ func _vehicle(id: int) -> void:
 	k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
 	if id==12:
 		k.drum(Vector3(0,2.25,1.31),1.01,4.32,WHITE,Kit.X+Vector3(0.12,0,0),false,0.69,12)
-		for j in 3:
-			k.drum(Vector3(0,2.16+j*0.14,0.12+j*1.09),1.0-j*0.08,0.32,tint,Kit.X+Vector3(0.12,0,0),false,-1,12)
+		# Helical paint follows the tapered barrel and its inclined axle.
+		var axle:=Basis.from_euler(Kit.X+Vector3(0.12,0,0))
+		for j in 36:
+			var a:=j*TAU/12
+			var radial:=Vector3(cos(a),0,sin(a))
+			var stripe:=Vector3(0,2.25,1.31)+axle*(radial*(1.025-j*0.0089)+Vector3.UP*(j*0.116-2.03))
+			k.box(stripe,Vector3(0.07,0.34,0.55),tint,(axle*Basis(Vector3.UP,-a)*Basis(Vector3.RIGHT,-0.23)).get_euler())
+		for edge:int in [-1,1]:
+			k.box(Vector3(0.74*edge,1.29,1.19),Vector3(0.18,0.22,5),BLACK)
+			k.box(Vector3(edge*0.31,1.88,3.8),Vector3(0.09,0.34,1.6),tint,Vector3(0.49,0,0))
+		k.box(Vector3(0,1.74,3.73),Vector3(0.68,0.1,1.6),Kit.SILVER,Vector3(0.49,0,0))
+		k.drum(Vector3(0.98,2.17,-1.34),0.105,2.33,Kit.SILVER)
+		k.drum(Vector3(0.98,3.34,-1.34),0.078,0.025,BLACK)
 	elif truck:
 		var cargo_h := 1.0 if id==9 else 2.25
 		k.box(Vector3(0,1.3+cargo_h/2,(high+d)/2),Vector3(w*2,cargo_h,d-high-0.2),tint)
@@ -165,24 +182,25 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		if t<100 and _phase(side%2==0)!=0:
 			move=minf(move,100-t)
 		if (pos+fwd*6).distance_squared_to(camera)<=36: move=0
-		_car(id,pos,fwd,camera,1000+key.x*100+key.y*5+i,move<dt*5)
+		if not _car(id,pos,fwd,camera,1000+key.x*100+key.y*5+i,move<dt*5): move=0
 		cars[i]=fmod(u+move,480)
 	for s in 4:
 		var fwd: Vector3 = [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][s]
 		var inward := fwd.cross(Vector3.UP)
 		var start := origin+Vector3(60,0.16,60)-60*(fwd+inward)
-		var pole:=start+fwd*110+inward*6.6
+		var pole:=start+fwd*110+inward*7.55
 		pole.y+=Elevation.offset(pole.x,pole.z)
 		_put(14+_phase(s%2==0),pole,-fwd)
 
-func _express(camera: Vector3, night: float) -> void:
+func _express(camera: Vector3, night: float,dt:float) -> void:
 	for lane in 6:
 		var sign_x := 1 if lane>=3 else -1
 		var fwd := Vector3.RIGHT*sign_x
 		for i in 88:
 			fwd=Vector3.RIGHT*sign_x
 			# Equal time spacing, stretched time in the two toll lanes.
-			var u := fposmod(elapsed*24+lane*205+i*60,5280)
+			var uid:=lane*88+i
+			var u := fposmod(elapsed*24+lane*205+i*60-delayed.get(uid,0.0),5280)
 			var offset := 53*sign_x
 			var x := u-0.5*clampf(u-270-offset,0,120)-0.5*clampf(u-1410-offset,0,120)
 			var pos := Vector3(960+sign_x*(x-900),37.2,-70+4*lane)
@@ -205,10 +223,11 @@ func _express(camera: Vector3, night: float) -> void:
 				pos.z+=Elevation.skyway_bend(pos.x)
 				fwd.z=fwd.x*(Elevation.skyway_bend(pos.x+1)-Elevation.skyway_bend(pos.x-1))*0.5
 				fwd=fwd.normalized()
-				pos.y+=snappedf(minf(10,minf(pos.x-180,1740-pos.x)/12),0.4)
+				pos.y+=minf(10,minf(pos.x-180,1740-pos.x)/12)
 			var d := pos.distance_squared_to(camera)
 			if d<160000:
-				_car(FLEET[(i+lane*3)%12],pos,fwd,camera,lane*88+i,false)
+				if not _car(FLEET[(i+lane*3)%12],pos,fwd,camera,uid,false):
+					delayed[uid]=delayed.get(uid,0.0)+dt*24
 			elif night>0.05 and d<1690000:
 				_put(17,pos,fwd)
 
@@ -230,6 +249,8 @@ func _trains(camera: Vector3) -> void:
 				pos += tangent.cross(Vector3.UP)*direction*2.5
 				if pos.distance_squared_to(camera)<160000:
 					_put(10,pos,tangent*direction)
+					if pos.distance_squared_to(camera)<4900:
+						nearby.append(Transform3D(Basis.looking_at(tangent),pos)*batches[10].mesh.get_aabb())
 
 func step(delta: float, camera: Vector3, night: float) -> void:
 	accumulator+=delta
@@ -240,6 +261,9 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	elapsed+=dt
 	lights.clear()
 	candidates.clear()
+	nearby.clear()
+	previous=lanes
+	lanes={}
 	counts.fill(0)
 	plastic.set_shader_parameter("night",night)
 	var active: Dictionary = {}
@@ -251,27 +275,47 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 				_block(key,start,camera,dt)
 				active[key]=circuits[key]
 	circuits=active
-	_express(camera,night)
-	_local_routes(camera)
+	_express(camera,night,dt)
+	_local_routes(camera,dt)
 	_trains(camera)
 	for j in 9:
 		var z:=fposmod(elapsed*6+j*186,1680)-840
-		var boat:=Vector3(1200+15*sin(z*PI/240),9.2,z)
+		var boat:=Vector3(1200+15*sin(z*PI/240),13.2+Elevation.WATER,z)
 		if boat.distance_squared_to(camera)<160000:
 			_put(13,boat,Vector3(15*PI/240*cos(z*PI/240),0,1))
 	for i in batches.size():
 		batches[i].visible_instance_count=counts[i]
 
-func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> void:
-	if taken.get(uid,-1.0)>elapsed: return
+func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> bool:
+	if taken.get(uid,-1.0)>elapsed: return true
+	var pose:=Transform3D(Basis.looking_at(fwd),pos)
+	var box:=pose*batches[id].mesh.get_aabb()
+	var probe:=box.merge(AABB(box.position+fwd*2.6,box.size)).grow(0.18)
+	var stop:=nav.blocked(pos+fwd*(LENGTH[id]*0.5+3))
+	if is_instance_valid(player_vehicle) and player_vehicle.visible:
+		stop=stop or probe.grow(1.45).has_point(player_vehicle.position)
+	var bin:=Vector2i(floori(pos.x/16),floori(pos.z/16))
+	for x in range(bin.x-1,bin.x+2):
+		for z in range(bin.y-1,bin.y+2):
+			var key:=Vector2i(x,z)
+			for other:Array in previous.get(key,[]):
+				if other[0]!=uid and probe.intersects(other[1]) and fwd.dot(other[1].get_center()-pos)>0:
+					stop=true
+			for other:Array in lanes.get(key,[]):
+				if box.intersects(other[1]): return false
+	if not lanes.has(bin): lanes[bin]=[]
+	lanes[bin].append([uid,box])
+	brake=brake or stop
 	var slot:=counts[id]
 	_put(id,pos,fwd)
-	if counts[id]==slot: return
+	if counts[id]==slot: return not stop
 	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,0,0,0))
 	if pos.distance_squared_to(camera)<2500:
+		nearby.append(box)
 		var spot:Vector3=pos+fwd*(3.0+LENGTH[id]*0.5)
 		lights.append(Vector4(spot.x,spot.y+1,spot.z,spot.y))
-		candidates.append({"id":id,"slot":slot,"uid":uid,"transform":Transform3D(Basis.looking_at(fwd),pos)})
+		candidates.append({"id":id,"slot":slot,"uid":uid,"transform":pose,"box":box})
+	return not stop
 
 func model(id:int) -> Mesh:
 	return batches[id].mesh if id in FLEET else null
@@ -293,12 +337,13 @@ func promote(at:Vector3) -> Dictionary:
 	if found.is_empty(): return {}
 	taken[found.uid]=elapsed+40
 	candidates.erase(found)
+	nearby.erase(found.box)
 	batches[found.id].set_instance_transform(found.slot,Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO),Vector3.ZERO))
 	return {"id":found.id,"transform":found.transform,"mesh":model(found.id)}
 
 # A local circulator climbs the eastbound ramp and descends the next
 # ramp via the east cross street. All points use absolute street heights.
-func _local_routes(camera:Vector3) -> void:
+func _local_routes(camera:Vector3,dt:float) -> void:
 	for x:int in [480]:
 		var center:=Vector3(x,13.47,420)
 		if camera.distance_squared_to(center)>160000: continue
@@ -307,11 +352,12 @@ func _local_routes(camera:Vector3) -> void:
 			var pos:=center+Vector3(cos(a),0,sin(a))*15
 			_car([0,3,11][j],pos,Vector3(-sin(a),0,cos(a)),camera,4000+x+j,false)
 	for j in 9:
-		var u:=fposmod(elapsed*10+j*144,1296)
+		var u:=fposmod(elapsed*10+j*144-delayed.get(5000+j,0.0),1296)
 		var pos:=_ramp_point(u)
 		if camera.distance_squared_to(pos)>160000: continue
 		var dir:=(_ramp_point(fposmod(u+2,1296))-pos).normalized()
-		_car([0,3,11][j%3],pos,dir,camera,5000+j,false)
+		if not _car([0,3,11][j%3],pos,dir,camera,5000+j,false):
+			delayed[5000+j]=delayed.get(5000+j,0.0)+dt*10
 
 func _ramp_point(u:float) -> Vector3:
 	# Two 594 m traverses with a return via the waterfront street.

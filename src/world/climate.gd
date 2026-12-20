@@ -2,6 +2,8 @@ extends Node3D
 const Terrain := preload("res://src/world/terrain.gd")
 const Port := preload("res://src/world/port.gd")
 const SkyLine := preload("res://src/world/skyline.gd")
+const Events:=preload("res://foundry/contracts/world_events.gd")
+var events:Events
 var ocean := MeshInstance3D.new()
 var rain := CPUParticles3D.new()
 var time := 0.36
@@ -41,7 +43,11 @@ func _ready() -> void:
 	set_weather(0)
 
 func set_weather(index: int) -> void:
+	var changed:=index!=weather
 	weather = index
+	if changed and events: events.weather_changed.emit(weather)
+	RenderingServer.global_shader_parameter_set("u_wetness",1.0 if index==1 else 0.0)
+	RenderingServer.global_shader_parameter_set("u_snow_cover",1.0 if index==2 else 0.0)
 	tick = 1.0
 	rain.emitting = index!=0
 	var drop := BoxMesh.new()
@@ -62,12 +68,15 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	# Rotate continuously so thin edges do not jump at the weather update rate.
 	var angle := (time-0.25)*TAU
 	night = 1.0 - smoothstep(-0.15,0.22,sin(angle)) if port.world.planet==0 else 0.0
+	RenderingServer.global_shader_parameter_set("u_time_of_day",time)
+	RenderingServer.global_shader_parameter_set("u_night_glow",night)
 	var solar_pitch := -angle + (PI if sin(angle)<0.0 else 0.0)
 	sun.rotation = Vector3(solar_pitch if port.world.planet==0 and space<=0.3 else -0.8,-0.59,0)
 	tick += dt
 	if tick<0.18:
 		return
 	tick = 0.0
+	if events: events.time_of_day_changed.emit(time)
 	var elevation := sin(angle)
 	var daylight := smoothstep(-0.18, 0.36, elevation)
 	var twilight := (1.0 - smoothstep(0.0, 0.42, absf(elevation))) * smoothstep(-0.18, 0.0, elevation)

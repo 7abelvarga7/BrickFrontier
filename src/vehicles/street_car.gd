@@ -21,6 +21,7 @@ static func fit(body:Craft, id:int, mesh:Mesh) -> void:
 	shape.size=Vector3(box.size.x*0.93,maxf(0.55,box.size.y-0.58),box.size.z*0.93)
 	hull.position=box.get_center()+skin.position+Vector3.UP*0.29
 	hull.shape=shape
+	body.envelope=AABB(hull.position-shape.size*0.5,shape.size)
 	body.add_child(hull)
 	body.wheelbase=box.size.z*0.65
 	for j in body.mounts.size():
