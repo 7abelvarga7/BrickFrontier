@@ -20,6 +20,10 @@ static func plan(planet: int, world_seed: int) -> Array[Dictionary]:
 		result.append(b.doc)
 	if planet==0:
 		result.append(preload("res://src/world/settlements/prestige_landmark/landmark_orchestrator.gd").build(world_seed))
+		var city := Site.new("Meridian City",0,Vector2i.ZERO,Rect2i(-96,144,192,192))
+		city.doc = preload("city.gd").build()
+		Roads.express(city)
+		result.append(city.doc)
 	return result
 
 static func _house(b: Site,x: int,z: int,kit: Array,variant: int) -> void:

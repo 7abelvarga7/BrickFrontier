@@ -194,6 +194,7 @@ func _starters() -> void:
 	rover.position = Vector3(8,0.19,-7)
 
 func animate(point: Vector3, dt: float) -> int:
+	_avenue(point,dt)
 	var count := 0
 	for coin in coins:
 		if coin.visible:
@@ -289,6 +290,10 @@ func _street_details(planet: int) -> void:
 		turntable = Node3D.new()
 		astronomy.add_child(turntable)
 		add_child(astronomy)
+		if world.generation>=2:
+			_label(self,"MERIDIAN CITY   ·   F7",Vector3(5,5.6,10),K.GOLD)
+			_label(self,"MERIDIAN   ·   SOUTH ↓",Vector3(52,5,4),K.CYAN)
+			_label(self,"MERIDIAN CITY   ·   F7  Return",Vector3(0,7.5,166),K.GOLD)
 		_label(astronomy,"STARLIGHT    ·    Gardens ↑",Vector3(-8,3,32),K.GOLD)
 		_orrery()
 
@@ -325,3 +330,31 @@ func _orrery() -> void:
 	sign_panel.rotation.y = PI
 	sign_panel.position = Vector3(0,12.5,83.96)
 	astronomy.add_child(sign_panel)
+
+var walkers: Array[Pilot] = []
+var avenue_time := 0.0
+
+func _avenue(point: Vector3, dt: float) -> void:
+	if world.planet!=0 or world.generation<2:
+		return
+	avenue_time += dt
+	var nearby := absf(point.x)<68 and point.z>104 and point.z<376
+	if nearby and walkers.is_empty():
+		for i in 12:
+			var walker := Pilot.new()
+			add_child(walker)
+			walker.dress([K.ORANGE,K.BLUE,K.WHITE,K.RED,K.GOLD,K.CYAN][i%6],i%3==0,false,true,false)
+			walkers.append(walker)
+	for i in walkers.size():
+		var person := walkers[i]
+		var side := 1 if i%2==0 else -1
+		var speed := 1.65+0.12*(i%4)
+		var z := 156+fposmod(i*14.0+side*avenue_time*speed,168)
+		var street := Vector3(side*3.35,0.4,z)
+		person.visible = nearby and street.distance_squared_to(point-position)<2500
+		if person.visible:
+			var cell := Grid.plate_at(street+position+Vector3.UP*0.1)
+			person.visible = world.solid(cell)==0 and world.solid(cell+Vector3i.DOWN)>0
+			person.position = street
+			person.rotation.y = PI if side==1 else 0.0
+			person.walk(dt,speed,false)

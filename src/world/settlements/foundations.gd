@@ -14,6 +14,9 @@ static func pads(planet: int) -> Array[Rect2i]:
 	var result: Array[Rect2i] = []
 	if planet==0:
 		result.append(TERRACE)
+		result.append(Rect2i(-96,144,192,192))
+		result.append(Rect2i(44,0,20,144))
+		result.append(Rect2i(22,-6,42,12))
 		result.append(APPROACH)
 	for p: Vector2i in CENTERS[planet]:
 		result.append(block(p))

@@ -1,5 +1,11 @@
 # BrickFrontier
 
+
+## Meridian City
+
+Press **F7** on foot on Terra or hold **View + right stick click** to travel to Meridian City and back. The east road runs south past the observatory to the perimeter railway. Explore 58 buildings across 16 architectural styles, six parks, four stations and 14 streets. For old saves using the legacy terrain generator, start a new world to see the city.
+
+The workshop and inventory now center their controls when the window size changes. Middle-drag orbits the service platform and the wheel zooms.
 Explore Terra Port, assemble a vehicle one piece at a time, and link the beacons on four worlds. The project generates its models, decals, environments and sounds in Godot. The source tree contains no asset packs or compiled game binaries.
 
 ## Starlight update

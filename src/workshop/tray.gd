@@ -1,4 +1,6 @@
 extends CanvasLayer
+const Layout := preload("res://src/ui/hud_layout.gd")
+var surface := Control.new()
 const Catalog := preload("res://src/core/brick_catalog.gd")
 const Baker := preload("res://src/ui/thumbnail_baker.gd")
 signal action(key: int, shift: bool)
@@ -39,20 +41,30 @@ func pill(parent: Control, label: String, key: int, shift := false) -> Button:
 	buttons[key] = btn
 	return btn
 
+func _fit_viewport() -> void:
+	Layout.fit(surface)
+
 func _ready() -> void:
+	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(surface)
+	get_viewport().size_changed.connect(_fit_viewport)
+	_fit_viewport()
 	layer = 8
 	add_child(baker)
 	var dock := PanelContainer.new()
-	add_child(dock)
-	dock.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	surface.add_child(dock)
+	dock.name = "PartsDock"
+	dock.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	dock.offset_left = 32
 	dock.offset_top = 152
-	dock.offset_bottom = -128
+	dock.offset_bottom = -166
 	dock.offset_right = 351
 	dock.add_theme_stylebox_override("panel",skin(NIGHT,18))
 	var column := VBoxContainer.new()
 	dock.add_child(column)
 	column.add_child(title)
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.add_theme_color_override("font_color",ACTIVE)
 	title.add_theme_font_size_override("font_size",21)
 	var tabs := OptionButton.new()
@@ -75,25 +87,37 @@ func _ready() -> void:
 	pill(line,"Color",KEY_C)
 	pill(line,"Paste",KEY_P)
 	var classes := HBoxContainer.new()
-	add_child(classes)
-	classes.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	classes.position += Vector2(-380,97)
+	surface.add_child(classes)
+	classes.name = "VehicleClasses"
+	classes.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	classes.alignment = BoxContainer.ALIGNMENT_CENTER
+	classes.offset_top = 96
+	classes.offset_bottom = 140
+	classes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for i in 5:
 		var b := pill(classes,["Rover","Bush plane","Speedboat","Star skiff","Helicopter"][i],KEY_1+i)
 		b.custom_minimum_size.x = 149
 		models.append(b)
 	var toolbar := HBoxContainer.new()
-	add_child(toolbar)
-	toolbar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	toolbar.position += Vector2(-580,-85)
+	surface.add_child(toolbar)
+	toolbar.name = "WorkshopToolbar"
+	toolbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	toolbar.alignment = BoxContainer.ALIGNMENT_CENTER
+	toolbar.offset_top = -84
+	toolbar.offset_bottom = -40
+	toolbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for pair: Array in [["↶ Undo",KEY_Z],["↷ Redo",KEY_Y],["↻ Turn",KEY_R],["⇆ Mirror",KEY_M],["◉ Balance",KEY_I],["+ Fit",KEY_F],["Stack",KEY_X],["Bay",KEY_V],["Bare frame",KEY_BACKSPACE],["Restore",KEY_HOME],["▶ Launch",KEY_ENTER],["× Exit",KEY_B]]:
 		pill(toolbar,pair[0],pair[1],pair[1]==KEY_BACKSPACE)
 	buttons[KEY_HOME].text = "View"
 	buttons[KEY_ENTER].add_theme_stylebox_override("normal",skin(Color("09776b")))
-	add_child(status)
-	status.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	status.position += Vector2(-530,-145)
-	status.custom_minimum_size.x = 1060
+	surface.add_child(status)
+	status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	status.offset_left = -615
+	status.offset_right = 615
+	status.offset_top = -145
+	status.offset_bottom = -101
+	status.clip_text = true
+	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_stylebox_override("normal",skin(NIGHT))
 

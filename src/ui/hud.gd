@@ -1,5 +1,6 @@
 extends Control
 
+const Layout := preload("res://src/ui/hud_layout.gd")
 const Builder := preload("res://src/building/builder.gd")
 const Inventory := preload("res://src/ui/inventory/inventory.gd")
 var inventory := Inventory.new()
@@ -58,11 +59,15 @@ var _buttons: Array[Button] = []
 var _font: Font
 
 func _ready() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	get_viewport().size_changed.connect(_fit_viewport)
+	_fit_viewport()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
 	_build_menu()
 	add_child(inventory)
+
+func _fit_viewport() -> void:
+	Layout.fit(self)
 
 func bind_builder(source: Builder) -> void:
 	builder = source
@@ -323,9 +328,8 @@ func _build_menu() -> void:
 	var card := Panel.new()
 	card.add_theme_stylebox_override("panel", _panel(Color("101e31"), 26))
 	shade.add_child(card)
-	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	card.size = Vector2(790, 964)
-	card.position -= card.size * 0.5
+	card.name = "PausePanel"
+	Layout.center_box(card,Vector2(790,964))
 	var stack := VBoxContainer.new()
 	card.add_child(stack)
 	stack.position = Vector2(44, 35)

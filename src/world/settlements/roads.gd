@@ -30,3 +30,21 @@ static func promenade(b: Site) -> void:
 	for z: int in [29,37,44]:
 		for x: int in [-12,-5] if z<44 else [-4,3]:
 			b.lamp(x,0,z)
+
+# East gate to Meridian. The last eight studs are a flush rail crossing.
+static func express(b: Site) -> void:
+	for x in range(28,56,4):
+		for z: int in [-4,0]:
+			b.put(24,x,0,z,19)
+	for z in range(4,140,4):
+		for x: int in [48,52]:
+			b.put(24,x,0,z,19)
+		b.put(12,56,0,z,21)
+		if z<48: b.put(12,47,0,z,3)
+		if z%16==4:
+			b.lamp(57,0,z)
+	for x in range(48,56,4):
+		b.put(24,x,0,140,19)
+	b.put(20,44,0,142,19,1)
+	b.put(20,44,0,143,19,1)
+	b.doc.paths.append([[28,0,0],[52,0,0],[52,0,142],[44,0,142],[44,0,152]])

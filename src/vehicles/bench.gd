@@ -81,6 +81,19 @@ func _setup_garage() -> void:
 	for i in 32:
 		var angle := TAU*i/32
 		kit.box(Vector3.BACK.rotated(Vector3.UP,angle)*8.71+Vector3.UP*0.032,Vector3(0.72,0.05,0.18),K.GOLD if i%4==0 else K.SILVER,Vector3(0,angle,0))
+	# A complete service hangar behind the turntable in every orbit direction.
+	for i in 32:
+		var angle := TAU*i/32
+		var axis := Vector3.BACK.rotated(Vector3.UP,angle)
+		var rot := Vector3(0,angle,0)
+		kit.box(axis*29+Vector3.UP*10,Vector3(5.78,22,0.5),steel,rot)
+		kit.box(axis*28.6+Vector3.UP*6,Vector3(5.35,8,0.24),dark,rot)
+		for y: float in [1.0,10.6]:
+			kit.box(axis*28.4+Vector3.UP*y,Vector3(5.48,0.12,0.18),K.CYAN if i%4 else K.GOLD,rot,true)
+		if i%2==0:
+			kit.box(axis*28+Vector3.UP*6,Vector3(0.65,14,0.9),K.INK,rot)
+			for y in 5:
+				kit.drum(axis*27.5+Vector3.UP*(y+1),0.19,0.12,K.SILVER,Vector3(PI/2,angle,0))
 	platform = kit.bake(self)
 	platform.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var dot := SphereMesh.new()
@@ -153,7 +166,7 @@ func show_plan(builder: Builder) -> void:
 	show()
 	camera.current = true
 	var focus := Vector3.UP*0.65
-	platform.position.y = -2.85
+	camera.far = 72.0
 	camera.position = focus+orbit.arm(yaw)*zoom
 	camera.look_at(global_position+focus)
 	var plan: Array = plans[choice]
@@ -165,6 +178,10 @@ func show_plan(builder: Builder) -> void:
 		Design.model(plan,preview)
 		cached = plan.duplicate()
 		spec = Assembler.compile({"parts":plan})
+	var floor_y := 0.0
+	for bounds: AABB in spec.boxes:
+		floor_y = minf(floor_y,bounds.position.y)
+	platform.position.y = floor_y-0.02
 	if ghost:
 		ghost.free()
 	ghost = Node3D.new()

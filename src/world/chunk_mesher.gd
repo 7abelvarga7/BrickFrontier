@@ -12,6 +12,7 @@ const DIRS := [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.F
 # One page-level test manages the three cached meshes of all batches in
 # that page. Hysteresis keeps geometric studs stable near a threshold.
 class LODPage extends Node3D:
+	var skyline: MultiMeshInstance3D
 	var level := 0
 	var batches: Array[MultiMeshInstance3D] = []
 	var focus := Vector3(Grid.HALF,0,Grid.HALF)
@@ -31,7 +32,13 @@ class LODPage extends Node3D:
 		if next==level:
 			return
 		level = next
+		if skyline:
+			skyline.visible = level==2
 		for node in batches:
+			if skyline and node.has_meta("silhouette"):
+				node.visible = level!=2
+				if level==2:
+					continue
 			var id: int = node.get_meta("mesh_id")
 			node.multimesh.mesh = Library.mesh(absi(id),level,id<0)
 
@@ -108,6 +115,9 @@ static func install(data: Dictionary, parent: Node3D) -> Node3D:
 	group.set_meta("batches",instances.size())
 	group.set_meta("boxes",data.boxes.size())
 	group.set_meta("hidden",data.hidden)
+	# Combine distant opaque rectangular courses into one colored batch.
+	# Retain the actual roofs, glass, arches, signs and other silhouettes.
+	var courses: Array = []
 	for id: int in instances:
 		var records: Array = instances[id]
 		var mm := MultiMesh.new()
@@ -122,8 +132,29 @@ static func install(data: Dictionary, parent: Node3D) -> Node3D:
 		node.multimesh = mm
 		node.material_override = Library.material(absi(id))
 		node.set_meta("mesh_id",id)
+		if id>0 and data.page.y>=3 and Catalog.get_part(id).kind in [0,1,2,14,18,32]:
+			var dims := Vector3(Catalog.get_part(id).extent)*Grid.UNIT-Vector3.ONE*0.012
+			node.set_meta("silhouette",true)
+			for record: Array in records:
+				var xf: Transform3D = record[0]
+				courses.append([xf.scaled_local(dims),record[1]])
 		group.batches.append(node)
 		group.add_child(node)
+	if not courses.is_empty():
+		var distant := MultiMesh.new()
+		distant.transform_format = MultiMesh.TRANSFORM_3D
+		distant.use_colors = true
+		distant.mesh = BoxMesh.new()
+		distant.instance_count = courses.size()
+		for i in courses.size():
+			distant.set_instance_transform(i,courses[i][0])
+			distant.set_instance_color(i,courses[i][1])
+		group.skyline = MultiMeshInstance3D.new()
+		group.skyline.multimesh = distant
+		group.skyline.material_override = Library.material(5)
+		group.skyline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		group.skyline.hide()
+		group.add_child(group.skyline)
 	Collider.install(group,data.boxes)
 	parent.add_child(group)
 	return group

@@ -197,6 +197,8 @@ func _process(delta: float) -> void:
 		_loaded = true
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
 	if _loaded and not hud.menu and not hud.book and not hud.inventory.visible:
+		if world.planet==0 and world.generation>=2:
+			hud.place = "MERIDIAN CITY" if player.position.z>=144 and player.position.z<336 and absf(player.position.x)<96 else "TERRA PORT"
 		_pad_step(delta)
 		_activities(delta)
 		if aboard:
@@ -320,6 +322,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN: builder.select(builder.slot + 1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_F7: _city_shuttle()
 			KEY_B: workshop(true)
 			KEY_E: use()
 			KEY_X:
@@ -564,7 +567,7 @@ func _workshop_info() -> bool:
 
 func workshop(open: bool) -> void:
 	if open:
-		bench.position = player.position+Vector3.UP*25
+		bench.position = player.position+Vector3.UP*320
 		bench.show_plan(builder)
 		_workshop_info()
 	else:
@@ -944,7 +947,7 @@ func _input(event: InputEvent) -> void:
 	elif button==JOY_BUTTON_BACK:
 		return
 	elif Pad.held(JOY_BUTTON_BACK):
-		_pad_key({JOY_BUTTON_A:KEY_X,JOY_BUTTON_B:KEY_V,JOY_BUTTON_X:KEY_C,JOY_BUTTON_Y:KEY_U,JOY_BUTTON_DPAD_UP:KEY_F5,JOY_BUTTON_DPAD_DOWN:KEY_F9,JOY_BUTTON_DPAD_RIGHT:KEY_M,JOY_BUTTON_DPAD_LEFT:KEY_L}.get(button,0))
+		_pad_key({JOY_BUTTON_RIGHT_STICK:KEY_F7,JOY_BUTTON_A:KEY_X,JOY_BUTTON_B:KEY_V,JOY_BUTTON_X:KEY_C,JOY_BUTTON_Y:KEY_U,JOY_BUTTON_DPAD_UP:KEY_F5,JOY_BUTTON_DPAD_DOWN:KEY_F9,JOY_BUTTON_DPAD_RIGHT:KEY_M,JOY_BUTTON_DPAD_LEFT:KEY_L}.get(button,0))
 	elif button in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
 		builder.activate(builder.active_slot+(1 if button==JOY_BUTTON_RIGHT_SHOULDER else -1))
 	elif button==JOY_BUTTON_B and not player.flying:
@@ -990,3 +993,18 @@ func _pad_step(dt: float) -> void:
 		hud.pad_hint = "RT / LT  Drive    LS  Steer    X  Boost    A  Brake    Y  Exit" if craft.kind==0 else "RT / LT  Thrust    LS  Turn    A / B  Lift    Y  Exit"
 	else:
 		hud.pad_hint = "A  Jump    Y  Use    LT / RT  Break / Place    X  Turn    D-pad  Parts / Rail / Garage"
+
+func _city_shuttle() -> void:
+	if world.planet!=0 or world.generation<2:
+		tell("Meridian shuttle runs on new Terra Port worlds")
+		return
+	var inbound := player.position.z<144
+	player.reset()
+	if inbound:
+		player.position = Vector3(0,14,154)
+		player.rotation.y = PI
+		player.camera.rotation.x = -0.08
+	player.view()
+	_loaded = false
+	world.advance(player.position,player.camera.global_position)
+	tell("Meridian City   ·   F7 to return" if inbound else "Terra Port   ·   F7 to visit Meridian City")

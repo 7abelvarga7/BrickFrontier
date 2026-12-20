@@ -1,5 +1,6 @@
 extends ColorRect
 
+const Layout := preload("res://src/ui/hud_layout.gd")
 const Catalog := preload("res://src/core/brick_catalog.gd")
 const Baker := preload("res://src/ui/thumbnail_baker.gd")
 const Ink := preload("res://src/world/palette.gd")
@@ -101,9 +102,8 @@ func _ready() -> void:
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel",_style(Color("0d1d37"),Color("314768")))
 	add_child(panel)
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.size = Vector2(1400,948)
-	panel.position -= panel.size*0.5
+	panel.name = "LibraryPanel"
+	Layout.center_box(panel,Vector2(1400,948))
 	var header := _row(panel,30,18)
 	var title := Label.new()
 	title.text = "Part library"
