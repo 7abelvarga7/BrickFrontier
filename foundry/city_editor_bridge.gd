@@ -287,7 +287,13 @@ func sample_at(hit:Dictionary)->Color:
 				var local:=slab.affine_inverse()*point+Vector3.ONE*0.5
 				var uv:=Vector2(local.x*slab.basis.x.length(),local.z*slab.basis.z.length())
 				for xy:Array in cuts:
-					if _hole(xy).grow(-0.001).has_point(uv): return Color.TRANSPARENT
+					if xy.size()==2:
+						if _hole(xy).has_point(uv): return Color.TRANSPARENT
+						continue
+					# Half-open world seams also work for reversed local axes.
+					var center:=slab*Vector3(xy[0]/slab.basis.x.length()-0.5,0,xy[1]/slab.basis.z.length()-0.5)
+					if floori(point.x/2)==floori(center.x/2) and floori(point.z/2)==floori(center.z/2):
+						return Color.TRANSPARENT
 	elif d.get("removed_cells",{}).has(id): return Color.TRANSPARENT
 	if d.get("painted_cells",{}).has(id): return Color.from_string(str(d.painted_cells[id]),Color.TRANSPARENT)
 	if d.get("settled_rubble",{}).has(id): return Color("857e75")

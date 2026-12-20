@@ -208,7 +208,12 @@ func pick_ray(origin:Vector3,dir:Vector3,reach:float)->Dictionary:
 				var normal:=Vector3i.ZERO
 				normal[axis]=1 if surface[axis]>0 else -1
 				var cell:=C.Grid.plate_at(hit-surface*0.001)
-				result={"parcel":item[2],"structural_id":item[3],"position":hit,"cell":cell,"normal":normal,"surface":surface}
+				var contact:={"parcel":item[2],"structural_id":item[3],"position":hit,"cell":cell,"normal":normal,"surface":surface}
+				# A fragment edge can still intersect a ray on the removed tile's seam.
+				if axis==1 and (absf(point.x)>0.49999 or absf(point.z)>0.49999):
+					var damage:Dictionary=editor.delta.chunks.get("%d,%d"%[item[2].x,item[2].y],{})
+					if damage.get("broken_props",{}).has("cut/"+item[3]) and editor.sample_at(contact)==Color.TRANSPARENT: continue
+				result=contact
 				reach=distance
 				finish=hit
 	return result
