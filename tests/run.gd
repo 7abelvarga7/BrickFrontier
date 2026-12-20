@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.size = Vector2i(1920,1080)
+	_pad_tests()
 	_grid_tests()
 	_ray_tests()
 	_mesh_tests()
@@ -38,6 +39,16 @@ func check(ok: bool, label: String) -> void:
 	if not ok:
 		_failures += 1
 		push_error("FAIL: " + label)
+
+func _pad_tests() -> void:
+	const Pad := preload("res://src/core/pad.gd")
+	check(Pad.radial(Vector2(0.08,-0.1),0.19)==Vector2.ZERO,"controller drift filtered")
+	check(Pad.radial(Vector2(0.55,0),0.16).length()<0.6,"partial analog steering")
+	check(Pad.pressure(0.02)==0.0 and Pad.pressure(1.0)==1.0,"analog pedal range")
+	check(Pad.edge(0,0.8) and not Pad.edge(0,0.99) and not Pad.edge(0,0.3),"one edit per press")
+	Pad.edge(0,0.0)
+	check(Pad.edge(0,1.0),"pedal release rearms edit")
+	Pad.edge(0,0.0)
 
 func _grid_tests() -> void:
 	check(is_equal_approx(Grid.HEIGHT, 1.2) and Grid.BRICK_PLATES == 3, "three plates per brick")
@@ -222,6 +233,12 @@ func _persistence() -> void:
 	game.ore = 2
 	game.craft_parts()
 	check(game.stock==18 and game.ore==0,"craft from mined material")
+	game.workshop(true)
+	press(game,KEY_L)
+	var paint := game.Design.paint_index(game.bench.plans[0])
+	press(game,KEY_V)
+	check(paint>0 and game.bench.bays[0]==1,"independent garage bays")
+	game.workshop(false)
 	var slot := "test_%d" % Time.get_ticks_usec()
 	check(game.save_world(slot),"save archive")
 	world.remove_part(at)
@@ -231,6 +248,12 @@ func _persistence() -> void:
 	check(world.plate(at)==2 and world.block(Vector3i(23,8,1))==0,"chunk and plate round trip")
 	check(world._pages[Vector2i.RIGHT].terrain.sample(Vector3i(23,8,1))==0,"restored halo")
 	check(game.builder.clipboard.size()==1,"blueprint restored")
+	check(game.bench.bays[0]==1,"active garage bay restored")
+	game.workshop(true)
+	press(game,KEY_V)
+	press(game,KEY_V)
+	check(game.Design.paint_index(game.bench.plans[0])==paint,"parked chassis finish restored")
+	game.workshop(false)
 	DirAccess.open("user://saves").remove(slot+".sav")
 	game.free()
 	await process_frame
@@ -305,6 +328,19 @@ func _rail_and_quests() -> void:
 	var start := train.START
 	check(train.links.size()==46 and train.vehicles.size()==3,"loop plus siding and starter train")
 	check(train.bogies.size()==6 and train.vehicles[0].transform.is_finite(),"coupled bogies")
+	press(game,KEY_N)
+	press(game,KEY_3)
+	press(game,KEY_4)
+	check(train.consist.size()==5 and train.consist.back()==4,"tanker and lumber attached")
+	press(game,KEY_C)
+	check(train.paint==1,"train paint")
+	press(game,KEY_DELETE)
+	press(game,KEY_DELETE)
+	train.cursor = Vector3i(80,30,80)
+	press(game,KEY_SPACE)
+	press(game,KEY_Z)
+	check(train.links.size()==46 and train.consist.size()==3,"track and car removal")
+	press(game,KEY_N)
 	var bend := train.spline(train.link(start,Vector3i.RIGHT,train.LEFT))
 	check(absf(bend.get_baked_length()-TAU)<0.02,"quarter-circle radius four")
 	var ramp := train.spline(train.link(start,Vector3i.RIGHT,train.UP))

@@ -4,6 +4,8 @@ const Parts := preload("res://src/building/parts.gd")
 const Grid := preload("res://src/core/grid.gd")
 const NAMES := ["Rover","Bush plane","Speedboat","Star skiff","Helicopter"]
 const MODULES := ["Frame","Seat","Drive","Steer","Spring","Lamp","Boost","Wing","Tail","Prop","Jet","Gear","Hull","Rudder","Screw","Lift","Gyro","Core","Leg","Rotor"]
+const FINISH := [K.ORANGE, Color("c93640"), Color("2958ac"), Color("13a192"), Color("efbb36"), Color("edece4"), Color("303946")]
+const FINISH_NAMES := ["Tangerine","Racing red","Azure","Teal","Honey","Ivory","Graphite"]
 const MASS := [9,3,4,3,2,1,2,3,2,3,5,2,6,2,3,6,2,4,3,5]
 
 static func module(key: String, at: Vector3) -> Dictionary:
@@ -79,9 +81,17 @@ static func diagnosis(config: Dictionary) -> String:
 static func lift(config: Dictionary, speed: float) -> float:
 	return config.modules.Wing*speed*speed*1.45
 
+static func paint_index(items: Array) -> int:
+	for item: Dictionary in items:
+		if item.has("paint"):
+			return clampi(item.paint,0,FINISH.size()-1)
+	return 0
+
 static func model(items: Array, root: Node3D) -> Array[Node3D]:
 	var k := K.new()
 	var rotors: Array[Node3D] = []
+	var paint: Color = FINISH[paint_index(items)]
+	var headlights := 0
 	for part: Dictionary in items:
 		var p: Vector3 = part.pos
 		if part.has("brick"):
@@ -98,15 +108,23 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 						k.drum(p+Vector3(i-1,0.47,end*1.73),0.296,0.18,K.WHITE)
 					k.box(p+Vector3(0,-0.23,end*2.28),Vector3(2.61,0.23,0.17),K.SILVER)
 				for side: int in [-1,1]:
-					k.box(p+Vector3(side*1.434,0.1,0),Vector3(0.04,0.23,4.41),K.ORANGE)
+					k.box(p+Vector3(side*1.434,0.1,0),Vector3(0.04,0.23,4.41),paint)
+					k.box(p+Vector3(side*1.48,-0.23,0),Vector3(0.36,0.11,1.04),K.SILVER)
+					k.box(p+Vector3(side*0.68,0.409,-1.69),Vector3(0.28,0.075,0.93),paint)
+				for rib in range(-2,3):
+					k.box(p+Vector3(rib*0.24,0.09,-2.262),Vector3(0.132,0.29,0.085),K.INK)
 			"Seat":
 				k.box(p,Vector3(2.12,1.16,2.35),K.INK)
-				k.box(p+Vector3.UP*0.61,Vector3(2.26,0.17,2.46),K.ORANGE)
+				k.box(p+Vector3.UP*0.61,Vector3(2.26,0.17,2.46),paint)
 				k.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
 				for side: int in [-1,1]:
 					k.box(p+Vector3(side*1.062,0.05,-0.23),Vector3(0.05,0.76,1.56),Color("138bc7"))
 					for end: int in [-1,1]:
-						k.drum(p+Vector3(0.5*side,0.78,0.5*end),0.296,0.18,K.ORANGE)
+						k.drum(p+Vector3(0.5*side,0.78,0.5*end),0.296,0.18,paint)
+					k.box(p+Vector3(side*1.106,0.05,0.21),Vector3(0.11,0.92,0.13),K.INK)
+					k.box(p+Vector3(side*1.106,-0.398,-0.24),Vector3(0.12,0.12,1.65),paint)
+					k.box(p+Vector3(side*1.164,0.01,-0.98),Vector3(0.25,0.18,0.15),K.SILVER)
+					k.box(p+Vector3(side*0.925,0.05,-1.215),Vector3(0.083,1.0,0.075),paint)
 				for i in 3:
 					k.box(p+Vector3((i-1)*0.38,0,1.18),Vector3(0.26,0.14,0.1),K.CYAN,Vector3.ZERO,true)
 			"Drive","Steer","Gear":
@@ -114,7 +132,7 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				var rubber := K.new()
 				rubber.drum(Vector3.ZERO,r,0.73,K.INK,K.Z)
 				rubber.drum(Vector3.ZERO,r*0.63,0.78,K.SILVER,K.Z)
-				rubber.drum(Vector3.ZERO,r*0.43,0.8,K.ORANGE,K.Z)
+				rubber.drum(Vector3.ZERO,r*0.43,0.8,paint,K.Z)
 				for tooth in 16:
 					var angle := tooth*TAU/16
 					rubber.box(Vector3.UP.rotated(Vector3.RIGHT,angle)*r,Vector3(0.69,0.067,r*0.23),Color("26344b"),Vector3(angle,0,0))
@@ -131,6 +149,10 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 			"Lamp":
 				for side: int in [-1,1]:
 					k.drum(p+Vector3.RIGHT*side,0.27,0.23,K.CYAN,K.X,true)
+				# Keep emissive lenses on every lamp, cap costly lights in dense builds.
+				if headlights>=2:
+					continue
+				headlights += 1
 				var head := SpotLight3D.new()
 				head.position = p+Vector3.FORWARD*0.3
 				head.spot_range = 18
@@ -140,16 +162,23 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				var axis := Vector3.DOWN if part.type=="Lift" else Vector3.BACK
 				var rot := Vector3.ZERO if part.type=="Lift" else K.X
 				k.drum(p,0.52,1.42,K.INK,rot)
+				for rib in 3:
+					k.drum(p+axis*(0.43-rib*0.18),0.555,0.085,paint if rib==1 else K.SILVER,rot)
 				k.drum(p+axis*0.69,0.43,0.12,K.CYAN,rot,true)
 			"Wing":
 				k.box(p,Vector3(4.37,0.23,1.79),K.WHITE)
 				for i in 4:
 					k.drum(p+Vector3(i-1.5,0.2,0),0.296,0.18,K.WHITE)
-				k.box(p+Vector3(signf(p.x)*2.04,0,0),Vector3(0.31,0.34,1.81),K.ORANGE)
-			"Tail","Rudder": k.box(p,Vector3(0.26,1.76,1.1),K.ORANGE,Vector3(0.27,0,0))
+				k.box(p+Vector3(signf(p.x)*2.04,0,0),Vector3(0.31,0.34,1.81),paint)
+				k.box(p+Vector3(signf(p.x)*1.54,0.116,0),Vector3(0.24,0.042,1.77),paint)
+				k.box(p+Vector3(signf(p.x)*2.1,0.29,0.36),Vector3(0.14,0.42,0.94),paint,Vector3(0.2,0,0))
+			"Tail","Rudder": k.box(p,Vector3(0.26,1.76,1.1),paint,Vector3(0.27,0,0))
 			"Hull":
 				k.box(p,Vector3(1.28,0.98,5.45),K.BLUE)
-				k.box(p+Vector3(0,0.41,-2.74),Vector3(1.28,0.61,1.35),K.ORANGE,Vector3(0.48,0,0))
+				k.box(p+Vector3(0,0.41,-2.74),Vector3(1.28,0.61,1.35),paint,Vector3(0.48,0,0))
+				for i in 5:
+					k.drum(p+Vector3(signf(p.x)*0.18,0.575,i-2),0.296,0.18,K.BLUE)
+				k.box(p+Vector3(signf(p.x)*0.641,0.15,0),Vector3(0.062,0.23,5.25),K.WHITE)
 			"Leg":
 				k.drum(p,0.19,0.93,K.SILVER)
 				k.box(p+Vector3.DOWN*0.47,Vector3(0.51,0.18,1.1),K.INK)
@@ -162,7 +191,9 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				var span := 9.0 if part.type=="Rotor" else (3.5 if part.type=="Prop" else 1.53)
 				for i in 2:
 					blades.box(Vector3.ZERO,Vector3(span,0.21,0.15),K.INK,K.Z*i)
-				blades.drum(Vector3.ZERO,0.28,1.03,K.ORANGE,K.X)
+					for side: int in [-1,1]:
+						blades.box(Vector3(side*span*0.46,0,0).rotated(Vector3.BACK,PI/2*i),Vector3(span*0.064,0.226,0.167),paint,K.Z*i)
+				blades.drum(Vector3.ZERO,0.28,1.03,paint,K.X)
 				blades.bake(rotor)
 				rotors.append(rotor)
 			"Core","Gyro":

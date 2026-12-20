@@ -37,7 +37,7 @@ void fragment() {
 	vec3 key = floor(inside / pitch);
 	float batch = fract(dot(key, vec3(0.413, 0.693, 0.317)));
 	vec3 tint = COLOR.rgb * (0.952 + 0.096 * batch);
-	float polish = 0.184 + 0.036 * batch;
+	float polish = 0.238 + 0.042 * batch;
 	if (!stud_mesh) {
 		vec3 cell = fract(grid / pitch) - 0.5;
 		vec3 edge = (0.5 - abs(cell)) * pitch + abs(face);
@@ -75,7 +75,7 @@ void fragment() {
 	AO = occlusion;
 	ALBEDO = mix(ALBEDO, vec3(0.48,0.72,0.91), smoothstep(view_distance*0.8,view_distance,d)*0.19);
 	ROUGHNESS = polish;
-	SPECULAR = 0.52;
+	SPECULAR = 0.45;
 	CLEARCOAT = 0.24;
-	CLEARCOAT_ROUGHNESS = 0.18;
+	CLEARCOAT_ROUGHNESS = 0.24;
 }

@@ -49,7 +49,7 @@ func label() -> String:
 # Alt keeps the original one-stud cursor for offsets and overhangs.
 func _anchor() -> Vector3i:
 	var cell := target.cell+target.normal
-	if kind>2 or Parts.SIZES[size_id]!=Vector2i(4,4) or absf(turn.y.y)<0.99 or Input.is_physical_key_pressed(KEY_ALT):
+	if (kind>2 and kind<Parts.MASONRY) or Parts.SIZES[size_id]!=Vector2i(4,4) or absf(turn.y.y)<0.99 or Input.is_physical_key_pressed(KEY_ALT):
 		return cell
 	var snap := Grid.macro(target.cell)
 	if world.occupied.has(target.cell):
@@ -64,7 +64,7 @@ func _anchor() -> Vector3i:
 		cell.x = snap.x
 	if target.normal.z==0:
 		cell.z = snap.z
-	if target.normal.y==0 and kind==0:
+	if target.normal.y==0 and Parts.HEIGHTS[kind]==3:
 		cell.y = snap.y
 	return cell
 

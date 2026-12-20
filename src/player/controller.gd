@@ -1,4 +1,5 @@
 extends Node3D
+const Pad := preload("res://src/core/pad.gd")
 
 const Grid := preload("res://src/core/grid.gd")
 const Stream := preload("res://src/world/stream.gd")
@@ -82,18 +83,20 @@ func _axis(positive: Key, negative: Key) -> float:
 
 func step(delta: float) -> void:
 	var direction := Vector3(_axis(KEY_D, KEY_A), 0, _axis(KEY_S, KEY_W))
+	var stick := Pad.move()
+	direction += Vector3(stick.x,0,stick.y)
 	if flying:
-		direction.y = _axis(KEY_SPACE, KEY_CTRL)
+		direction.y = _axis(KEY_SPACE, KEY_CTRL)+Pad.vertical()
 	var speed := 14.0 if flying else 7.8
-	if Input.is_physical_key_pressed(KEY_SHIFT):
+	if Input.is_physical_key_pressed(KEY_SHIFT) or Pad.held(JOY_BUTTON_LEFT_STICK):
 		speed *= 1.85
-	var wish := basis * direction.normalized() * speed
+	var wish := basis * direction.limit_length() * speed
 	velocity.x = move_toward(velocity.x, wish.x, 85.0 * delta)
 	velocity.z = move_toward(velocity.z, wish.z, 85.0 * delta)
 	if grounded and not flying and not _jump and wish.length_squared()>0 and _low_step(velocity*delta):
 		position.y += Grid.PLATE_HEIGHT
 	if world.planet==0 and position.y<Terrain.WATER and not flying:
-		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) else maxf(-3,velocity.y-8*delta)
+		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A) else maxf(-3,velocity.y-8*delta)
 	elif flying:
 		velocity.y = wish.y
 	elif grounded and _jump:

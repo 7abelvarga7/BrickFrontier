@@ -1,4 +1,5 @@
 extends RigidBody3D
+const Pad := preload("res://src/core/pad.gd")
 const K := preload("res://src/world/kit.gd")
 const Design := preload("res://src/vehicles/design.gd")
 const Stream := preload("res://src/world/stream.gd")
@@ -16,7 +17,6 @@ var landing := false
 var boost := false
 var kind := 0
 var ride_height := 0.0
-var rolling := 0.0
 var last_safe := Vector3.INF
 var wheels: Array[Node3D] = []
 var mounts: Array[Vector3] = []
@@ -25,7 +25,14 @@ var wheelbase := 3.0
 var steer_angle := 0.0
 var brake_lights: MeshInstance3D
 var jets: Array[MeshInstance3D] = []
-var gear_roll := 0.0
+var chassis: Node3D
+var wake: MeshInstance3D
+var yaw_speed := 0.0
+var rotor_speed := 0.0
+var clock := 0.0
+var road_pitch := 0.0
+var road_roll := 0.0
+var wheel_roll: Array[float] = []
 
 func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	world = terrain
@@ -42,19 +49,32 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	can_sleep = false
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
-	rotors = Design.model(items,self)
+	chassis = Node3D.new()
+	add_child(chassis)
+	rotors = Design.model(items,chassis)
 	var m: Dictionary = config.modules
 	road_drive = m.Drive>0 and m.Wing+m.Hull+m.Lift+m.Rotor+m.Jet+m.Prop==0
 	var front := INF
 	var rear := -INF
-	for item in get_children():
+	for item in chassis.get_children():
 		if item.has_meta("axle"):
 			wheels.append(item)
+			wheel_roll.append(0.0)
 			mounts.append(item.position)
 			front = minf(front,item.position.z)
 			rear = maxf(rear,item.position.z)
 	if not wheels.is_empty():
 		wheelbase = maxf(1.6,rear-front)
+	if m.Hull>0:
+		var foam := K.new()
+		for side: int in [-1,1]:
+			for i in 12:
+				var spread := side*(1.68+0.19*i)
+				foam.box(Vector3(spread,0,0.62*i),Vector3(0.24+0.04*(i%3),0.11,0.51),K.WHITE,Vector3(0,side*0.32,0))
+				foam.drum(Vector3(spread-side*0.28,0,0.62*i+0.2),0.13,0.15,Color("98d8ec"),Vector3.ZERO,false,-1,8)
+		wake = foam.bake(self)
+		wake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wake.hide()
 	var lamps := K.new()
 	for item: Dictionary in items:
 		var shape := BoxShape3D.new()
@@ -74,7 +94,7 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 			var exhaust := K.new()
 			exhaust.drum(Vector3.UP*0.52,0.33,1.04,K.CYAN,Vector3.ZERO,true,0.08,10)
 			exhaust.drum(Vector3.UP*0.15,0.39,0.30,K.WHITE,Vector3.ZERO,true,0.31,10)
-			var plume := exhaust.bake(self)
+			var plume := exhaust.bake(chassis)
 			plume.position = item.pos+(Vector3.DOWN if item.type=="Lift" else Vector3.BACK)*0.75
 			plume.rotation.x = PI if item.type=="Lift" else PI/2
 			plume.set_meta("engine",item.type)
@@ -82,6 +102,8 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 			jets.append(plume)
 		elif item.type=="Wing":
 			shape.size = Vector3(4.37,0.23,1.79)
+		elif item.type=="Hull":
+			shape.size = Vector3(1.28,0.98,5.45)
 		elif item.type=="Leg":
 			shape.size = Vector3(0.51,1.12,1.1)
 		var hull := CollisionShape3D.new()
@@ -91,13 +113,31 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 		clearance = maxf(clearance,shape.size.y/2-item.pos.y)
 
 	if lamps.count>0:
-		brake_lights = lamps.bake(self)
+		brake_lights = lamps.bake(chassis)
 		brake_lights.hide()
 
 func axis(plus: Key, minus: Key) -> float:
-	return float(Input.is_physical_key_pressed(plus))-float(Input.is_physical_key_pressed(minus)) if piloted else 0.0
+	if not piloted:
+		return 0.0
+	var keys := float(Input.is_physical_key_pressed(plus))-float(Input.is_physical_key_pressed(minus))
+	if keys!=0.0:
+		return keys
+	match plus:
+		KEY_W: return Pad.drive()
+		KEY_A: return -Pad.move().x
+		KEY_SPACE: return Pad.vertical()
+	return 0.0
 
 func _floor_at(p: Vector3) -> float:
+	# Check custom roads plate-by-plate only near the vehicle. Terrain
+	# below is block-aligned and can be searched three plates at a time.
+	if not world.occupied.is_empty():
+		var plate := Grid.plate_at(p+Vector3.UP*1.4)
+		var lower := maxi(0,plate.y-13)
+		for y in range(mini(plate.y,Grid.LAYERS*3-1),lower-1,-1):
+			plate.y = y
+			if world.occupied.has(plate) and world.solid(plate)>0:
+				return (y+1)*Grid.PLATE_HEIGHT
 	var cell := Grid.brick_at(p+Vector3.UP*1.4)
 	for y in range(mini(cell.y,Grid.LAYERS-1),-1,-1):
 		cell.y = y
@@ -115,7 +155,9 @@ func _floor_at(p: Vector3) -> float:
 # the chassis centre crosses the edge. Keep the centre probe for cliffs.
 func _wheel_floor(ground: float, dt: float) -> float:
 	var support := ground
-	var travel := minf(0.62,0.07+0.12*config.modules.Spring)
+	var travel := minf(0.88,0.11+0.18*config.modules.Spring)
+	var slope := Vector2.ZERO
+	var offsets := Vector2.ZERO
 	for i in wheels.size():
 		var wheel := wheels[i]
 		var mount := mounts[i]
@@ -124,8 +166,14 @@ func _wheel_floor(ground: float, dt: float) -> float:
 			return INF
 		var radius := 0.47 if wheel.get_meta("axle")=="Gear" else 0.86
 		support = maxf(support,floor_y+radius-mount.y-clearance)
-		var offset := clampf(floor_y+radius-position.y-mount.y,-travel,travel*0.5)
+		var error := floor_y+radius-position.y-mount.y
+		var distance := Vector2(mount.x,-mount.z)
+		slope += distance*clampf(error,-travel,travel)
+		offsets += distance*distance
+		var offset := clampf(error-chassis.rotation.z*mount.x+chassis.rotation.x*mount.z,-travel,travel*0.5)
 		wheel.position.y = move_toward(wheel.position.y,mount.y+offset,dt*7)
+	road_pitch = clampf(slope.y/maxf(1,offsets.y),-0.18,0.18)
+	road_roll = clampf(slope.x/maxf(1,offsets.x),-0.14,0.14)
 	return support
 
 func spaceworthy() -> bool:
@@ -160,20 +208,23 @@ func _physics_process(dt: float) -> void:
 	var ascend := axis(KEY_SPACE,KEY_CTRL)
 	if ascend!=0:
 		landing = false
-	boost = piloted and Input.is_physical_key_pressed(KEY_SHIFT) and (m.Boost+m.Jet>0)
+	boost = piloted and (Input.is_physical_key_pressed(KEY_SHIFT) or Pad.held(JOY_BUTTON_X)) and (m.Boost+m.Jet>0)
 	var forward := -basis.z
 	var speed := linear_velocity.dot(forward)
 	var steering: float = clampf(0.4*m.Steer+0.8*m.Tail+0.93*m.Gyro+0.9*m.Rudder,0,1.7)
 	var turn := axis(KEY_A,KEY_D)
 	var contact := position.y-ride_height < 0.25
-	var braking := road_drive and piloted and Input.is_physical_key_pressed(KEY_SPACE)
+	var braking := road_drive and piloted and (Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A))
 	var opposing := speed*throttle < -0.5
+	var yaw_target := 0.0
+	clock += dt
 	if road_drive:
-		var lock := 0.49/(1.0+absf(speed)*0.025)
+		var lock := 0.58/(1.0+absf(speed)*0.035)
 		steer_angle = move_toward(steer_angle,turn*lock,dt*2.7)
 		var yaw_rate := speed*tan(steer_angle)*steering/wheelbase
 		if contact:
-			rotate_y(clampf(yaw_rate,-1.85,1.85)*dt)
+			var limit := minf(1.95,39.0/maxf(1,absf(speed)))
+			yaw_target = clampf(yaw_rate,-limit,limit)
 		if braking or not contact:
 			throttle = 0.0
 			boost = false
@@ -182,8 +233,18 @@ func _physics_process(dt: float) -> void:
 		if brake_lights:
 			brake_lights.visible = braking or opposing
 	else:
-		steer_angle = turn*0.33
-		rotate_y(turn*steering*dt*1.8)
+		steer_angle = move_toward(steer_angle,turn*0.33,dt*2.7)
+		yaw_target = turn*steering*1.8
+		if m.Hull>0:
+			# Rudders need water flow. Reverse also reverses steering.
+			yaw_target *= clampf(speed/7,-1,1) if water else 0.0
+		elif m.Wing>0 and config.vertical==0:
+			yaw_target *= clampf(speed/16,-0.5,0.85)
+			throttle = maxf(throttle,0.0) if not contact else throttle
+	var response := 13.0 if road_drive else (5.0 if water else 7.0)
+	yaw_speed = lerpf(yaw_speed,yaw_target,1-exp(-response*dt))
+	rotate_y(yaw_speed*dt)
+	forward = -basis.z
 	for jet in jets:
 		var engine: String = jet.get_meta("engine")
 		jet.visible = piloted and (boost or engine=="Lift" or (engine=="Jet" and throttle>0))
@@ -194,11 +255,18 @@ func _physics_process(dt: float) -> void:
 	var accel := forward*throttle*power/mass
 	var drag := 0.67 if throttle!=0 else 2.2
 	accel -= Vector3(linear_velocity.x,0,linear_velocity.z)*drag
-	var grip := 3.2
+	if not contact and road_drive:
+		accel = -Vector3(linear_velocity.x,0,linear_velocity.z)*0.08
+	elif water or (m.Wing>0 and config.vertical==0 and not contact):
+		# Coasting boats and gliding planes retain momentum after release.
+		var coast := 0.49 if water else 0.24
+		accel += Vector3(linear_velocity.x,0,linear_velocity.z)*(drag-lerpf(coast,0.67,absf(throttle)))
+	var grip := 4.25 if water else 3.2
 	if road_drive:
-		grip = 0.0 if not contact else (4.0 if braking else 10.0)
+		grip = 0.0 if not contact else (5.0 if braking else 13.0)
 		if contact and (braking or opposing):
-			accel -= forward*clampf(speed*(1.0/dt-drag),-34.0,34.0)
+			var brake_force := 34.0 if braking else 23.0*absf(throttle)
+			accel -= forward*clampf(speed*(1.0/dt-drag),-brake_force,brake_force)
 	accel -= basis.x*linear_velocity.dot(basis.x)*grip
 	var g := 25.0*gravity
 	orbit = spaceworthy() and position.y>65
@@ -210,10 +278,15 @@ func _physics_process(dt: float) -> void:
 			target = -minf(12,maxf(0,-dy*1.8))
 		vertical = clampf((target-linear_velocity.y)*4,-g-40,config.vertical/mass-g)
 	elif m.Wing>0 and piloted:
-		vertical = minf(18,Design.lift(config,speed)/mass-g)+ascend*17-linear_velocity.y*1.9
+		var airspeed := maxf(speed,0.0)
+		var lift := Design.lift(config,airspeed)/mass
+		vertical = minf(18,lift-g)+ascend*17*clampf(airspeed/20,0,1)-linear_velocity.y*1.9
 	if dy>=-0.13 and (vertical<=0.0 or landing or (dy>0.0 and ascend<=0)):
-		var springs: float = 135+12*m.Spring+8*m.Hull
-		vertical = minf(6.0,dy*springs)-linear_velocity.y*22
+		var springs := clampf(135.0+12.0*m.Spring,135.0,255.0)
+		if water:
+			springs = 62.0
+		var damping := 1.65*sqrt(springs)
+		vertical = minf(8.0,dy*springs)-linear_velocity.y*damping
 		if absf(dy)<0.04 and absf(linear_velocity.y)<0.25:
 			landing = false
 	if dy>0.4:
@@ -226,10 +299,46 @@ func _physics_process(dt: float) -> void:
 		vertical = -linear_velocity.y*4
 	accel.y = vertical
 	apply_central_force(accel*mass)
-	rolling = fposmod(rolling-speed*dt/0.86,TAU)
-	gear_roll = fposmod(gear_roll-speed*dt/0.47,TAU)
-	for wheel in wheels:
+	_animate(dt,speed,accel.dot(forward),contact,water,throttle)
+
+func _animate(dt: float, speed: float, surge: float, contact: bool, water: bool, throttle: float) -> void:
+	# Keep the collision frame upright. The model banks around its local
+	# pivot without rotating the movement axes or the follow camera.
+	var pitch := 0.0
+	var bank := 0.0
+	if road_drive and contact:
+		pitch = road_pitch+clampf(surge*0.002,-0.07,0.055)
+		bank = road_roll-clampf(yaw_speed*speed*0.002,-0.09,0.09)
+	elif water:
+		pitch = clampf(speed*0.004,-0.06,0.105)+0.018*sin(clock*3.1)
+		bank = clampf(yaw_speed*speed*0.004,-0.19,0.19)+0.025*sin(clock*2.6)
+	elif not contact and not road_drive:
+		pitch = clampf(linear_velocity.y*0.016,-0.3,0.32)
+		if config.modules.Rotor>0:
+			pitch = -throttle*0.21
+		bank = clampf(yaw_speed*0.34,-0.52,0.52)
+	var blend := 1-exp(-dt*(10 if road_drive else 5))
+	chassis.rotation = chassis.rotation.lerp(Vector3(pitch,0,bank),blend)
+	if wake:
+		wake.visible = water and absf(speed)>2.0 and absf(position.y-Terrain.WATER)<1.1
+		wake.position = Vector3(0,Terrain.WATER-position.y+0.105+0.03*sin(clock*11),signf(speed)*1.5)
+		wake.rotation.y = PI if speed<0 else 0.0
+		wake.scale.z = clampf(absf(speed)/24,0.08,1.3)
+	for i in wheels.size():
+		var wheel := wheels[i]
 		var axle: String = wheel.get_meta("axle")
-		wheel.rotation = Vector3(gear_roll if axle=="Gear" else rolling,steer_angle if axle=="Steer" else 0.0,0.0)
+		var radius := 0.47 if axle=="Gear" else 0.86
+		var local_speed := speed+yaw_speed*mounts[i].x
+		wheel_roll[i] = fposmod(wheel_roll[i]-local_speed*dt/radius,TAU)
+		# Inner wheel steers more tightly around the same turn centre.
+		var steer := 0.0
+		if axle=="Steer":
+			var tangent := tan(steer_angle)
+			steer = atan(wheelbase*tangent/maxf(0.5,wheelbase+mounts[i].x*tangent))
+		wheel.rotation = Vector3(wheel_roll[i],steer,0.0)
+	var rpm_target := 0.0
+	if piloted:
+		rpm_target = 25.0 if config.modules.Rotor>0 else 6.0+24*absf(throttle)
+	rotor_speed = move_toward(rotor_speed,rpm_target,dt*(48 if piloted else 14))
 	for rotor in rotors:
-		rotor.rotate_object_local(Vector3.BACK,dt*(23+absf(speed)) if piloted else 0.0)
+		rotor.rotate_object_local(Vector3.BACK,dt*rotor_speed)

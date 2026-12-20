@@ -1,5 +1,6 @@
 extends Control
 
+const Pad := preload("res://src/core/pad.gd")
 const Ink := preload("res://src/world/palette.gd")
 const Stream := preload("res://src/world/stream.gd")
 const PAPER := Color("f4f8ff")
@@ -16,6 +17,7 @@ signal reset_requested
 signal sync_requested(mode: int)
 signal reflections(enabled: bool)
 signal restart
+var pad_hint := ""
 var workshop_id := -1
 var workshop_status := ""
 var workshop_cursor := ""
@@ -211,7 +213,7 @@ func _draw_bar(mid: float) -> void:
 			draw_circle(Vector2(x+18.5,y-57),8,color.lightened(0.14))
 			_text(x,y-29,str(slot%10),14,PAPER if color.get_luminance()<0.55 else PANEL,37,HORIZONTAL_ALIGNMENT_CENTER)
 		_text(mid+281,y-34,Ink.LABELS[selected],17,MUTED,142,HORIZONTAL_ALIGNMENT_RIGHT)
-	var commands := controls.split("   ",false)
+	var commands := (pad_hint if pad_hint else controls).split("   ",false)
 	var total := 0.0
 	for command in commands:
 		var pair := command.strip_edges().split(" ",false,1)
@@ -376,13 +378,15 @@ func _workshop(mid: Vector2) -> void:
 			_box(Rect2(x,40,198,41),ACCENT,11)
 		_text(x,68,"%d    %s" % [i+1,TYPES[i]],20,PANEL if active else PAPER,198,HORIZONTAL_ALIGNMENT_CENTER)
 	_text(mid.x-525,115,notice,20,PAPER,1050,HORIZONTAL_ALIGNMENT_CENTER)
-	_box(Rect2(32,180,302,407),PANEL,18)
+	_box(Rect2(32,180,316,574),PANEL,18)
 	_text(55,220,"VEHICLE WORKSHOP",20,ACCENT)
-	var rows := ["Arrows    Move", "PgUp / PgDn    Height", "A / D    Orbit", "J / Shift+J    Module", "Q / Tab    Shape / Size", "R / T / G    Rotate", "C    Paint", "M    Mirror modules", "P    Paste blueprint", "F    Fit next module"]
+	var rows := ["Arrows    Move", "PgUp / PgDn    Height", "A / D    Orbit", "J / Shift+J    Module", "Q / Tab    Shape / Size", "R / T / G    Rotate", "C    Paint", "M    Mirror modules", "P    Paste blueprint", "F    Fit next module", "V    Garage bay", "L    Chassis paint", "W / S    Zoom", "I    Balance", "X    Stack brick"]
+	if Pad.active:
+		rows = ["LS    Vehicle / Module", "D-pad    Move", "RT / LT    Height", "RS click    Garage bay", "LS click    Mirror", "Y    Fit next module", "View    Undo", "Hold LB + D-pad", "Orbit / Zoom", "LB + A / B    Shape / Size", "LB + X / Y    Turn / Color", "LB + RB    Chassis paint", "LB + View    Bare frame", "LB + LS click    Balance", "LB + RS click    Stack"]
 	for i in rows.size():
 		_text(55,260+i*33,rows[i],18,PAPER)
 	_box(Rect2(mid.x-540,size.y-169,1080,142),PANEL,20)
 	_text(mid.x-515,size.y-132,workshop_cursor,19,MUTED)
 	_text(mid.x-515,size.y-132,workshop_status,19,MINT if workshop_status.begins_with("Ready") else ACCENT,1030,HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(mid.x-515,size.y-91,"Space   Attach       Delete   Remove       Z   Undo       Shift+Backspace   Bare frame       Backspace   Restore",18,PAPER,1030,HORIZONTAL_ALIGNMENT_CENTER)
-	_text(mid.x-515,size.y-51,"Enter    Launch                  B    Leave workshop",20,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(mid.x-515,size.y-91,"A   Attach       X   Remove       Y   Fit next module       View   Undo" if Pad.active else "Space   Attach     Del   Remove     Z / Y   Undo / Redo     Shift+Backspace   Bare frame     Backspace   Restore",18,PAPER,1030,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(mid.x-515,size.y-51,"Start    Launch                  B    Leave garage" if Pad.active else "Enter    Launch                  B    Leave workshop",20,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)

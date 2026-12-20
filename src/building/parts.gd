@@ -5,8 +5,9 @@ const Ink := preload("res://src/world/palette.gd")
 const Studs := preload("res://src/world/studs.gd")
 static var _stud: ArrayMesh
 const SIZES := [Vector2i(1,1),Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(2,2),Vector2i(2,3),Vector2i(2,4),Vector2i(4,4)]
-const KINDS := ["Brick","Plate","Tile","Slope","Inverted slope","Wedge","Arch","Pillar","Fence","Door","Window","Light","Glass","Crystal"]
-const HEIGHTS := [3,1,1,3,3,3,12,9,5,10,6,2,3,6]
+const KINDS := ["Brick","Plate","Tile","Slope","Inverted slope","Wedge","Arch","Pillar","Fence","Door","Window","Light","Glass","Crystal","Masonry","Grille","Fluted post","Bloom","Ribbed panel","Axle brick"]
+enum { MASONRY = 14, GRILLE, POST, BLOOM, RIBBED, AXLE }
+const HEIGHTS := [3,1,1,3,3,3,12,9,5,10,6,2,3,6,3,1,6,3,3,3]
 
 static func make(at: Vector3i, kind: int, footprint: int, turn: Basis, color: int) -> Dictionary:
 	var span: Vector2i = SIZES[footprint]
@@ -72,14 +73,74 @@ static func draw(k: Kit, p: Dictionary) -> void:
 		0,1,2:
 			_shell(k,d,c)
 			if p.kind < 2:
-				if not _stud:
-					_stud = Studs.mesh()
+				_studs(k,d,c)
+		MASONRY:
+			# Stagger two courses on a dark inset web to avoid coplanar faces.
+			k.box(Vector3.ZERO,d-Vector3(0.13,0.12,0.13),c.darkened(0.37))
+			for row in 2:
+				var x := 0
+				while x<int(d.x):
+					var width := mini(int(d.x)-x,1 if row==1 and x==0 else 2)
+					k.box(Vector3(x+width*0.5-d.x*0.5,row*0.6-0.3,0),Vector3(width-0.043,0.565,d.z-0.024),c)
+					x += width
+			_studs(k,d,c,0.02)
+		GRILLE:
+			k.box(Vector3(0,-0.09,0),Vector3(d.x-0.03,0.2,d.z-0.03),c.darkened(0.5))
+			for i in int(d.z)*3:
+				var z := (i+0.5)/3.0-d.z*0.5
+				k.box(Vector3(0,0.1,z),Vector3(d.x-0.045,0.185,0.204),c)
+			for side: int in [-1,1]:
+				k.box(Vector3((d.x*0.5-0.087)*side,0.08,0),Vector3(0.13,0.2,d.z-0.05),c)
+		POST:
+			for side: int in [-1,1]:
+				k.box(Vector3(0,side*1.05,0),Vector3(d.x-0.025,0.285,d.z-0.025),c)
+			for z in int(d.z):
 				for x in int(d.x):
-					for z in int(d.z):
-						k.shape(_stud,Vector3(x+0.5-d.x/2,d.y/2-0.006,z+0.5-d.z/2),Vector3.ONE,c)
+					var axis := Vector3(x+0.5-d.x/2,0,z+0.5-d.z/2)
+					k.drum(axis,0.385,1.84,c)
+					for side: int in [-1,1]:
+						k.drum(axis+Vector3.UP*side*0.785,0.464,0.18,c.darkened(0.115))
+			_studs(k,d,c,0.01)
+		BLOOM:
+			# A repeatable flower plate with a stud in every centre.
+			k.box(Vector3(0,-0.5,0),Vector3(d.x-0.034,0.19,d.z-0.034),Ink.COLORS[Ink.PINE])
+			for z in int(d.z):
+				for x in int(d.x):
+					var axis := Vector3(x+0.5-d.x/2,0,z+0.5-d.z/2)
+					k.drum(axis,0.136,0.89,Ink.COLORS[Ink.GREEN],Vector3.ZERO,false,-1,8)
+					for i in 5:
+						var radial := Vector3.RIGHT.rotated(Vector3.UP,i*TAU/5.0)
+						k.drum(axis+radial*0.292+Vector3.UP*0.434,0.193,0.216,c,Vector3.ZERO,false,-1,8)
+					k.drum(axis+Vector3.UP*0.495,0.306,0.195,Kit.GOLD)
+			_studs(k,d,Kit.GOLD,0.01)
+		RIBBED:
+			k.box(Vector3.ZERO,Vector3(d.x-0.17,d.y-0.012,d.z-0.17),c.darkened(0.18))
+			for side: int in [-1,1]:
+				for i in int(d.x)*2:
+					k.box(Vector3(i*0.5+0.25-d.x/2,0,side*(d.z/2-0.06)),Vector3(0.27,1.14,0.085),c)
+				for i in int(d.z)*2:
+					k.box(Vector3(side*(d.x/2-0.06),0,i*0.5+0.25-d.z/2),Vector3(0.085,1.14,0.27),c)
+			_studs(k,d,c)
+		AXLE:
+			k.box(Vector3.ZERO,d-Vector3(0.02,0.012,0.128),c)
+			for side: int in [-1,1]:
+				for x in int(d.x):
+					var hub := Vector3(x+0.5-d.x/2,0,side*(d.z/2-0.05))
+					k.drum(hub,0.403,0.069,c.darkened(0.18),Kit.X)
+					k.drum(hub+Vector3.BACK*side*0.033,0.315,0.027,c.lightened(0.09),Kit.X)
+					k.box(hub+Vector3.BACK*side*0.047,Vector3(0.46,0.14,0.005),Kit.INK)
+					k.box(hub+Vector3.BACK*side*0.044,Vector3(0.14,0.46,0.009),Kit.INK)
+			_studs(k,d,c)
 		_:
 			k.box(Vector3.ZERO,d-Vector3.ONE*0.012,c,Vector3.ZERO,p.kind==11)
 	k.pose = Transform3D.IDENTITY
+
+static func _studs(k: Kit, d: Vector3, c: Color, inset := 0.006) -> void:
+	if not _stud:
+		_stud = Studs.mesh()
+	for x in int(d.x):
+		for z in int(d.z):
+			k.shape(_stud,Vector3(x+0.5-d.x/2,d.y/2-inset,z+0.5-d.z/2),Vector3.ONE,c)
 
 # An octagonal perimeter and a narrow chamfer catch the sun at every seam.
 # The recess and studs fit inside the next brick without changing grid pitch.

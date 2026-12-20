@@ -25,6 +25,7 @@ var _running: Dictionary = {}
 var _dirty: Dictionary = {}
 var _near: Dictionary = {}
 var _update_studs := true
+var _port_fitted := false
 var _shape := Studs.mesh()
 var _material := ShaderMaterial.new()
 var _stud_material := ShaderMaterial.new()
@@ -165,6 +166,9 @@ func _install(job: Job) -> void:
 	page.studs = job.studs
 	_pages[job.page] = page
 	add_child(page)
+	if job.page==Vector2i.ZERO and not _port_fitted:
+		_port_fitted = true
+		_fit_port()
 	_update_studs = true
 
 func _refresh_studs() -> void:
@@ -336,7 +340,7 @@ func snapshot() -> Dictionary:
 		for c: Vector3i in _edits[key]:
 			if Grid.page_at(Vector2i(c.x,c.z))==key:
 				edits[c] = _edits[key][c]
-	return {"edits":edits,"parts":parts.duplicate(true)}
+	return {"edits":edits,"parts":parts.duplicate(true),"port_fitted":_port_fitted}
 
 func restore(data: Dictionary, id: int) -> void:
 	_join_workers()
@@ -352,6 +356,7 @@ func restore(data: Dictionary, id: int) -> void:
 	_edits.clear()
 	_focus = Vector2i.MAX
 	planet = id
+	_port_fitted = data.get("port_fitted",false)
 	var edits: Dictionary = data.get("edits",{})
 	for cell: Vector3i in edits:
 		for page in Grid.dirty_pages(cell):
@@ -365,3 +370,54 @@ func restore(data: Dictionary, id: int) -> void:
 		for cell in Parts.footprint_cells(parts[at]):
 			occupied[cell] = at
 		_index_part(at)
+
+# New assemblies share the normal placement, save, copy and demolition paths.
+# Install each as a unit only where the original ground is intact and clear.
+func _fit_port() -> void:
+	const Ink := Job.Ink
+	var trim: int = [Ink.BLUE,Ink.ORANGE,Ink.GOLD,Ink.AZURE][planet]
+	var station: Array[Dictionary] = []
+	var cargo: Array[Dictionary] = []
+	var y := Terrain.GROUND*3
+	for bay in 2:
+		var base := Vector3i(-20+4*bay,y,16)
+		station.append(Parts.make(base,2,7,Basis.IDENTITY,Ink.BLACK))
+		for edge: int in [0,3]:
+			var foot := base+Vector3i(edge,1,3)
+			for level in 2:
+				station.append(Parts.make(foot+Vector3i.UP*level*6,Parts.POST,0,Basis.IDENTITY,Ink.WHITE))
+		# Two courses of masonry, a glazed back and a cantilevered striped roof.
+		var back := base+Vector3i.UP
+		var across := Basis(Vector3.BACK,Vector3.UP,Vector3.LEFT)
+		for level in 2:
+			station.append(Parts.make(back+Vector3i.UP*level*3,Parts.MASONRY,3,across,trim))
+		station.append(Parts.make(back+Vector3i.UP*6,10,7,Basis.IDENTITY,Ink.WHITE))
+		station.append(Parts.make(base+Vector3i.UP*13,1,7,Basis.IDENTITY,trim))
+		for strip in 4:
+			station.append(Parts.make(base+Vector3i(strip,14,0),Parts.GRILLE,3,Basis.IDENTITY,Ink.WHITE if strip%2 else trim))
+		# Short bench between columns.
+		station.append(Parts.make(base+Vector3i(1,1,1),Parts.AXLE,1,across,Ink.BLACK))
+		station.append(Parts.make(base+Vector3i(1,4,1),2,1,across,Ink.ORANGE))
+		for crate in range(2-bay):
+			var corner := Vector3i(12+4*bay,y+crate*8,16)
+			var color: int = [Ink.ORANGE,trim,Ink.WHITE][bay*2+crate]
+			cargo.append(Parts.make(corner,1,7,Basis.IDENTITY,Ink.BLACK))
+			for layer in 2:
+				cargo.append(Parts.make(corner+Vector3i.UP*(1+3*layer),Parts.RIBBED,7,Basis.IDENTITY,color))
+			cargo.append(Parts.make(corner+Vector3i.UP*7,Parts.GRILLE,7,Basis.IDENTITY,Ink.BLACK))
+	_fit_site(station)
+	_fit_site(cargo)
+	for side: int in [-1,1]:
+		var bed := Vector3i(-15 if side<0 else 13,y,10)
+		var planter: Array[Dictionary] = [Parts.make(bed,Parts.MASONRY,4,Basis.IDENTITY,Ink.WHITE)]
+		for column in 2:
+			planter.append(Parts.make(bed+Vector3i(column,3,0),Parts.BLOOM,1,Basis.IDENTITY,Ink.RED if column==0 else Ink.VIOLET))
+		_fit_site(planter)
+
+func _fit_site(items: Array[Dictionary]) -> void:
+	for item in items:
+		for cell in Parts.footprint_cells(item):
+			if plate(cell)!=0 or block(Vector3i(cell.x,Terrain.GROUND-1,cell.z))<=0:
+				return
+	for item in items:
+		insert(item)

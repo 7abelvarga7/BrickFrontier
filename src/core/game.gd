@@ -31,6 +31,9 @@ var sky_env := Environment.new()
 var _loaded := false
 
 func _ready() -> void:
+	Input.joy_connection_changed.connect(_pad_connection)
+	for id in Input.get_connected_joypads():
+		Pad.connect_device(id,true)
 	_lighting()
 	add_child(world)
 	add_child(port)
@@ -66,6 +69,12 @@ func _ready() -> void:
 	_menu(false)
 	world.advance(player.position,player.camera.global_position if not aboard else chase.position)
 
+func _pad_connection(id: int, connected: bool) -> void:
+	var lost := id==Pad.device and not connected
+	Pad.connect_device(id,connected)
+	if lost and _loaded and not bench.visible:
+		_menu(true)
+
 func _sync(mode: int) -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if mode==0 else (DisplayServer.VSYNC_ADAPTIVE if mode==1 else DisplayServer.VSYNC_DISABLED))
 	Engine.max_fps = 0 if mode==2 else 60
@@ -99,13 +108,13 @@ func _lighting() -> void:
 	sky_env.volumetric_fog_enabled = false
 	sky_env.fog_enabled = false
 	sky_env.glow_enabled = true
-	sky_env.glow_intensity = 0.48
+	sky_env.glow_intensity = 0.29
 	sky_env.glow_bloom = 0.0
 	sky_env.glow_hdr_threshold = 1.45
 	sky_env.ssao_radius = 0.75
-	sky_env.ssao_intensity = 1.2
+	sky_env.ssao_intensity = 0.85
 	sky_env.adjustment_enabled = true
-	sky_env.adjustment_saturation = 1.13
+	sky_env.adjustment_saturation = 0.91
 	sky_env.fog_light_color = Color("c1e3f8")
 	sky_env.fog_sky_affect = 0.15
 	var environment := WorldEnvironment.new()
@@ -114,8 +123,11 @@ func _lighting() -> void:
 	sun.rotation_degrees = Vector3(-45.0, -34.0, 0.0)
 	sun.light_color = Color("fff0d5")
 	sun.light_energy = 1.92
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 1.1
+	sun.shadow_bias = 0.095
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.78
+	sun.shadow_blur = 1.35
+	sun.shadow_normal_bias = 1.45
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(sun)
 
@@ -174,6 +186,7 @@ func _process(delta: float) -> void:
 		_loaded = true
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
 	if _loaded and not hud.menu and not hud.book:
+		_pad_step(delta)
 		_activities(delta)
 		if aboard:
 			if craft.freeze:
@@ -262,6 +275,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event is InputEventKey and event.pressed and not event.echo:
 			match event.keycode:
 				KEY_E: dismount()
+				KEY_V: chase_distance = 8.0 if chase_distance>10 else 14.0
 				KEY_O:
 					destination = (destination+1)%4
 					if destination==world.planet:
@@ -395,7 +409,7 @@ func save_world(slot := "frontier") -> bool:
 	var state := {"planet":world.planet,"worlds":planets,"point":player.position,"yaw":player.rotation.y,
 		"pitch":player.camera.rotation.x,"flying":player.flying,"time":climate.time,"weather":climate.weather,
 		"gold":hud.gold,"hearts":hud.hearts,"flags":hud.flags,"survival":survival,"ore":ore,"gems":gems,
-		"missions":expedition.save(),"plans":bench.plans,"stock":stock,"blueprint":builder.clipboard}
+		"missions":expedition.save(),"plans":bench.plans,"garage":bench.save_garage(),"stock":stock,"blueprint":builder.clipboard}
 	if craft:
 		state.vehicle = {"index":craft.kind,"transform":craft.transform,"pilot":aboard,"landing":craft.landing,"design":craft.design}
 	state.train_driver = rail.driving
@@ -443,6 +457,7 @@ func load_world(slot := "frontier") -> bool:
 		craft.free()
 		craft = null
 	bench.plans = state.get("plans",bench.plans)
+	bench.load_garage(state.get("garage",{}))
 	expedition.restore(state.get("missions",{}))
 	_dress()
 	planets = state.worlds
@@ -490,6 +505,7 @@ var aboard := false
 var destination := 1
 var chase := Camera3D.new()
 var ship_pitch := -0.28
+var chase_distance := 12.0
 var ship_yaw := 0.0
 
 func _workshop_info() -> bool:
@@ -575,12 +591,26 @@ func dismount() -> void:
 	builder.show()
 	hud.controls = NORMAL
 
+func _chase_view(pivot: Vector3, goal: Vector3, dt: float) -> void:
+	var eye := chase.position.lerp(goal,1.0-exp(-10.0*dt))
+	var arm := eye-pivot
+	if arm.length_squared()<0.1 or Vector2(arm.x,arm.z).length_squared()<0.001:
+		arm = goal-pivot
+	var wall := preload("res://src/building/ray.gd").cast(pivot,arm,arm.length(),world.solid,true)
+	if wall and wall.normal!=Vector3i.ZERO:
+		var boundary := (Vector3(wall.cell)+Vector3(0.5,0.5,0.5)+Vector3(wall.normal)*0.5)*Grid.UNIT
+		var axis := wall.normal.abs().max_axis_index()
+		var t := (boundary[axis]-pivot[axis])/arm[axis]
+		arm = arm.limit_length(maxf(0.45,arm.length()*t-0.24))
+	chase.position = pivot+arm
+	chase.look_at(pivot)
+
 func _follow(dt: float) -> void:
 	player.position = craft.position
 	var facing := Basis(Vector3.UP,craft.rotation.y+ship_yaw)*Basis(Vector3.RIGHT,ship_pitch)
-	var goal := craft.position+Vector3.UP*1.4+facing.z*12
-	chase.position = chase.position.lerp(goal,1-exp(-10*dt))
-	chase.look_at(craft.position+Vector3.UP*1.1)
+	var pivot := craft.position+Vector3.UP*1.1
+	var boom := chase_distance+minf(craft.linear_velocity.length()*0.06,2.4)
+	_chase_view(pivot,pivot+Vector3.UP*0.3+facing.z*boom,dt)
 	if craft.orbit and not craft.landing:
 		if _dock_point().is_finite():
 			tell("Orbital marker   ·   K  Dock above the asteroid    ·    E  Leave skiff")
@@ -642,12 +672,11 @@ func _activities(dt: float) -> void:
 	var engine := ""
 	var speed := player.velocity.length()
 	if rail.visible:
-		rail.step(dt,player._axis(KEY_W,KEY_S) if rail.driving else 0.0)
+		rail.step(dt,clampf(player._axis(KEY_W,KEY_S)+Pad.drive(),-1,1) if rail.driving else 0.0)
 	if rail.driving:
 		var cab := rail.vehicles[0]
 		player.position = cab.position
-		chase.position = chase.position.lerp(cab.position+cab.basis.z*11+Vector3.UP*7,1-exp(-6*dt))
-		chase.look_at(cab.position+Vector3.UP*2)
+		_chase_view(cab.position+Vector3.UP*2,cab.position+cab.basis.z.rotated(Vector3.UP,ship_yaw)*11+Vector3.UP*clampf(4-ship_pitch*10,2,15),dt*0.6)
 		speed = rail.speed
 	elif aboard:
 		speed = craft.linear_velocity.length()
@@ -659,6 +688,8 @@ func _train(enter: bool) -> void:
 	player.visible = not enter
 	builder.visible = not enter
 	if enter:
+		ship_yaw = 0.0
+		ship_pitch = -0.3
 		chase.current = true
 		chase.position = rail.vehicles[0].position+Vector3.UP*7+rail.vehicles[0].basis.z*11
 		hud.controls = "W  Drive     S  Brake     H  Whistle     L  Switch     E  Leave train"
@@ -704,17 +735,20 @@ func _rail_tool() -> void:
 	rail.cursor_model.show()
 	builder.aim()
 	if builder.target:
-		rail.cursor = builder.target.cell+builder.target.normal
-	rail.heading = Vector3i.RIGHT
+		rail.snap_cursor(builder.target.cell+builder.target.normal)
 	hud.controls = "Q  Segment    R  Turn    Space  Lay    F  Aim start    K  Train    L  Switch    N  Done"
 	_rail_label()
 
 func _rail_label() -> void:
-	hud.context = "%s    ·    %s   →   %s     1 / 2  Add cargo / seats    Del  Uncouple    %d cars" % [Rail.PIECES[rail.piece],rail.cursor,rail.heading,rail.consist.size()]
+	hud.context = "%s    ·    %s   →   %s     1–4  Cargo / Seats / Tank / Logs    Del  Remove    C  Paint    Z  Undo    %d cars" % [Rail.PIECES[rail.piece],rail.cursor,rail.heading,rail.consist.size()]
 
 func _tool_input(event: InputEvent) -> bool:
 	if not (rail.driving or rail.editing or hud.tailoring or hud.book):
 		return false
+	if rail.driving and event is InputEventMouseMotion:
+		ship_yaw -= event.relative.x*0.003
+		ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.1,0.2)
+		return true
 	if rail.editing and event is InputEventMouseMotion:
 		return false
 	if not (event is InputEventKey and event.pressed and not event.echo):
@@ -766,13 +800,144 @@ func _tool_input(event: InputEvent) -> bool:
 					nearest = node
 			rail.deploy(nearest)
 			tell("Train deployed at the nearest rail joint")
-		KEY_1,KEY_2:
-			if rail.consist.size()<8:
-				rail.consist.append(key-KEY_0)
-				rail.deploy(rail.trail.back().start)
-		KEY_DELETE:
-			if rail.consist.size()>1:
-				rail.consist.pop_back()
-				rail.deploy(rail.trail.back().start)
+		KEY_1,KEY_2,KEY_3,KEY_4:
+			if not rail.couple(key-KEY_0):
+				tell("Maximum train length reached")
+		KEY_DELETE: rail.uncouple()
+		KEY_C: rail.cycle_paint()
+		KEY_Z:
+			if not rail.undo_track():
+				tell("No unused track to undo")
 	_rail_label()
 	return true
+
+const Pad := preload("res://src/core/pad.gd")
+var pad_repeat := 0.0
+var pad_direction := Vector2i.ZERO
+
+func _pad_key(key: int, shift := false, ctrl := false) -> void:
+	if key==0:
+		return
+	var action := InputEventKey.new()
+	action.pressed = true
+	action.keycode = key as Key
+	action.shift_pressed = shift
+	action.ctrl_pressed = ctrl
+	_unhandled_input(action)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey or event is InputEventMouseButton:
+		Pad.active = false
+	if not (event is InputEventJoypadMotion or event is InputEventJoypadButton):
+		return
+	if event.device!=Pad.device:
+		return
+	if event is InputEventJoypadMotion:
+		if absf(event.axis_value)>0.32:
+			Pad.active = true
+		if event.axis!=JOY_AXIS_TRIGGER_LEFT and event.axis!=JOY_AXIS_TRIGGER_RIGHT:
+			return
+		var right: bool = event.axis==JOY_AXIS_TRIGGER_RIGHT
+		if not Pad.edge(int(right),event.axis_value) or not _loaded or hud.menu:
+			return
+		if bench.visible:
+			_pad_key(KEY_PAGEUP if right else KEY_PAGEDOWN)
+		elif rail.editing:
+			_pad_key(KEY_L if right else KEY_F)
+		elif builder.visible and not hud.book:
+			_build(right)
+		return
+	if not event.pressed:
+		return
+	Pad.active = true
+	var button: int = event.button_index
+	if hud.menu:
+		if button in [JOY_BUTTON_START,JOY_BUTTON_B]:
+			_menu(false)
+			get_viewport().set_input_as_handled()
+		return
+	get_viewport().set_input_as_handled()
+	if not _loaded:
+		return
+	if bench.visible:
+		if Pad.held(JOY_BUTTON_LEFT_SHOULDER) and button!=JOY_BUTTON_LEFT_SHOULDER:
+			match button:
+				JOY_BUTTON_A: _pad_key(KEY_Q)
+				JOY_BUTTON_B: _pad_key(KEY_TAB)
+				JOY_BUTTON_X: _pad_key(KEY_R)
+				JOY_BUTTON_Y: _pad_key(KEY_C)
+				JOY_BUTTON_BACK: _pad_key(KEY_BACKSPACE,true)
+				JOY_BUTTON_RIGHT_SHOULDER: _pad_key(KEY_L)
+				JOY_BUTTON_DPAD_UP: _pad_key(KEY_W)
+				JOY_BUTTON_DPAD_DOWN: _pad_key(KEY_S)
+				JOY_BUTTON_DPAD_LEFT: _pad_key(KEY_A)
+				JOY_BUTTON_DPAD_RIGHT: _pad_key(KEY_D)
+				JOY_BUTTON_LEFT_STICK: _pad_key(KEY_I)
+				JOY_BUTTON_RIGHT_STICK: _pad_key(KEY_X)
+		elif button!=JOY_BUTTON_LEFT_SHOULDER:
+			_pad_key(Pad.GARAGE.get(button,0))
+	elif hud.book or hud.tailoring:
+		if button in [JOY_BUTTON_BACK,JOY_BUTTON_START,JOY_BUTTON_B]:
+			_pad_key(KEY_ESCAPE)
+		elif hud.tailoring:
+			_pad_key({JOY_BUTTON_A:KEY_1,JOY_BUTTON_X:KEY_2,JOY_BUTTON_Y:KEY_3,JOY_BUTTON_LEFT_SHOULDER:KEY_4,JOY_BUTTON_RIGHT_SHOULDER:KEY_5}.get(button,0))
+	elif button==JOY_BUTTON_START:
+		_pad_key(KEY_ESCAPE)
+	elif rail.editing:
+		_pad_key(Pad.TRACK.get(button,0))
+	elif rail.driving:
+		_pad_key({JOY_BUTTON_Y:KEY_E,JOY_BUTTON_X:KEY_H,JOY_BUTTON_A:KEY_L,JOY_BUTTON_BACK:KEY_F5}.get(button,0))
+	elif aboard:
+		if button==JOY_BUTTON_RIGHT_STICK:
+			ship_yaw = 0.0
+			ship_pitch = -0.28
+		_pad_key({JOY_BUTTON_Y:KEY_E,JOY_BUTTON_RIGHT_SHOULDER:KEY_V,JOY_BUTTON_DPAD_UP:KEY_O,JOY_BUTTON_DPAD_RIGHT:KEY_ENTER,JOY_BUTTON_DPAD_DOWN:KEY_K,JOY_BUTTON_BACK:KEY_F5}.get(button,0))
+	elif button==JOY_BUTTON_BACK:
+		return
+	elif Pad.held(JOY_BUTTON_BACK):
+		_pad_key({JOY_BUTTON_A:KEY_X,JOY_BUTTON_B:KEY_V,JOY_BUTTON_X:KEY_C,JOY_BUTTON_Y:KEY_U,JOY_BUTTON_DPAD_UP:KEY_F5,JOY_BUTTON_DPAD_DOWN:KEY_F9,JOY_BUTTON_DPAD_RIGHT:KEY_M,JOY_BUTTON_DPAD_LEFT:KEY_L}.get(button,0))
+	elif button in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
+		builder.select(builder.slot+(1 if button==JOY_BUTTON_RIGHT_SHOULDER else -1))
+	elif button==JOY_BUTTON_B and not player.flying:
+		_pad_key(KEY_Z,false,true)
+	elif button!=JOY_BUTTON_B:
+		_pad_key(Pad.FOOT.get(button,0))
+
+func _pad_step(dt: float) -> void:
+	hud.pad_hint = ""
+	if Pad.device<0 or hud.book or hud.tailoring:
+		return
+	if bench.visible:
+		var stick := Pad.move()
+		var dir := Vector2i.ZERO
+		if absf(stick.x)>0.6:
+			dir.x = int(signf(stick.x))
+		elif absf(stick.y)>0.6:
+			dir.y = int(signf(stick.y))
+		pad_repeat -= dt
+		if dir!=Vector2i.ZERO and (pad_direction!=dir or pad_repeat<=0):
+			pad_repeat = 0.34 if pad_direction!=dir else 0.16
+			if dir.x:
+				_pad_key(KEY_1+wrapi(bench.choice+dir.x,0,5))
+			else:
+				_pad_key(KEY_J,dir.y<0)
+		pad_direction = dir
+		return
+	var look := Pad.look()*minf(dt,0.05)
+	if aboard or rail.driving:
+		ship_yaw -= look.x*3.1
+		ship_pitch = clampf(ship_pitch-look.y*2.35,-1.36,0.52)
+	elif look!=Vector2.ZERO:
+		player.look(look*Vector2(1270,940))
+	if not Pad.active:
+		return
+	if builder.visible and Pad.held(JOY_BUTTON_BACK):
+		hud.pad_hint = "A  Scan    B  View    X  Craft    Y  Outfit    D-pad  Switch / Save / Load / Codex"
+	elif rail.driving:
+		hud.pad_hint = "RT  Drive    LT  Brake    X  Whistle    A  Switch    Y  Exit"
+	elif rail.editing:
+		hud.pad_hint = "RB  Segment    X  Turn    A  Lay    Y  Train    D-pad  Cars    LB  Remove    B  Done"
+	elif aboard:
+		hud.pad_hint = "RT / LT  Drive    LS  Steer    X  Boost    A  Brake    Y  Exit" if craft.kind==0 else "RT / LT  Thrust    LS  Turn    A / B  Lift    Y  Exit"
+	else:
+		hud.pad_hint = "A  Jump    Y  Use    LT / RT  Break / Place    X  Turn    D-pad  Parts / Rail / Garage"

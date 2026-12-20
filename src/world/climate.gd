@@ -58,11 +58,14 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	sky.clouds.rotate_y(dt * (0.008 if weather else 0.0025))
 	var sky_weather := weather if port.world.planet == 0 and point.y < 55.0 else 0
 	rain.visible = sky_weather != 0
+	# Rotate continuously so thin edges do not jump at the weather update rate.
+	var angle := (time-0.25)*TAU
+	var solar_pitch := -angle + (PI if sin(angle)<0.0 else 0.0)
+	sun.rotation = Vector3(solar_pitch if port.world.planet==0 and space<=0.3 else -0.8,-0.59,0)
 	tick += dt
 	if tick<0.18:
 		return
 	tick = 0.0
-	var angle := (time-0.25)*TAU
 	var elevation := sin(angle)
 	var daylight := smoothstep(-0.18, 0.36, elevation)
 	var twilight := (1.0 - smoothstep(0.0, 0.42, absf(elevation))) * smoothstep(-0.18, 0.0, elevation)
@@ -79,9 +82,8 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	# Reuse the same shadow map for cool moonlight after dusk.
 	var lunar := elevation < 0 and port.world.planet == 0 and point.y < 50.0
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY if lunar else DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
-	sun.rotation = Vector3(-angle + (PI if lunar else 0.0), -0.59, 0)
 	moon.position = sky.global_position + sun.transform.basis.z * 152.0
-	sun.light_energy = (0.42 if lunar else 1.92) * smoothstep(0.0, 0.32, absf(elevation)) * (1.0 - cover * 0.68)
+	sun.light_energy = (0.42 if lunar else 1.66) * smoothstep(0.0, 0.32, absf(elevation)) * (1.0 - cover * 0.68)
 	sun.light_color = Color("9ebdff") if lunar else Color("fff4df").lerp(Color("ff9d59"), twilight)
 	sky.night.visible = daylight<0.5
 	moon.visible = lunar
