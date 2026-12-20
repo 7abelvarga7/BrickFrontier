@@ -7,14 +7,14 @@ const GOLD := "ffb82b"
 
 static func entries() -> Array:
 	return [
-		_shop("espresso","Corner Café & Patio","cafe","CORNER CAFE","mansard",4,["17a38b","ffedbc","c53835"]),
+		_shop("espresso","Corner Café & Patio","cafe","CORNER CAFE","mansard",4,["248e79","ffedbc","95402d"]),
 		_shop("boulangerie","Artisan Bakery","bakery","DAILY BREAD","gable",3,["ec8950","fff0c4","973634"]),
-		_shop("blue_note","Jazz Club","jazz","BLUE NOTE","flat",4,["423580","95dfff","ed3683"]),
-		_shop("odeon","Retro Cinema","cinema","ODEON","flat",4,["aa2142","ffc34c","29efdf"]),
+		_shop("blue_note","Jazz Club","jazz","BLUE NOTE","flat",4,["393963","a8c9da","26374b"]),
+		_shop("odeon","Retro Cinema","cinema","ODEON","flat",4,["9e3448","ffcf78","39726d"]),
 		_shop("treasury","Classical Bank","bank","PLATE BANK","dome",4,["efdbb4","fff6d8","176462"]),
-		_shop("folio","Bookshop","books","BLOCK BOOKS","mansard",4,["266348","ffdda9","e76329"]),
-		_shop("breakers","Corner Garage & Sports Shop","sports","WATER SPORTS","hip",3,["147fb7","fdf5db","ff7f18"]),
-		_shop("high_score","Retro Arcade & Diner","arcade","HIGH SCORE","flat",3,["dc365b","afefe5","43ffef"])
+		_shop("folio","Bookshop","books","BLOCK BOOKS","mansard",4,["266348","ffdda9","9f5338"]),
+		_shop("breakers","Corner Garage & Sports Shop","sports","WATER SPORTS","hip",3,["147fb7","fdf5db","806c54"]),
+		_shop("high_score","Retro Arcade & Diner","arcade","HIGH SCORE","flat",3,["ae4442","a1d6ce","2c415d"])
 	]
 
 static func _shop(id:String,title:String,style:String,sign_text:String,roof:String,floors:int,palette:Array) -> Dictionary:
@@ -24,8 +24,25 @@ static func _shop(id:String,title:String,style:String,sign_text:String,roof:Stri
 static func detail(p:RefCounted,hero:Dictionary,center:Vector3,size:Vector3) -> void:
 	if p.lod==2: return
 	var front:=center+Vector3.FORWARD*size.z*0.5
-	var accent:String=hero.palette[2]
+	var accent:String={"jazz":"ed3683","cinema":"29efdf","arcade":"43ffef","sports":"ff7f18","cafe":"c53835"}.get(hero.style,hero.palette[2])
 	var prefix:String=hero.id+":"+str(center)+"/"
+	if hero.roof=="flat":
+		var roof:=center+Vector3.UP*size.y
+		p.tag(prefix+"roof_plant","steel")
+		var vent:=roof+Vector3(-5,1.12,8)
+		p.box(vent,Vector3(5,2.4,4),IRON,"trim")
+		for side:int in [-1,1]:
+			var fan:=vent+Vector3(side*1.16,1.28,0)
+			p.shape("cylinder",fan,Vector3(2,0.22,2),"8796a2","trim")
+			if p.lod==0:
+				for k in 5: p.box(fan+Vector3(k*0.29-0.58,0.14,0),Vector3(0.13,0.12,1.32),IRON,"trim")
+		for j in 3:
+			var pane:=roof+Vector3(4,0.51,j*4-7)
+			p.box(pane,Vector3(5.5,1.2,3.8),IRON,"trim")
+			p.shape("wedge",pane+Vector3.UP*1.2,Vector3(5,1.4,3.4),"75bbd0","glass")
+		if hero.style=="jazz":
+			p.box(roof+Vector3(4,3,7),Vector3(0.3,6,0.3),IRON,"trim")
+			for j in 3: p.box(roof+Vector3(4,5+j*0.5,7),Vector3(3-j*0.55,0.12,0.12),CREAM,"trim")
 	p.tag(prefix+"display","steel")
 	match hero.style:
 		"cafe":
@@ -110,7 +127,7 @@ static func _banner(p:RefCounted,front:Vector3,side:int,color:String) -> Vector3
 static func _patio(p:RefCounted,front:Vector3,accent:String) -> void:
 	for side:int in [-1,1]:
 		var seat:=front+Vector3(side*5.4,0,-1.95)
-		var space:=AABB(seat-Vector3(2,0,1),Vector3(4,3.4,2))
+		var space:=AABB(seat-Vector3(2,0,1.35),Vector3(4,3.5,2.7))
 		if not p.nav.clear(space): continue
 		p.nav.reserve("patio",space)
 		p.shape("cylinder",seat+Vector3.UP*0.56,Vector3(0.32,1.12,0.32),IRON)

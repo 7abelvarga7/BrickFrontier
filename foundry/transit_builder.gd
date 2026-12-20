@@ -208,8 +208,11 @@ static func _station_steps(p:RefCounted,i:Vector2i,side:int)->void:
 			p.box(Vector3(x,top-0.42,z),Vector3(run,0.84,1.8),STONE)
 	var mid:=26.4-drop/2
 	p.box(Vector3(57.5,mid-0.42,side*6.2),Vector3(3,0.84,3.6),STONE)
-	var base:=Elevation.offset(i.x*120+117.5,i.y*120-840+side*7)
-	p.box(Vector3(57.5,(mid+base)/2,side*6.2),Vector3(1,mid-base,0.8),STEEL)
+	var underside:=mid-0.84
+	for z:float in [5.3,7.1]:
+		var base:=Elevation.offset(i.x*120+117.5,i.y*120-840+side*z)
+		p.box(Vector3(57.5,(underside+base)*0.5,side*z),Vector3(1,underside-base,0.8),STEEL,"solid")
+		p.box(Vector3(57.5,base+0.33,side*z),Vector3(1.5,0.66,1.25),STONE,"solid")
 	p.tag("","")
 
 static func _outbound(p:RefCounted)->void:

@@ -27,7 +27,7 @@ static func make(at: Vector3i, kind: int, footprint: int, turn: Basis, color: in
 
 static func center(part: Dictionary) -> Vector3:
 	var exact := (part.turn*part.dims as Vector3).abs()
-	return Vector3(part.at)*Grid.UNIT+exact*0.5
+	return Vector3(part.at)*Grid.UNIT+exact*0.5+Vector3.UP*float(part.get("seat_y",0.0))
 
 static func footprint_cells(part: Dictionary) -> Array[Vector3i]:
 	var cells: Array[Vector3i] = []

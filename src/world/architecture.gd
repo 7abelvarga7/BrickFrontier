@@ -38,27 +38,70 @@ static func build(p: RefCounted) -> void:
 			var size:=Vector3(width,hero.floors*5,18 if highway else 30)
 			p.meta.heroes.append({"id":hero.id,"palette":hero.palette,"center":at,"size":size})
 			p.nav.reserve("building",AABB(at-Vector3(size.x,0,size.z)*0.5,size))
+			var first_sign:int=p.signs.size()
 			Kit.build(p,hero,at,size)
 			catalog.detail(p,hero,at,size)
+			for j in range(first_sign,p.signs.size()):
+				Mutator.fit_sign(p.signs[j])
 			p.tag("")
-	if p.lod==0 and not highway:
-		for i in 6:
-			var curb := Vector3(16+i*15,0.04,16)
-			Organic.build(p,"maple",curb,6.6,seed_id+i)
-			_bench(p,curb+Vector3.RIGHT*5)
-			p.box(curb+Vector3(10,0.65,0),Vector3(1,1.3,1),GREEN,"trim")
-			p.box(curb+Vector3(10,1.35,0),Vector3(1.2,0.2,1.2),STEEL,"trim")
-			p.box(curb+Vector3(13,0.6,0),Vector3(0.6,1.2,0.6),"ad3629","trim")
-			p.box(curb+Vector3(13,0.85,0),Vector3(1.2,0.4,0.4),"af4532","trim")
-		if p.district==2:
-			p.box(Vector3(53,2,103),Vector3(10,4,0.2),GLASS,"glass")
-			p.box(Vector3(53,4,103),Vector3(11,0.5,4),STEEL,"trim")
-			_bench(p,Vector3(53,0,104))
-			p.sign(Vector3(53,3.8,105.1),"BUS  /  08",6,0)
+	if p.lod<2 and not highway:
+		_street(p,seed_id)
+
+static func _reserve(p:RefCounted,kind:String,at:Vector3,size:Vector3)->bool:
+	var band:=AABB(at-Vector3(size.x,0,size.z)*0.5,size)
+	if not p.nav.clear(band): return false
+	p.nav.reserve(kind,band)
+	return true
+
+static func _street(p:RefCounted,seed_id:int)->void:
+	var seat_index:int=(p.index.x*347+p.index.y*109)%6
+	for i in 6:
+		var curb:=Vector3(24+i*14,0.04,16)
+		if i==seat_index or (p.lod==0 and (i+seed_id)%3==0):
+			if _reserve(p,"bench",curb,Vector3(3.4,2,1.6)): _bench(p,curb)
+		elif p.lod==0 and _reserve(p,"flowers",curb,Vector3(4,2,1.8)):
+			p.box(curb+Vector3.UP*0.39,Vector3(3.8,0.78,1.6),"a85b34","trim")
+			p.box(curb+Vector3.UP*0.9,Vector3(3.6,0.31,1.4),GREEN,"studded")
+			for j in 5:
+				p.box(curb+Vector3(j*0.69-1.38,1.16,j%2*0.55-0.27),Vector3(0.55,0.24,0.55),["fece37","ea5154","fff2c2"][(j+i)%3],"studded")
+		if p.lod>0:continue
+		var bin_pos:=curb+Vector3.RIGHT*2.9
+		if _reserve(p,"bin",bin_pos,Vector3(1.3,1.6,1.3)):
+			p.box(bin_pos+Vector3.UP*0.65,Vector3(1,1.3,1),GREEN,"trim")
+			p.box(bin_pos+Vector3.UP*1.35,Vector3(1.2,0.2,1.2),STEEL,"trim")
+		var post:=curb-Vector3.RIGHT*2.9
+		if _reserve(p,"bollard",post,Vector3(1.3,1.3,1)):
+			p.box(post+Vector3.UP*0.6,Vector3(0.6,1.2,0.6),"ad3629" if i%2 else STEEL,"trim")
+			p.box(post+Vector3.UP*0.85,Vector3(1.2 if i%2 else 0.62,0.26,0.62),"af4532" if i%2 else "ffd145","trim")
+	# Lamp bays sit at 19, 60 and 101. Keep the entire crown clear on both sides.
+	for side:int in SIDES:
+		for x:int in [31,45,73,87]:
+			var tree:=Vector3(x,0.04,60+44*side)
+			if not _reserve(p,"tree",tree,Vector3(7,8,7)):continue
+			var species:String=["oak","cherry","oak","pine","maple","oak"][posmod(seed_id+x+side,6)]
+			Organic.build(p,species,tree,6.3,seed_id+x)
+	if p.lod!=0:return
+	var stop:=Vector3(59,0.04,104)
+	if _reserve(p,"shelter",stop,Vector3(11,4.4,4)):
+		p.box(stop+Vector3(0,2,1.5),Vector3(10,4,0.2),GLASS,"glass")
+		for side:int in SIDES:
+			p.box(stop+Vector3(side*4.85,2,0),Vector3(0.3,4,3),STEEL,"trim")
+		p.box(stop+Vector3.UP*4,Vector3(11,0.5,4),STEEL,"trim")
+		_bench(p,stop)
+		p.sign(stop+Vector3(0,3.8,-2.1),"CITY BUS",5,PI)
+	for x:int in [22,97]:
+		var kiosk:=Vector3(x,0.04,104)
+		if not _reserve(p,"kiosk",kiosk,Vector3(6,4.6,4)): continue
+		p.box(kiosk+Vector3.UP*1.7,Vector3(5,3.4,3),GREEN)
+		p.box(kiosk+Vector3(0,2.1,-1.55),Vector3(4,1.85,0.2),GLASS,"glass")
+		p.box(kiosk+Vector3.UP*3.65,Vector3(6,0.6,4),STEEL,"trim")
+		p.sign(kiosk+Vector3(0,3.62,-2.1),"NEWS",3.6,PI)
+		for j in 6:
+			p.box(kiosk+Vector3(j*0.68-1.7,1.4,-1.78),Vector3(0.61,0.81,0.22),"ffbf44" if j%2 else "ffe8bd","trim")
 
 static func _bench(p: RefCounted,a: Vector3) -> void:
 	for edge: int in SIDES:
-		p.box(a+Vector3(edge,0.42,0),Vector3(0.35,0.84,1),STEEL,"trim")
+		p.box(a+Vector3(edge,0.38,0),Vector3(0.35,0.76,1),STEEL,"trim")
 	for k in 3:
-		p.box(a+Vector3(0,0.9,k*0.41-0.4),Vector3(3.2,0.16,0.38),"926040","trim")
-	p.box(a+Vector3(0,1.3,0.55),Vector3(3.2,0.9,0.2),"966741","trim")
+		p.box(a+Vector3(0,0.76,k*0.41-0.4),Vector3(3.2,0.16,0.38),"926040","trim")
+	p.box(a+Vector3(0,1.27,0.63),Vector3(3.2,0.9,0.2),"966741","trim")

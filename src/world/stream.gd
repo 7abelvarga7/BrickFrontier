@@ -288,7 +288,18 @@ func toggle_door(cell: Vector3i, player: Node3D) -> bool:
 	_index_part(at)
 	return true
 
+var craft:Node3D
+func vehicle_overlap(box:AABB)->bool:
+	if is_instance_valid(craft) and craft.visible and box.intersects(craft.global_transform*craft.envelope):
+		return true
+	if is_instance_valid(traffic):
+		for other:AABB in traffic.nearby:
+			if box.intersects(other): return true
+	return false
+
 func insert(part: Dictionary) -> bool:
+	var size:Vector3=(part.turn*part.dims as Vector3).abs()
+	if vehicle_overlap(AABB(Parts.center(part)-size*0.5,size).grow(-0.002)): return false
 	if parts.has(part.at):
 		return false
 	var cells := Parts.footprint_cells(part)

@@ -179,6 +179,7 @@ func _menu(open: bool) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		Pad.triggers=[false,false]
 		_menu(true)
 
 func _process(delta: float) -> void:
@@ -278,6 +279,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			KEY_F8:
 				hud.begin_sample()
+				return
+			KEY_F10:
+				if _loaded and not hud.menu:
+					add_child(preload("res://foundry/foundry_studio.gd").new())
 				return
 			KEY_F11:
 				var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
@@ -515,6 +520,7 @@ func _install_routes() -> void:
 		world.city_editor_bridge=city.editor
 		climate.events=city.editor.events
 		world.traffic=city.traffic
+		city.traffic.build_cells=world.occupied
 		var state:Dictionary=planets.get(0,{})
 		if state.get("city_layout_version",0)==3: city.editor.load_data(state.get("world_delta",{}))
 		city.editor.drop.connect(func(_at:Vector3,_material:String)->void:
@@ -679,6 +685,7 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 	if craft:
 		craft.free()
 	craft = Craft.new()
+	world.craft=craft
 	craft.assemble(plan,index,world,player.gravity)
 	craft.position = at
 	if index==2:
@@ -705,7 +712,14 @@ func dismount() -> void:
 	aboard = false
 	if craft:
 		craft.piloted = false
-		player.position = craft.position+craft.basis.x*3.7+Vector3.UP*1.4
+		# Try both doors and the rear before falling back to the roof.
+		var bounds:AABB=craft.envelope
+		player.position=craft.position+Vector3.UP*(bounds.end.y+0.45)
+		for local:Vector3 in [Vector3(bounds.end.x+1,0,0),Vector3(bounds.position.x-1,0,0),Vector3(0,0,bounds.end.z+1)]:
+			var exit_point:=craft.transform*local+Vector3.UP*0.45
+			if player.can_stand(exit_point):
+				player.position=exit_point
+				break
 		player.velocity = Vector3.ZERO
 		player.flying = not survival and (craft.orbit or _dock_point().is_finite())
 	player.show()
@@ -719,6 +733,10 @@ func _chase_view(pivot: Vector3, goal: Vector3, dt: float) -> void:
 	var arm := eye-pivot
 	if arm.length_squared()<0.1 or Vector2(arm.x,arm.z).length_squared()<0.001:
 		arm = goal-pivot
+	if world.city_pick.is_valid() and pivot.x>=46:
+		var surface:Dictionary=world.city_pick.call(pivot,arm.normalized(),arm.length())
+		if not surface.is_empty():
+			arm=arm.limit_length(maxf(0.35,pivot.distance_to(surface.position)-0.35))
 	var wall := preload("res://src/building/ray.gd").cast(pivot,arm,arm.length(),world.solid,true)
 	if wall and wall.normal!=Vector3i.ZERO:
 		var boundary := (Vector3(wall.cell)+Vector3(0.5,0.5,0.5)+Vector3(wall.normal)*0.5)*Grid.UNIT
@@ -731,7 +749,7 @@ func _chase_view(pivot: Vector3, goal: Vector3, dt: float) -> void:
 func _follow(dt: float) -> void:
 	player.position = craft.position
 	var facing := Basis(Vector3.UP,craft.rotation.y+ship_yaw)*Basis(Vector3.RIGHT,ship_pitch)
-	var pivot := craft.position+Vector3.UP*float(craft.get_meta("eye",1.1))
+	var pivot := craft.position+Vector3.UP*float(craft.get_meta("eye",maxf(1.1,craft.envelope.end.y+0.35)))
 	var boom := chase_distance+minf(craft.linear_velocity.length()*0.06,2.4)
 	_chase_view(pivot,pivot+Vector3.UP*0.3+facing.z*boom,dt)
 	if craft.spaceworthy() and not craft.landing:
@@ -960,6 +978,16 @@ func _pad_key(key: int, shift := false, ctrl := false) -> void:
 	_unhandled_input(action)
 
 func _input(event: InputEvent) -> void:
+	# Keep releases even when a menu consumes the rest of the input.
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if event is InputEventJoypadButton and event.pressed and event.device!=Pad.device:
+			Pad.select_device(event.device)
+		if event.device!=Pad.device: return
+		if event is InputEventJoypadButton and event.pressed: Pad.active=true
+		if event is InputEventJoypadMotion and event.axis in [JOY_AXIS_TRIGGER_LEFT,JOY_AXIS_TRIGGER_RIGHT]:
+			if event.axis_value<0.24 or hud.inventory.visible or hud.menu or not _loaded:
+				Pad.edge(int(event.axis==JOY_AXIS_TRIGGER_RIGHT),event.axis_value)
+				return
 	if _loaded and not hud.menu and ((builder.visible and not hud.book) or hud.inventory.visible):
 		if hud.build_input(event):
 			get_viewport().set_input_as_handled()
@@ -984,7 +1012,7 @@ func _input(event: InputEvent) -> void:
 			_pad_key(KEY_PAGEUP if right else KEY_PAGEDOWN)
 		elif rail.editing:
 			_pad_key(KEY_L if right else KEY_F)
-		elif builder.visible and not hud.book:
+		elif builder.visible and not (hud.book or hud.tailoring or aboard or rail.driving):
 			_build(right)
 		return
 	if not event.pressed:
@@ -1080,7 +1108,7 @@ func _pad_step(dt: float) -> void:
 	elif aboard:
 		hud.pad_hint = "RT / LT  Drive    LS  Steer    X  Boost    A  Brake    Y  Exit" if craft.kind==0 else "RT / LT  Thrust    LS  Turn    A / B  Lift    Y  Exit"
 	else:
-		hud.pad_hint = "A  Jump    Y  Use    LT / RT  Break / Place    X  Turn    D-pad  Parts / Rail / Garage"
+		hud.pad_hint = "A Jump   Y Use   LT/RT Break/Place   X Rotate   LB/RB Slots   ↑ Parts   ↓ Paint   B Undo"
 
 func _city_shuttle() -> void:
 	if world.planet!=0 or world.generation<2:

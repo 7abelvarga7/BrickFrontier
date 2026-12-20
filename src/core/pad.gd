@@ -5,10 +5,14 @@ static var device := -1
 static var active := false
 static var triggers := [false,false]
 
+static func select_device(id:int)->void:
+	device=id
+	active=true
+	triggers=[false,false]
+
 static func connect_device(id: int, connected: bool) -> void:
 	if connected and device<0:
-		device = id
-		active = true
+		select_device(id)
 	elif not connected and device==id:
 		device = -1
 		active = false

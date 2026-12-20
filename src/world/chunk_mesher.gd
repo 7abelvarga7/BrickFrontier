@@ -75,6 +75,7 @@ static func compile(data: Dictionary) -> Dictionary:
 	var palette := Ink.linear()
 	var instances: Dictionary = {}
 	var solid: Dictionary = {}
+	var shifted:Dictionary={}
 	var opaque: Dictionary = data.get("opaque",{}).duplicate()
 	var pieces: Array[Dictionary] = []
 	var masks: Array[Array] = []
@@ -88,7 +89,12 @@ static func compile(data: Dictionary) -> Dictionary:
 			continue
 		var full: bool = part.kind in [0,1,2,14,18,32]
 		for cell in cells:
-			solid[cell-base] = true
+			var lift:float=part.get("seat_y",0.0)
+			if is_zero_approx(lift):
+				solid[cell-base] = true
+			else:
+				if not shifted.has(lift): shifted[lift]={}
+				shifted[lift][cell-base]=true
 			if full:
 				opaque[cell] = true
 	for i in pieces.size():
@@ -104,8 +110,13 @@ static func compile(data: Dictionary) -> Dictionary:
 			instances[id] = []
 		var xf := Transform3D(part.turn,Parts.center(part)-Vector3(base)*Grid.UNIT)
 		instances[id].append([xf,palette[part.color]])
+	var boxes:=Collider.merge(solid)
+	for lift:float in shifted:
+		for box:AABB in Collider.merge(shifted[lift]):
+			box.position.y+=lift
+			boxes.append(box)
 	return {"page":page,"planet":data.get("planet",0),"revision":data.get("revision",0),
-		"boxes":Collider.merge(solid),"instances":instances,"hidden":hidden}
+		"boxes":boxes,"instances":instances,"hidden":hidden}
 
 static func install(data: Dictionary, parent: Node3D) -> Node3D:
 	var group := LODPage.new()

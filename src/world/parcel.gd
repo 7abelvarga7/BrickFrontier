@@ -85,6 +85,7 @@ func _emit()->void:
 			_pad(8,64,104,48,h)
 			_pad(8+2*stairs,56,104-2*stairs,8,h)
 	elif index.x==9:
+		if lod<2: preload("res://src/world/parks/garden.gd")._quay(self)
 		box(Vector3(60,-12.18,60),Vector3(120,0.2,120),"254752","trim")
 	Runner.build(self)
 	if index.x!=9:
@@ -97,6 +98,17 @@ func _emit()->void:
 			lights[j].y+=rise
 
 func box(center:Vector3,size:Vector3,color:String,kind:String="solid",angle:float=0.0) -> void:
+	if kind=="studded":
+		# Stud batches use a short cylinder and disappear beyond 110 m.
+		# Keep the underlying brick at every detail level.
+		shape("cube",center,size,color,"trim",angle)
+		if lod==0 and minf(size.x,size.z)>=0.9:
+			var rot:=Basis(Vector3.UP,angle)
+			for x in mini(3,floori(size.x)):
+				for z in mini(3,floori(size.z)):
+					var top:=Vector3(x-(mini(3,floori(size.x))-1)*0.5,size.y*0.5+0.075,z-(mini(3,floori(size.z))-1)*0.5)
+					shape("cube",center+rot*top,Vector3.ONE,color,"stud")
+		return
 	shape("cube",center,size,color,kind,angle)
 
 func tag(id:String,material:String="",root:bool=false,bearing:bool=false)->void:

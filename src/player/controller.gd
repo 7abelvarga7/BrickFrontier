@@ -4,8 +4,8 @@ const Pad := preload("res://src/core/pad.gd")
 const Grid := preload("res://src/core/grid.gd")
 const Stream := preload("res://src/world/stream.gd")
 const Terrain := preload("res://src/world/terrain.gd")
-const HALF_WIDTH := 0.36
-const HEIGHT := 3.45
+const HALF_WIDTH := 0.28
+const HEIGHT := 2.25
 const OFFSET := Vector3(-HALF_WIDTH, 0.0, -HALF_WIDTH)
 const BODY := Vector3(HALF_WIDTH * 2, HEIGHT, HALF_WIDTH * 2)
 const EPS := Vector3.ONE * 0.0001
@@ -51,17 +51,21 @@ func look(delta: Vector2) -> void:
 func view() -> void:
 	pilot.visible = third
 	drone.visible = third
-	var pivot := Vector3.UP*3.94
-	var distance := 10.0
+	var pivot := Vector3.UP*2.8
+	var distance := 7.4
 	if third:
 		var ray := -camera.global_basis.z
 		var wall := preload("res://src/building/ray.gd").cast(position+pivot,-ray,distance,world.plate,true)
 		if wall:
 			var p := Vector3(wall.cell)*Grid.UNIT
 			distance = clampf((p-position-pivot).length()-1.05,0.1,distance)
+		if world.city_pick.is_valid() and position.x>=46:
+			var surface:Dictionary=world.city_pick.call(position+pivot,-ray,distance)
+			if not surface.is_empty():
+				distance=maxf(0.1,(position+pivot).distance_to(surface.position)-0.25)
 		pilot.visible = distance > 1.35
 		drone.visible = pilot.visible
-	camera.position = pivot + camera.basis.z*distance if third else Vector3.UP*2.87
+	camera.position = pivot + camera.basis.z*distance if third else Vector3.UP*2.0
 
 func occupies_plate(cell: Vector3i) -> bool:
 	return AABB(position+OFFSET+EPS,BODY-2.0*EPS).intersects(AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT))
@@ -107,12 +111,45 @@ func step(delta: float) -> void:
 	move_body(velocity * delta)
 	view()
 	clock += delta
-	drone.position = Vector3(-2.28,1.49+sin(clock*3)*0.17,0.57)
+	drone.position = Vector3(-1.55,1.1+sin(clock*3)*0.12,0.4)
 	pilot.walk(delta, Vector2(velocity.x,velocity.z).length(),flying)
+
+func can_stand(at:Vector3)->bool:
+	var body:=AABB(at+OFFSET,BODY)
+	if world.vehicle_overlap(body): return false
+	var lo:=Grid.plate_at(body.position+EPS)
+	var hi:=Grid.plate_at(body.end-EPS)
+	for x in range(lo.x,hi.x+1):
+		for z in range(lo.z,hi.z+1):
+			for y in range(lo.y,hi.y+1):
+				if world.solid(Vector3i(x,y,z))!=Grid.EMPTY: return false
+	return _clear_posts(at).is_equal_approx(at)
+
+# Slender poles can lie entirely between grid cell centers. Include trim
+# posts from the same spatial bins used for picking, even on a stationary spawn.
+func _clear_posts(at: Vector3) -> Vector3:
+	if not world.city_editor_bridge or world.planet!=0: return at
+	var city: Node3D = world.city_editor_bridge.city
+	if not city: return at
+	var body := AABB(at+OFFSET,BODY).grow(0.13)
+	for x in range(floori(body.position.x/8),floori(body.end.x/8)+1):
+		for z in range(floori(body.position.z/8),floori(body.end.z/8)+1):
+			for item: Array in city.picks.get(Vector2i(x,z),[]):
+				var post: AABB = item[0]
+				if post.size.y<2.8 or maxf(post.size.x,post.size.z)>1.65: continue
+				if post.position.y>=at.y+HEIGHT or post.end.y<=at.y: continue
+				if not post.intersects(body): continue
+				var d := at-post.get_center()
+				var depth := (post.size+body.size)*0.5-d.abs()
+				var axis := 0 if depth.x<depth.z else 2
+				at[axis] += (depth[axis]+0.001)*(1 if d[axis]>=0 else -1)
+				body.position = at+OFFSET-Vector3.ONE*0.13
+	return at
 
 # Axis-separated swept box against the current grid. Substeps keep the box
 # thinner than one cell of travel, including after a frame stall or in flight.
 func move_body(motion: Vector3) -> void:
+	position = _clear_posts(position)
 	var steps := maxi(1, ceili(motion.length() / 0.32))
 	var displacement := motion / steps
 	grounded = false
@@ -123,6 +160,11 @@ func move_body(motion: Vector3) -> void:
 				continue
 			var next := position
 			next[axis] += amount
+			if world.vehicle_overlap(AABB(next+OFFSET+EPS,BODY-2*EPS)):
+				if axis==1 and amount<0: grounded=true
+				velocity[axis]=0.0
+				displacement[axis]=0.0
+				continue
 			var lo := Grid.plate_at(next + OFFSET + EPS)
 			var hi := Grid.plate_at(next + OFFSET + BODY - EPS)
 			var hit := false
@@ -144,6 +186,7 @@ func move_body(motion: Vector3) -> void:
 				velocity[axis] = 0.0
 				displacement[axis] = 0.0
 			position = next
+		position = _clear_posts(position)
 
 # A one-plate lip is walkable when both the new footprint and headroom are clear.
 func _low_step(motion: Vector3) -> bool:

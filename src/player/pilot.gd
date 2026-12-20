@@ -7,6 +7,7 @@ var pack: Node3D
 var jets: Node3D
 
 func dress(tint := K.WHITE, helmet := true, visor := true, badge := true, backpack := true) -> void:
+	scale = Vector3.ONE * 0.62
 	for child in get_children():
 		child.free()
 	limbs.clear()
@@ -83,6 +84,7 @@ func walk(dt: float, speed: float, fly: bool) -> void:
 static func bot(parent: Node3D) -> Node3D:
 	var pet := Node3D.new()
 	parent.add_child(pet)
+	pet.scale = Vector3.ONE * 0.68
 	var k := K.new()
 	k.orb(Vector3.ZERO,Vector3(1.47,1,1),K.WHITE)
 	k.drum(Vector3(0,-0.49,0),0.32,0.23,K.BLUE)

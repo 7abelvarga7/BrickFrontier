@@ -21,7 +21,7 @@ static func mutate(hero:Dictionary,index:Vector2i,slot:int)->Dictionary:
 	h.floors=maxi(2,int(h.floors)+rng.randi_range(-1,1))
 	h.shop=PROGRAMS[posmod(serial,PROGRAMS.size())]
 	if not h.get("fixed_sign",false):
-		h.sign="%s %04d"%[h.get("sign",h.shop),serial]
+		h.sign=h.get("sign",h.shop)
 	h.crown=rng.randi_range(0,2)
 	if h.roof=="sawtooth" and slot!=0: h.roof="gable"
 	elif h.roof=="flat" and h.floors<=4 and rng.randf_range(0,1)<0.2: h.roof="hip"
@@ -32,3 +32,11 @@ static func mutate(hero:Dictionary,index:Vector2i,slot:int)->Dictionary:
 	h.clutter=rng.randi_range(1,3)
 	h.window_seed=Rng.seed_for(3,serial,h.id,"lamps")
 	return h
+
+# Keep text inside the socket frame without shifting the backing or its anchor.
+static func fit_sign(sign_data:Array)->void:
+	var words:String=sign_data[1]
+	var width:float=sign_data[2]
+	if width>16.0:return # Billboard slots supply their own margins.
+	var inset:=clampf(0.05*words.length(),0.42,width*0.1)
+	sign_data[2]=width-2.0*inset

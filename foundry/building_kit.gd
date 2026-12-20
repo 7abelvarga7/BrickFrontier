@@ -230,7 +230,7 @@ static func _bays(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3,id:Strin
 						p.box(at+Vector3.FORWARD*0.08,Vector3(bay.size.x-0.8,thick-0.5,0.16),edge,"window")
 				elif j==nz-1:
 					p.box(Vector3(bay.get_center().x,y,body.end.z+0.08),Vector3(bay.size.x-0.35,thick-0.7,0.16),tint,"window")
-		p.tag(key+"slab","concrete",level==0,true)
+		p.tag(key+"slab","concrete",false,true)
 		var depth:=size.z-0.02 if level==0 else size.z+0.46
 		p.box(Vector3(center.x,floor_box.end.y-0.18,center.z),Vector3(size.x+0.46,0.36,depth),edge)
 		for side:int in SIDES:
