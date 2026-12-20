@@ -2,12 +2,12 @@ extends Node3D
 const K := preload("res://src/world/kit.gd")
 var clouds := Node3D.new()
 var night := Node3D.new()
-var ring := Node3D.new()
 
 func _ready() -> void:
 	add_child(clouds)
 	add_child(night)
-	add_child(ring)
+	clouds.scale = Vector3.ONE*7.0
+	night.scale = Vector3.ONE*7.8
 	var random := RandomNumberGenerator.new()
 	random.seed = 32410
 	var k := K.new()
@@ -37,13 +37,3 @@ func _ready() -> void:
 		k.box(dir*174,Vector3.ONE*random.randf_range(0.12,0.53),K.WHITE,Vector3.ZERO,true)
 	k.bake(night).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	night.visible = false
-	k = K.new()
-	k.orb(Vector3.ZERO,Vector3.ONE*42,Color("47cce9"))
-	for i in 3:
-		var torus := TorusMesh.new()
-		torus.outer_radius = 35+i*3
-		torus.inner_radius = 32+i*3
-		k.shape(torus,Vector3.ZERO,Vector3(1,0.45,1),[K.WHITE,K.GOLD,K.SILVER][i],Vector3(0.22,0,0.31))
-	k.bake(ring).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ring.position = Vector3(43,24,-126)
-	ring.scale = Vector3.ONE*0.69

@@ -1,6 +1,9 @@
 extends Node3D
 const C := preload("res://src/core/city_contract.gd")
 const Parcel := preload("res://src/world/parcel.gd")
+const Elevation:=preload("res://src/world/elevation_map.gd")
+const Boards:=preload("res://src/world/signage/boards.gd")
+var crowds:=preload("res://src/npcs/crowd_system.gd").new()
 var pending:Dictionary={}
 var active:Dictionary={}
 var wanted:Dictionary={}
@@ -13,12 +16,39 @@ var materials:Dictionary={}
 var lamps:=preload("res://src/world/city_lights.gd").new()
 var traffic:=preload("res://src/world/traffic.gd").new()
 var obstacles:Dictionary={}
-var tick:=0.0
-var ticker:Array[Label3D]=[]
 var sources:Array=[]
 var dirty:=true
 var sectors:Dictionary={}
 var updates:Dictionary={}
+var posters:Dictionary={}
+
+func _batch_posters() -> void:
+	var groups:Dictionary={}
+	for entry:Dictionary in active.values():
+		for ad:Array in entry.ads:
+			if not groups.has(ad[0]): groups[ad[0]]=[]
+			groups[ad[0]].append(ad[1])
+	for mat:Material in posters:
+		if not groups.has(mat): posters[mat].hide()
+	for mat:Material in groups:
+		if not posters.has(mat):
+			var surface:=MultiMeshInstance3D.new()
+			surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			surface.material_override=mat
+			var instances:=MultiMesh.new()
+			instances.transform_format=MultiMesh.TRANSFORM_3D
+			instances.mesh=QuadMesh.new()
+			surface.multimesh=instances
+			add_child(surface)
+			posters[mat]=surface
+		var view:MultiMeshInstance3D=posters[mat]
+		view.show()
+		var mm:=view.multimesh
+		var list:Array=groups[mat]
+		if mm.instance_count<list.size(): mm.instance_count=list.size()+16
+		mm.visible_instance_count=list.size()
+		for j in list.size(): mm.set_instance_transform(j,list[j])
+
 
 func _refresh_sectors() -> void:
 	for sector:Vector2i in updates:
@@ -57,6 +87,7 @@ func _refresh_sectors() -> void:
 func _ready() -> void:
 	add_child(lamps)
 	add_child(traffic)
+	add_child(crowds)
 	var brick:=ShaderMaterial.new()
 	brick.shader=preload("res://src/world/masonry.gdshader")
 	var studs:=CylinderMesh.new()
@@ -75,6 +106,7 @@ func _ready() -> void:
 		var m:=ShaderMaterial.new()
 		m.shader=load("res://src/world/"+k+".gdshader")
 		materials[k]=m
+	materials.window=materials.facade
 
 func _plan(at:Vector2) -> void:
 	focus=at
@@ -102,9 +134,8 @@ func _drop(i:Vector2i) -> void:
 	for key:Vector2i in entry.keys_used:
 		obstacles[key].erase(i)
 		if obstacles[key].is_empty(): obstacles.erase(key)
-	for label:Label3D in entry.labels: ticker.erase(label)
 	if entry.lod==2: updates[i/4]=true
-	else: entry.node.queue_free()
+	if is_instance_valid(entry.node): entry.node.queue_free()
 	active.erase(i)
 	dirty=true
 
@@ -123,16 +154,24 @@ func _install(p:Parcel) -> void:
 	if active.has(i): _drop(i)
 	var node:=StaticBody3D.new()
 	node.position=C.origin(i)
-	var entry:Dictionary={"node":node,"lod":p.lod,"lights":[],"keys_used":[],"labels":[]}
+	var entry:Dictionary={"node":node,"lod":p.lod,"lights":[],"keys_used":[],"ads":[]}
 	active[i]=entry
 	dirty=true
+	for s:Array in p.signs:
+		if s[2]>=20 or s[1].begins_with("DAILY NEWS"):
+			var ad:=Boards.panel(node.position,s,p.lod)
+			if not ad.is_empty(): entry.ads.append(ad)
 	if p.lod==2:
 		node.free()
 		entry.far=p.batches.get("facade",[])
 		updates[i/4]=true
 		return
 	add_child(node)
-	for v:Vector3 in p.lights: entry.lights.append(node.position+v)
+	for v:Vector3 in p.lights:
+		var pos:=node.position+v
+		var lane:=minf(absf(wrapf(v.x,-60,60)),absf(wrapf(v.z,-60,60)))<8
+		var h:=13.69+Elevation.offset(pos.x,pos.z) if lane else 13.26+Elevation.terrace(i)*1.2
+		entry.lights.append(Vector4(pos.x,pos.y,pos.z,h))
 	for kind:String in p.batches:
 		var data:Array=p.batches[kind]
 		var mm:=MultiMesh.new()
@@ -166,6 +205,7 @@ func _install(p:Parcel) -> void:
 					entry.keys_used.append(key)
 				obstacles[key][i].append(b)
 	for s:Array in p.signs:
+		if s[2]>=20 or s[1].begins_with("DAILY NEWS"): continue
 		var label:=Label3D.new()
 		label.position=s[0]
 		label.rotation.y=s[3]
@@ -173,11 +213,6 @@ func _install(p:Parcel) -> void:
 		label.font_size=48
 		label.pixel_size=float(s[2])/(32*maxi(1,label.text.length()))
 		label.visibility_range_end=145
-		if label.text.begins_with("DAILY NEWS"):
-			label.modulate=Color("ff4822")
-			label.set_meta("line",label.text+"   •   ")
-			entry.labels.append(label)
-			ticker.append(label)
 		node.add_child(label)
 
 func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
@@ -208,20 +243,15 @@ func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
 			pending[key]={"data":p,"id":WorkerThreadPool.add_task(p.build)}
 	if not updates.is_empty(): _refresh_sectors()
 	if dirty:
-		sources=port_lights.duplicate()
+		_batch_posters()
+		sources.clear()
+		sources.append_array(port_lights)
 		for entry:Dictionary in active.values(): sources.append_array(entry.lights)
 		dirty=false
-	tick+=dt
-	if tick>0.15:
-		tick=0
-		for label in ticker:
-			var line:String=label.get_meta("line")
-			line=line.substr(1)+line.left(1)
-			label.set_meta("line",line)
-			label.text=line
 	materials.glow.set_shader_parameter("night",night)
 	materials.facade.set_shader_parameter("night",night)
 	traffic.step(dt,at,night)
+	crowds.step(dt,at,night)
 	lamps.step(at,night,sources+traffic.lights)
 
 func _exit_tree() -> void:

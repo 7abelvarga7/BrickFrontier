@@ -34,7 +34,15 @@ func lamp(p: Vector3, _col: Color) -> void:
 
 func shop(side: int, label: String, trim: Color) -> void:
 	var p := Vector3(side*10.5,0,-1)
-	var cream := Color("ede3cd")
+	var cream := Color("e6c095" if side<0 else "85a5ad")
+	for col in 8:
+		var b:=p+Vector3((col-3.5)*1.0,6.45,2.77)
+		props.box(b,Vector3(0.82,0.22,0.43),K.GOLD if col%2 else K.INK)
+	for edge:int in [-1,1]:
+		var duct:=p+Vector3(edge*5.12,2.9,-1.45)
+		props.drum(duct,0.32,5.8,K.SILVER)
+		for j in 3:
+			props.drum(duct+Vector3.UP*(2*j-2),0.38,0.24,trim)
 	props.box(p+Vector3(0,3,-2.8),Vector3(10,6,0.4),cream)
 	for edge: int in [-1,1]:
 		props.box(p+Vector3(edge*4.8,3,0),Vector3(0.4,6,6),cream)
@@ -182,6 +190,15 @@ func _starters() -> void:
 	for i in 4:
 		var a := i*PI/2
 		k.box(Vector3(1.68*cos(a),1.75,1.68*sin(a)),Vector3(0.48,3.6,1.25),K.RED,Vector3(0,PI/2-a,0))
+	for side:int in [-1,1]:
+		var pod:=Vector3(side*1.72,3.8,0)
+		k.drum(pod,0.56,4.35,K.SILVER)
+		k.drum(pod+Vector3.UP*2.7,0.56,1.1,K.GOLD,Vector3.ZERO,false,0.12)
+		k.drum(pod+Vector3.DOWN*2.32,0.63,0.48,K.INK)
+		for h:int in [-1,1]:
+			k.drum(pod+Vector3.UP*h,0.6,0.26,K.RED)
+	k.drum(Vector3.UP*8.46,1.67,0.38,K.INK)
+	k.drum(Vector3.UP*0.9,1.16,0.85,K.INK)
 	rocket = k.bake(self)
 	rocket.position = Vector3(-7.6,0.2,-15.6)
 	add_child(skiff)
@@ -292,6 +309,9 @@ func _street_details(planet: int) -> void:
 		_label(self,"DOWNTOWN   →",Vector3(52,5,4),K.CYAN)
 		for side: int in [-1,1]:
 			var foot := Vector3(side*5.4,0,-19.5)
+			props.box(foot+Vector3.UP*0.45,Vector3(1.4,0.9,1.65),K.INK)
+			props.box(foot+Vector3.UP*7.75,Vector3(1.33,1.6,1.28),K.ORANGE)
+			props.box(foot+Vector3(0,7.65,0.74),Vector3(0.94,0.46,0.21),K.CYAN,Vector3.ZERO,true)
 			props.box(foot+Vector3.UP*4,Vector3(0.6,8,0.6),K.SILVER)
 			for bay in 5:
 				props.box(foot+Vector3.UP*(1+bay*1.4),Vector3(0.76,0.5,0.76),K.GOLD)

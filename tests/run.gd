@@ -308,7 +308,11 @@ func _flight() -> void:
 		game.dismount()
 	var home := Vector3i(1,10,1)
 	check(game.world.edit(home,0),"mine at home")
-	game.launch(3,Vector3(0,70,-14))
+	game.launch(3,Vector3(0,210,-14))
+	for j in 4:
+		await physics_frame
+	check(not game.craft.orbit and not game.travel(1),"tower height stays inside atmosphere")
+	game.craft.position=Vector3(0,810,-14)
 	for i in 4:
 		await physics_frame
 	check(game.travel(1),"orbital transfer")
@@ -431,8 +435,9 @@ func _polish() -> void:
 	check(Engine.max_fps==60 and ProjectSettings.get_setting("display/window/vsync/vsync_mode")==1,"60 cap and VSync by default")
 	check(game.sky_env.fog_density<0.002 and game.sky_env.tonemap_mode==Environment.TONE_MAPPER_ACES,"light distance haze and ACES")
 	check(preload("res://src/shaders/toy.gdshader").get_shader_uniform_list().size()>0,"prop shader interface")
+	check((game.sky_env.sky.sky_material as ShaderMaterial).shader==preload("res://src/shaders/firmament.gdshader"),"ring uses sky layer")
 	var camera := game.player.camera
-	for p: Vector3 in [game.player.position,game.port.rocket.global_position+Vector3.UP*11.6,game.skyline.ring.global_position,game.port.position+Vector3(10.5,7.22,1.57),game.port.position+Vector3(-10.5,7.22,1.57)]:
+	for p: Vector3 in [game.player.position,game.port.rocket.global_position+Vector3.UP*11.6,game.port.position+Vector3(10.5,7.22,1.57),game.port.position+Vector3(-10.5,7.22,1.57)]:
 		check(camera.is_position_in_frustum(p),"1080p composition %s"%p)
 	game.builder.aim()
 	var spot := game.builder.candidate.at as Vector3i
@@ -452,7 +457,7 @@ func _polish() -> void:
 	check(game.load_world(slot) and game.aboard and game.craft.spaceworthy(),"restore pilot into ship")
 	check(await _settle(world,game.player.position),"vehicle restore ready")
 	for planet: int in [1,2,3,0]:
-		game.craft.position = Vector3(0,71,-14)
+		game.craft.position = Vector3(0,810,-14)
 		game.craft.landing = false
 		for i in 4:
 			await physics_frame
@@ -511,8 +516,9 @@ func _handling() -> void:
 		await process_frame
 	game.launch(3,Vector3(0,15,-14))
 	hold(KEY_SPACE,true)
-	for i in 172:
+	for i in 1900:
 		await physics_frame
+		if game.craft.orbit: break
 	hold(KEY_SPACE,false)
 	check(game.craft.orbit and game.travel(1),"rise through atmosphere with flight controls")
 	check(await _settle(game.world,game.player.position),"automatic approach streams destination")

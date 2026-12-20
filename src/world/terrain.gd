@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Elevation := preload("res://src/world/elevation_map.gd")
 const Grid := preload("res://src/core/grid.gd")
 const Ink := preload("res://src/world/palette.gd")
 const WIDTH := Grid.PAGE + 2
@@ -77,7 +78,19 @@ func _height(x: int, z: int) -> int:
 	if generation>=2 and planet==0 and x>=48 and x<1872 and absi(z)<=852:
 		var width := 25.0+18.0*(1.0-smoothstep(70.0,126.0,absf(z-120.0)))
 		var bank := absf(x-1200.0-15.0*sin(z*PI/240.0))-width
-		return GROUND-roundi(5.0*(1.0-smoothstep(-6.0,0.0,bank)))
+		var i:=Vector2i(floori((x-60)/120.0),floori((z+840)/120.0))
+		var lot:=Rect2i(68+i.x*120,-832+i.y*120,104,104)
+		if lot.has_point(Vector2i(x,z)) and i.x!=9:
+			if Elevation.pass_road(i): return GROUND+Elevation.junction(i)
+			var local:=Vector2i(x,z)-lot.position
+			if local.y>=48 and local.y<56 and local.x<Elevation.flights(i)*2:
+				return GROUND+Elevation.terrace(i)-ceili((Elevation.flights(i)-local.x*0.5)/3.0)
+			return GROUND+Elevation.terrace(i)
+		return GROUND+floori(maxf(0,Elevation.offset(x+1,z+1)-0.25)/1.2+0.001)-roundi(7.0*(1.0-smoothstep(-6.0,0.0,bank)))
+	if planet==0 and generation>=2 and z< -852 and z>= -980:
+		for exit_x:int in [600,1560]:
+			var road_x:=exit_x+12.0*(1.0-cos(clampf((-z-13-840)/96.0,0,1)*PI))
+			if absf(x-road_x)<10: return GROUND
 	var rim := smoothstep(39.0,74.0,Vector2(x,z).length())
 	var hills := _noise.get_noise_2d(x,z)
 	var level := 2.0+6.0*hills
@@ -102,6 +115,12 @@ func _height(x: int, z: int) -> int:
 			elif x>1860 or z< -840:
 				level = 6+12*hills
 		level = Biomes.relief(planet,x,z,level,_noise)*_grade(x,z)
+		if planet==0:
+			var margin:=maxi(maxi(48-x,x-1872),absi(z)-852)
+			if margin>=0 and x>=-40 and absi(z)>152:
+				level*=smoothstep(0,82,margin)
+			if x< -46 and x> -150 and not (z<= -30 and z>= -110 and x>= -92 and x<= -62):
+				level*=smoothstep(46,114,-x)
 	return GROUND+roundi(rim*level)
 
 func _write(x: int, y: int, z: int, color: int) -> void:
@@ -162,7 +181,7 @@ func generate(edits: Dictionary) -> void:
 						value = Ink.SAND if y >= height - 3 else Ink.SLATE
 				if planet!=0 and y<height-1:
 					value = [Ink.SOIL,Ink.SLATE,Ink.CRIMSON,Ink.BLUE][planet]
-				if height>15 and tunnel:
+				if height>15 and tunnel and not (generation>=2 and planet==0 and mx>=48 and mx<1872 and absi(mz)<=852):
 					if y>=11 and y<15:
 						continue
 					if y==10 or y==15:
@@ -199,6 +218,8 @@ func _grove() -> void:
 			var x := gx * 11 + 2 + (bits & 7)
 			var z := gz * 11 + 2 + ((bits >> 3) & 7)
 			if (absi(x) < 27 and absi(z) < 27) or (absi(x) < 10 and z > -78 and z < 38):
+				continue
+			if generation>=2 and planet==0 and z< -852 and z>= -980 and (absi(x-612)<28 or absi(x-1572)<28):
 				continue
 			if _clearance(x,z):
 				continue

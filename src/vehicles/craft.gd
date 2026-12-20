@@ -13,6 +13,7 @@ var design: Array
 var rotors: Array[Node3D] = []
 var piloted := false
 var gravity := 1.0
+const Altitude := preload("res://src/core/day_night.gd")
 var orbit := false
 var clearance := 0.55
 var landing := false
@@ -114,12 +115,13 @@ func axis(plus: Key, minus: Key) -> float:
 func _floor_at(p: Vector3) -> float:
 	# Check custom roads plate-by-plate only near the vehicle. Terrain
 	# below is block-aligned and can be searched three plates at a time.
-	if not world.occupied.is_empty():
+	var city := p.x>=48 and world.city_blocked.is_valid()
+	if city or not world.occupied.is_empty():
 		var plate := Grid.plate_at(p+Vector3.UP*1.4)
 		var lower := maxi(0,plate.y-13)
 		for y in range(mini(plate.y,Grid.LAYERS*3-1),lower-1,-1):
 			plate.y = y
-			if world.occupied.has(plate) and world.solid(plate)>0:
+			if (city and world.city_blocked.call(plate)) or (world.occupied.has(plate) and world.solid(plate)>0):
 				return (y+1)*Grid.PLATE_HEIGHT
 	var cell := Grid.brick_at(p+Vector3.UP*1.4)
 	for y in range(mini(cell.y,Grid.LAYERS-1),-1,-1):
@@ -253,11 +255,11 @@ func _physics_process(dt: float) -> void:
 			accel -= forward*clampf(speed*(1.0/dt-drag),-brake_force,brake_force)
 	accel -= basis.x*linear_velocity.dot(basis.x)*grip
 	var g := 25.0*gravity
-	orbit = spaceworthy() and position.y>65
+	orbit = spaceworthy() and position.y>=Altitude.ORBIT
 	var dy := ride_height-position.y
 	var vertical := -g
 	if config.vertical>0 and piloted:
-		var target := ascend*(28.0 if spaceworthy() else 14.0)
+		var target := ascend*(lerpf(28,92,smoothstep(140,310,position.y)) if spaceworthy() else 14.0)
 		if landing:
 			target = -minf(12,maxf(0,-dy*1.8))
 		vertical = clampf((target-linear_velocity.y)*4,-g-40,config.vertical/mass-g)
@@ -277,8 +279,8 @@ func _physics_process(dt: float) -> void:
 		position.y = ride_height
 		linear_velocity.y = maxf(0,linear_velocity.y)
 		vertical = 0
-	if position.y>=115:
-		vertical = minf(vertical,-maxf(0,linear_velocity.y)*6.0-(position.y-115)*4)
+	if position.y>=Altitude.CEILING:
+		vertical = minf(vertical,-maxf(0,linear_velocity.y)*6.0-(position.y-Altitude.CEILING)*4)
 	if not piloted and orbit:
 		vertical = -linear_velocity.y*4
 	accel.y = vertical

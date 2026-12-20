@@ -23,7 +23,7 @@ void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	ALBEDO = mix(vec3(0.006, 0.49, 0.55), vec3(0.008, 0.19, 0.53), rim);
 	ALBEDO += vec3(0.06, 0.21, 0.23) * dot(lip, lip);
-	ROUGHNESS = 0.15 + wind * 0.12;
-	SPECULAR = 0.48;
+	ROUGHNESS = 0.46 + wind * 0.12;
+	SPECULAR = 0.21;
 	ALPHA = 0.66 + 0.28 * rim;
 }

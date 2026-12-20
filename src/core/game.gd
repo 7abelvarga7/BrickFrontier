@@ -101,13 +101,8 @@ func _renderer() -> void:
 	get_tree().quit()
 
 func _lighting() -> void:
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("1174eb")
-	sky.sky_horizon_color = Color("ffe7c5")
-	sky.ground_horizon_color = sky.sky_horizon_color
-	sky.ground_bottom_color = Color("7ba8b7")
-	sky.sky_curve = 0.25
-	sky.sun_angle_max = 6.0
+	var sky := ShaderMaterial.new()
+	sky.shader = preload("res://src/shaders/firmament.gdshader")
 	sky_env.background_mode = Environment.BG_SKY
 	sky_env.sky = Sky.new()
 	sky_env.sky.sky_material = sky
@@ -120,9 +115,9 @@ func _lighting() -> void:
 	sky_env.volumetric_fog_enabled = false
 	sky_env.fog_enabled = false
 	sky_env.glow_enabled = true
-	sky_env.glow_intensity = 0.29
+	sky_env.glow_intensity = 0.16
 	sky_env.glow_bloom = 0.0
-	sky_env.glow_hdr_threshold = 1.45
+	sky_env.glow_hdr_threshold = 1.95
 	sky_env.ssao_radius = 0.75
 	sky_env.ssao_intensity = 0.85
 	sky_env.adjustment_enabled = true
@@ -153,7 +148,7 @@ func apply_preset(index: int) -> void:
 	sun.shadow_enabled = index != 0
 	sun.directional_shadow_max_distance = 78.0 if index == 2 else 52.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if index == 2 else Viewport.MSAA_DISABLED
-	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if index == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if index == 1 and RenderingServer.get_current_rendering_method()!="gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
 	hud.set_preset(index)
 
 func _reset() -> void:
@@ -310,7 +305,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_ENTER: travel(destination)
 				KEY_K:
 					var berth := _dock_point()
-					if berth.is_finite() and craft.orbit:
+					if berth.is_finite() and craft.spaceworthy():
 						craft.position = berth
 						craft.linear_velocity = Vector3.ZERO
 						craft.landing = false
@@ -444,6 +439,8 @@ func save_world(slot := "frontier") -> bool:
 		"missions":expedition.save(),"plans":bench.plans,"garage":bench.save_garage(),"stock":stock,"blueprint":builder.clipboard}
 	if craft:
 		state.vehicle = {"index":craft.kind,"transform":craft.transform,"pilot":aboard,"landing":craft.landing,"design":craft.design}
+	if craft and craft.has_meta("street_model"):
+		state.vehicle.street_model = craft.get_meta("street_model")
 	state.train_driver = rail.driving
 	state.schema_version = 2
 	state.hotbar = builder.save_bar()
@@ -538,6 +535,10 @@ func load_world(slot := "frontier") -> bool:
 		bench.plans[vehicle.index] = plan
 		craft.transform = vehicle.transform
 		craft.landing = vehicle.landing
+		if is_instance_valid(city) and vehicle.has("street_model"):
+			var id:int=vehicle.street_model
+			if id in range(13) and id!=10:
+				StreetCar.fit(craft,id,city.traffic.model(id))
 		if not vehicle.pilot:
 			dismount()
 			player.position = state.point
@@ -550,6 +551,7 @@ func load_world(slot := "frontier") -> bool:
 	return true
 
 const Design := preload("res://src/vehicles/design.gd")
+const StreetCar := preload("res://src/vehicles/street_car.gd")
 const Craft := preload("res://src/vehicles/craft.gd")
 const Bench := preload("res://src/vehicles/bench.gd")
 const NORMAL := "WASD  Move     E  Use     B  Workshop     I  Inventory     P  Paint     R T G  Rotate     M  Codex"
@@ -617,7 +619,7 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 	craft.assemble(plan,index,world,player.gravity)
 	craft.position = at
 	if index==2:
-		craft.rotation.y = -PI/2
+		craft.rotation.y = PI/2 if at.x<0 else -PI/2
 	craft.piloted = true
 	add_child(craft)
 	bus.vehicle_ready.emit(craft)
@@ -642,7 +644,7 @@ func dismount() -> void:
 		craft.piloted = false
 		player.position = craft.position+craft.basis.x*3.7+Vector3.UP*1.4
 		player.velocity = Vector3.ZERO
-		player.flying = not survival and craft.orbit
+		player.flying = not survival and (craft.orbit or _dock_point().is_finite())
 	player.show()
 	player.view()
 	player.camera.current = true
@@ -666,14 +668,14 @@ func _chase_view(pivot: Vector3, goal: Vector3, dt: float) -> void:
 func _follow(dt: float) -> void:
 	player.position = craft.position
 	var facing := Basis(Vector3.UP,craft.rotation.y+ship_yaw)*Basis(Vector3.RIGHT,ship_pitch)
-	var pivot := craft.position+Vector3.UP*1.1
+	var pivot := craft.position+Vector3.UP*float(craft.get_meta("eye",1.1))
 	var boom := chase_distance+minf(craft.linear_velocity.length()*0.06,2.4)
 	_chase_view(pivot,pivot+Vector3.UP*0.3+facing.z*boom,dt)
-	if craft.orbit and not craft.landing:
+	if craft.spaceworthy() and not craft.landing:
 		if _dock_point().is_finite():
 			tell("Orbital marker   ·   K  Dock above the asteroid    ·    E  Leave skiff")
 			return
-		tell("In orbit    ·    O  Destination    %s    ·    Enter  Approach" % Terrain.NAMES[destination])
+		if craft.orbit: tell("In orbit    ·    O  Destination    %s    ·    Enter  Approach" % Terrain.NAMES[destination])
 
 func _dock_point() -> Vector3:
 	for point: Vector3 in port.DOCKS:
@@ -723,6 +725,17 @@ func use() -> void:
 		_starter(3,port.skiff.global_position+Vector3.UP*2)
 	elif port.rover.visible and p.distance_to(port.rover.global_position)<6:
 		_starter(0,port.rover.global_position+Vector3.UP*2)
+	elif is_instance_valid(city) and p.x>48:
+		var car:Dictionary=city.traffic.promote(p)
+		if car.is_empty():
+			tell("Move within 6 m of a street vehicle    ·    E / Y  Drive")
+			return
+		var pose:Transform3D=car.transform
+		_starter(0,pose.origin+Vector3.UP*2)
+		StreetCar.fit(craft,car.id,car.mesh)
+		pose.origin.y+=craft.clearance
+		craft.transform=pose
+		_follow(1)
 	else:
 		tell("B  Vehicle workshop    ·    E  Board at the rover or launchpad")
 

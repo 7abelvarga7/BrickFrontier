@@ -72,6 +72,10 @@ func _top(first: int, end: int, y: int, z: int, id: int) -> void:
 	_quad(Vector3(first, level, z), Vector3.RIGHT * (end - first), Vector3.BACK, Vector3.UP, tint)
 	for x in range(first, end):
 		var global := terrain.start + Vector2i(x,z)
+		if terrain.planet==0 and terrain.generation>=2 and global.y< -852 and global.y>= -980 and (absi(global.x-612)<28 or absi(global.x-1572)<28):
+			continue
+		if terrain.planet==0 and terrain.generation>=2 and ((global.x>=48 and global.x<1872 and absi(global.y)<852) or (global.x>=26 and global.x<48 and absi(global.y)<6)):
+			continue
 		if y == Terrain.GROUND-1 and global.x >= -5 and global.x < 5 and global.y >= -21 and global.y < 23:
 			continue
 		var key := Grid.chunk_at(terrain.start + Vector2i(x, z))

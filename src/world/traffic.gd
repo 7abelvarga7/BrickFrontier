@@ -4,9 +4,13 @@ const Kit := preload("res://src/world/kit.gd")
 const WHITE := Color("e4e6de")
 const BLACK := Color("202735")
 const SKY := Color("669ec1")
-const PAINT := ["48778e","252836","282b32","8e463a","458e79","edb338","ac3434","c6d6c6","be3d3d","de922a","3184b7"]
-const LENGTH := [4.1,6.1,3.8,5.6,5.4,6.3,8.0,9.0,9.0,7.4,10.0]
-const COATS := ["ee842e","374357","234775","719585","e7e8e4"]
+const PAINT := ["48778e","252836","282b32","8e463a","458e79","edb338","ac3434","c6d6c6","be3d3d","de922a","3184b7","ffba18","758e98"]
+const LENGTH := [4.1,6.1,3.8,5.6,5.4,6.3,8.0,9.0,9.0,7.4,10.0,5.5,8.0]
+const Elevation := preload("res://src/world/elevation_map.gd")
+const Detail := preload("res://src/vehicles/fleet/special.gd")
+const FLEET := [0,1,2,3,4,5,6,7,8,9,11,12]
+var taken:Dictionary={}
+var candidates:Array[Dictionary]=[]
 const LEVEL := 13.42
 var lights: Array = []
 var batches: Array[MultiMesh] = []
@@ -26,6 +30,7 @@ func _batch(k: Kit, capacity: int, pane: Kit = null) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
+	mm.use_custom_data=true
 	mm.instance_count = capacity
 	mm.visible_instance_count = 0
 	var node := MultiMeshInstance3D.new()
@@ -38,73 +43,74 @@ func _batch(k: Kit, capacity: int, pane: Kit = null) -> void:
 func _vehicle(id: int) -> void:
 	var k := Kit.new()
 	var g := Kit.new()
+	if id in [2,7,8,10,13]:
+		if id==2: Detail.motorcycle(k,g)
+		elif id==13: Detail.barge(k,g)
+		else: Detail.coach(k,g,id)
+		_batch(k,64,g)
+		return
 	var tint := Color(PAINT[id])
 	var d: float = LENGTH[id] * 0.5
-	var w := 0.46 if id==2 else (1.18 if id>=6 else 0.99)
-	var rail := id==10
-	var bus := id>=7 and id!=9
-	var floor_y := 0.2 if rail else 0.55
+	var w := 1.16 if id in [6,9,12] else 0.99
+	var truck := id in [5,6,9,12]
+
+	var floor_y := 0.55
 	k.box(Vector3(0,floor_y,0),Vector3(w*2,0.42,d*2),BLACK)
-	k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),WHITE if id==1 or rail else tint)
+	k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),WHITE if id==1 else tint)
 	for side: int in [-1,1]:
 		k.box(Vector3(0,0.8,side*d),Vector3(w*1.94,0.19,0.16),Kit.SILVER)
 		for end: int in [-1,1]:
-			var x := 0.0 if id==2 else side*w
+			var x := side*w
 			var z := end*(d-0.8)
-			if not rail and (id!=2 or side==1):
-				k.drum(Vector3(x,0.52,z),0.52,0.4,BLACK,Kit.Z,false,-1,10)
-				k.drum(Vector3(x+side*0.21,0.52,z),0.29,0.05,Kit.SILVER,Kit.Z,false,-1,8)
+			k.drum(Vector3(x,0.52,z),0.52,0.4,BLACK,Kit.Z,false,-1,10)
+			k.drum(Vector3(x+side*0.21,0.52,z),0.29,0.05,Kit.SILVER,Kit.Z,false,-1,8)
 			k.box(Vector3(side*w*0.68,1.1,end*d),Vector3(w*0.43,0.23,0.12),Color("fff0b7") if end<0 else Kit.RED,Vector3.ZERO,true)
-	if id==2:
-		k.drum(Vector3(0,2.4,0),0.45,0.73,BLACK)
-		k.box(Vector3(0,1.75,0),Vector3(0.82,1,0.85),Color("293f61"))
-		g.box(Vector3(0,1.8,-1),Vector3(0.89,0.9,0.1),SKY,Vector3(0.32,0,0))
-	else:
-		var low := -d+0.2 if id>=5 else -d+1.4
-		var high := low+2.1 if id in [5,6,9] else d-(0.22 if bus or id==0 else 1.0)
-		var h := 1.55 if id>=5 else 1.02
-		for layer in (2 if id==8 else 1):
-			var y := 1.3+h/2+layer*(h+0.21)
-			for s: int in [-1,1]:
-				g.box(Vector3(s*w*0.9,y,(low+high)/2),Vector3(0.06,h,high-low),SKY)
-				for m in (6 if bus else 2):
-					k.box(Vector3(s*w*0.91,y,lerpf(low,high,m/5.0 if bus else float(m))),Vector3(0.14,h,0.13),tint)
-				g.box(Vector3(0,y,low if s<0 else high),Vector3(w*1.78,h,0.08),SKY)
-			if id!=4:
-				k.box(Vector3(0,y+h/2+0.09,(low+high)/2),Vector3(w*1.97,0.21,high-low+0.18),WHITE if bus else tint)
-			k.box(Vector3(0,y-0.25,low+1.35),Vector3(w*1.45,0.62,0.37),BLACK)
-			k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
-		if id in [5,6,9]:
-			var cargo_h := 1.0 if id==9 else 2.25
-			k.box(Vector3(0,1.3+cargo_h/2,(high+d)/2),Vector3(w*2,cargo_h,d-high-0.2),tint)
-			for j in 4:
-				k.box(Vector3(0,1.3+cargo_h/2,high+0.45+j*(d-high)/4),Vector3(w*2.08,cargo_h,0.12),tint.darkened(0.15))
-		if id==1:
-			k.box(Vector3(0,0.95,-d-0.13),Vector3(1.34,0.54,0.15),BLACK)
-			for s: int in [-1,1]:
-				k.box(Vector3(s*0.4,2.64,0),Vector3(0.78,0.28,0.45),Kit.RED if s<0 else Kit.BLUE,Vector3.ZERO,true)
+	var low := -d+0.2 if truck else -d+1.4
+	var high := low+2.1 if truck else d-(0.22 if id==0 else 1.0)
+	var h := 1.55 if truck else 1.02
+	var y := 1.3+h/2
+	for s: int in [-1,1]:
+		g.box(Vector3(s*w*0.9,y,(low+high)/2),Vector3(0.06,h,high-low),SKY)
+		for m in 2:
+			k.box(Vector3(s*w*0.91,y,lerpf(low,high,float(m))),Vector3(0.14,h,0.13),tint)
+		g.box(Vector3(0,y,low if s<0 else high),Vector3(w*1.78,h,0.08),SKY)
+	if id!=4:
+		k.box(Vector3(0,y+h/2+0.09,(low+high)/2),Vector3(w*1.97,0.21,high-low+0.18),tint)
+	k.box(Vector3(0,y-0.25,low+1.35),Vector3(w*1.45,0.62,0.37),BLACK)
+	k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
+	if id==12:
+		k.drum(Vector3(0,2.25,1.31),1.01,4.32,WHITE,Kit.X+Vector3(0.12,0,0),false,0.69,12)
+		for j in 3:
+			k.drum(Vector3(0,2.16+j*0.14,0.12+j*1.09),1.0-j*0.08,0.32,tint,Kit.X+Vector3(0.12,0,0),false,-1,12)
+	elif truck:
+		var cargo_h := 1.0 if id==9 else 2.25
+		k.box(Vector3(0,1.3+cargo_h/2,(high+d)/2),Vector3(w*2,cargo_h,d-high-0.2),tint)
+		for j in 4:
+			k.box(Vector3(0,1.3+cargo_h/2,high+0.45+j*(d-high)/4),Vector3(w*2.08,cargo_h,0.12),tint.darkened(0.15))
+	if id==11:
+		k.box(Vector3(0,2.64,0),Vector3(0.94,0.29,0.48),Kit.GOLD,Vector3.ZERO,true)
+		for j in 9:
+			for side:int in [-1,1]:
+				k.box(Vector3(side*w,1.14,j*0.31-1.24),Vector3(0.08,0.17,0.3),BLACK if j%2 else WHITE)
+	if id==1:
+		k.box(Vector3(0,0.95,-d-0.13),Vector3(1.34,0.54,0.15),BLACK)
 		for s: int in [-1,1]:
-			k.drum(Vector3(0.52*s,1.34,-d+0.45),0.21,0.13,tint)
+			k.box(Vector3(s*0.4,2.64,0),Vector3(0.78,0.28,0.45),Kit.RED if s<0 else Kit.BLUE,Vector3.ZERO,true)
+	for s: int in [-1,1]:
+		k.drum(Vector3(0.52*s,1.34,-d+0.45),0.21,0.13,tint)
+	for s:int in [-1,1]:
+		k.box(Vector3(s*(w+0.07),1.64,low+0.19),Vector3(0.27,0.19,0.3),BLACK)
+		k.box(Vector3(s*w,0.68,0),Vector3(0.11,0.17,2*d-2.6),Kit.SILVER)
+		k.box(Vector3(s*w,1.21,low+1.68),Vector3(0.05,0.11,0.4),Kit.SILVER)
+	k.box(Vector3(0,1.02,-d),Vector3(0.84,0.31,0.11),BLACK)
+	k.box(Vector3(0,0.97,d),Vector3(0.67,0.23,0.12),WHITE)
 	_batch(k,64,g)
 
 func _ready() -> void:
 	glass.shader = load("res://src/world/glass.gdshader")
 	plastic.shader = load("res://src/world/traffic.gdshader")
-	for i in 11:
+	for i in 14:
 		_vehicle(i)
-	for i in 5:
-		var k := Kit.new()
-		var coat := Color(COATS[i])
-		for side: int in [-1,1]:
-			k.box(Vector3(0.28*side,0.49,0.11*side),Vector3(0.52,0.98,0.68),BLACK)
-			k.box(Vector3(0.73*side,1.46,-0.1*side),Vector3(0.32,0.93,0.46),coat)
-			k.drum(Vector3(0.73*side,0.97,-0.1*side),0.18,0.22,Kit.GOLD,Kit.Z,false,-1,6)
-		k.box(Vector3(0,1.53,0),Vector3(1.12,1.08,0.72),coat)
-		k.box(Vector3(0,1.43,0),Vector3(1.14,0.13,0.74),WHITE if i==0 else BLACK)
-		k.drum(Vector3(0,2.47,0),0.48,0.8,WHITE if i==4 else Kit.GOLD,Vector3.ZERO,false,-1,10)
-		k.drum(Vector3(0,2.93,0),0.55,0.29,coat if i!=1 else BLACK,Vector3.ZERO,false,-1,10)
-		k.box(Vector3(0,2.53,-0.436),Vector3(0.62,0.34 if i==4 else 0.11,0.12),BLACK)
-		_batch(k,100)
 	for phase in 3:
 		var k := Kit.new()
 		k.drum(Vector3(0,2,0),0.14,4,BLACK)
@@ -149,31 +155,32 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 			var a := (t-110)*PI/20
 			pos = corner+fwd*(112+5*sin(a))+inward*(8-5*cos(a))
 			fwd = fwd*cos(a)+inward*sin(a)
-		var id := (seed_id+i)%10
-		_put(id,pos,fwd)
-		if pos.distance_squared_to(camera)<2500:
-			lights.append(pos+fwd*5+Vector3.UP)
+		var id:int = FLEET[(seed_id+i)%12]
+		var ahead:=pos+fwd*2
+		var behind:=pos-fwd*2
+		pos.y+=Elevation.offset(pos.x,pos.z)
+		fwd.y=(Elevation.offset(ahead.x,ahead.z)-Elevation.offset(behind.x,behind.z))/4
 		var gap := fposmod(cars[(i+1)%5]-u,480.0)
 		var move := minf(dt*10,maxf(0,gap-12))
 		if t<100 and _phase(side%2==0)!=0:
 			move=minf(move,100-t)
-		if (pos+fwd*6).distance_squared_to(camera)>36:
-			cars[i]=fmod(u+move,480)
+		if (pos+fwd*6).distance_squared_to(camera)<=36: move=0
+		_car(id,pos,fwd,camera,1000+key.x*100+key.y*5+i,move<dt*5)
+		cars[i]=fmod(u+move,480)
 	for s in 4:
 		var fwd: Vector3 = [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][s]
 		var inward := fwd.cross(Vector3.UP)
 		var start := origin+Vector3(60,0.16,60)-60*(fwd+inward)
-		_put(16+_phase(s%2==0),start+fwd*110+inward*6.6,-fwd)
-		for j in 2:
-			var phase := fposmod(seed_id+j*101+s*37+elapsed*1.9,202)
-			var pos := start+fwd*(9.5+pingpong(phase,101))+inward*(7.12+j*0.52)
-			_put(11+(seed_id+s+j)%5,pos,fwd if phase<101 else -fwd)
+		var pole:=start+fwd*110+inward*6.6
+		pole.y+=Elevation.offset(pole.x,pole.z)
+		_put(14+_phase(s%2==0),pole,-fwd)
 
 func _express(camera: Vector3, night: float) -> void:
 	for lane in 6:
 		var sign_x := 1 if lane>=3 else -1
 		var fwd := Vector3.RIGHT*sign_x
 		for i in 88:
+			fwd=Vector3.RIGHT*sign_x
 			# Equal time spacing, stretched time in the two toll lanes.
 			var u := fposmod(elapsed*24+lane*205+i*60,5280)
 			var offset := 53*sign_x
@@ -193,9 +200,9 @@ func _express(camera: Vector3, night: float) -> void:
 				pos+=fwd.cross(Vector3.UP)*(1.5+3*(lane%3))
 			var d := pos.distance_squared_to(camera)
 			if d<160000:
-				_put((i+lane*3)%10,pos,fwd)
+				_car(FLEET[(i+lane*3)%12],pos,fwd,camera,lane*88+i,false)
 			elif night>0.05 and d<1690000:
-				_put(19,pos,fwd)
+				_put(17,pos,fwd)
 
 func _trains(camera: Vector3) -> void:
 	const ARC := PI*10
@@ -224,6 +231,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	accumulator=0
 	elapsed+=dt
 	lights.clear()
+	candidates.clear()
 	counts.fill(0)
 	plastic.set_shader_parameter("night",night)
 	var active: Dictionary = {}
@@ -236,6 +244,75 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 				active[key]=circuits[key]
 	circuits=active
 	_express(camera,night)
+	_local_routes(camera)
 	_trains(camera)
+	for j in 9:
+		var z:=fposmod(elapsed*6+j*186,1680)-840
+		var boat:=Vector3(1200+15*sin(z*PI/240),11.34,z)
+		if boat.distance_squared_to(camera)<160000:
+			_put(13,boat,Vector3(15*PI/240*cos(z*PI/240),0,1))
 	for i in batches.size():
 		batches[i].visible_instance_count=counts[i]
+
+func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> void:
+	if taken.get(uid,-1.0)>elapsed: return
+	var slot:=counts[id]
+	_put(id,pos,fwd)
+	if counts[id]==slot: return
+	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,0,0,0))
+	if pos.distance_squared_to(camera)<2500:
+		var spot:Vector3=pos+fwd*(3.0+LENGTH[id]*0.5)
+		lights.append(Vector4(spot.x,spot.y+1,spot.z,spot.y))
+		candidates.append({"id":id,"slot":slot,"uid":uid,"transform":Transform3D(Basis.looking_at(fwd),pos)})
+
+func model(id:int) -> Mesh:
+	return batches[id].mesh if id in FLEET else null
+
+func car_count() -> int:
+	var total:=0
+	for id:int in FLEET: total+=counts[id]
+	return total
+
+func promote(at:Vector3) -> Dictionary:
+	var best:=36.01
+	var found:Dictionary={}
+	for candidate in candidates:
+		var pose:Transform3D=candidate.transform
+		var d:=at.distance_squared_to(pose.origin)
+		if d<best:
+			best=d
+			found=candidate
+	if found.is_empty(): return {}
+	taken[found.uid]=elapsed+40
+	candidates.erase(found)
+	batches[found.id].set_instance_transform(found.slot,Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO),Vector3.ZERO))
+	return {"id":found.id,"transform":found.transform,"mesh":model(found.id)}
+
+# A local circulator climbs the eastbound ramp and descends the next
+# ramp via the east cross street. All points use absolute street heights.
+func _local_routes(camera:Vector3) -> void:
+	for x:int in [480,600]:
+		var center:=Vector3(x,13.47,420)
+		if camera.distance_squared_to(center)>160000: continue
+		for j in 3:
+			var a:=elapsed*0.49+j*TAU/3
+			var pos:=center+Vector3(cos(a),0,sin(a))*15
+			_car([0,3,11][j],pos,Vector3(-sin(a),0,cos(a)),camera,4000+x+j,false)
+	for j in 9:
+		var u:=fposmod(elapsed*10+j*144,1296)
+		var pos:=_ramp_point(u)
+		if camera.distance_squared_to(pos)>160000: continue
+		var dir:=(_ramp_point(fposmod(u+2,1296))-pos).normalized()
+		_car([0,3,11][j%3],pos,dir,camera,5000+j,false)
+
+func _ramp_point(u:float) -> Vector3:
+	# Two 594 m traverses with a return via the waterfront street.
+	if u<594:
+		var h:=clampf(minf(u-5,589-u)*0.12,0.22,10)
+		var z:=-43.5-6.5*smoothstep(84,108,minf(u,594-u))
+		return Vector3(1263+u,13.2+h,z)
+	if u<648:
+		return Vector3(1857,LEVEL,lerpf(-43.5,-3,(u-594)/54))
+	if u<1242:
+		return Vector3(1857-(u-648),LEVEL,-3)
+	return Vector3(1263,LEVEL,lerpf(-3,-43.5,(u-1242)/54))

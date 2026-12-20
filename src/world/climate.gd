@@ -24,7 +24,7 @@ func _ready() -> void:
 	add_child(ocean)
 	moon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	moon.mesh = SphereMesh.new()
-	moon.scale = Vector3.ONE*14
+	moon.scale = Vector3.ONE*95
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.albedo_color = Color("a0c6ff")
@@ -74,12 +74,12 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	var cover := 0.78 if sky_weather == 1 else 0.49 if sky_weather == 2 else 0.0
 	var water := ocean.material_override as ShaderMaterial
 	water.set_shader_parameter("wind", cover)
-	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
+	var sky_mat := env.sky.sky_material as ShaderMaterial
 	var zenith := Color("152653").lerp(Color("1476de"), daylight)
 	var band := Color("475d85").lerp(Color("c8f2ff"), daylight).lerp(Color("ff9965"), twilight)
-	sky_mat.sky_top_color = zenith.lerp(Color("718498"), cover * daylight)
-	sky_mat.sky_horizon_color = band.lerp(Color("ccd6e3"), cover * daylight)
-	sky_mat.ground_bottom_color = Color("252849").lerp(Color("94aba8"), daylight)
+	zenith = zenith.lerp(Color("718498"), cover * daylight)
+	band = band.lerp(Color("ccd6e3"), cover * daylight)
+	sky_mat.set_shader_parameter("ground",Color("252849").lerp(Color("94aba8"),daylight))
 	env.ambient_light_sky_contribution = lerpf(1.0,0.35,night)
 	env.ambient_light_color = Color("99b8ea")
 	env.ambient_light_energy = lerpf(0.76,0.95,night) + cover * 0.12
@@ -90,7 +90,7 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	# Reuse the same shadow map for cool moonlight after dusk.
 	var lunar := elevation < 0 and port.world.planet == 0 and space<0.3
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY if lunar else DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
-	moon.position = sky.global_position + sun.transform.basis.z * 152.0
+	moon.position = sky.global_position + sun.transform.basis.z * 1360.0
 	sun.light_energy = (0.87 if lunar else 1.66) * smoothstep(0.0, 0.32, absf(elevation)) * (1.0 - cover * 0.68)
 	sun.light_color = Color("9ebdff") if lunar else Color("fff4df").lerp(Color("ff9d59"), twilight)
 	sky.night.visible = daylight<0.5
@@ -98,16 +98,15 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	sky.clouds.visible = daylight>0.25
 	port.finish.set_shader_parameter("lamps",2.2-daylight)
 	var planet := port.world.planet
-	space = smoothstep(43,68,point.y)
-	var top: Color = [sky_mat.sky_top_color,Color("090724"),Color("b62f33"),Color("32126d")][planet]
-	var horizon: Color = [sky_mat.sky_horizon_color,Color("352873"),Color("ffd492"),Color("d356ce")][planet]
-	sky_mat.sky_top_color = top.lerp(Color("02041c"),space)
-	sky_mat.sky_horizon_color = horizon.lerp(Color("151344"),space)
-	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	space = preload("res://src/core/day_night.gd").space_mix(point.y)
+	var top: Color = [zenith,Color("090724"),Color("b62f33"),Color("32126d")][planet]
+	var horizon: Color = [band,Color("352873"),Color("ffd492"),Color("d356ce")][planet]
+	sky_mat.set_shader_parameter("zenith",top.lerp(Color("02041c"),space))
+	sky_mat.set_shader_parameter("horizon",horizon.lerp(Color("151344"),space))
 	sky.clouds.visible = sky.clouds.visible and planet==0 and space<0.4
 	sky.night.visible = sky.night.visible or planet in [1,3] or space>0.3
 	moon.visible = moon.visible and planet==0
-	sky.ring.scale = Vector3.ONE*(1.9 if planet==3 else 1.25 if planet==1 or space>0.4 else 0.69)
+	sky_mat.set_shader_parameter("planet_scale",1.9 if planet==3 else 1.25 if planet==1 or space>0.4 else 1.0)
 	if planet!=0 or space>0.3:
 		sun.rotation.x = -0.8
 		sun.light_energy = 1.68

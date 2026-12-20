@@ -3,7 +3,7 @@
 
 ## Bricksburg
 
-Start on Terra at Cape Space. Walk east or press **F7** on foot (GameSir View + right stick click) to visit downtown and return. The expressway follows Z −60, the elevated train loops between Z 0 and 240, and the river runs near X 1200. The city spans X 60–1860, Z −840–840. Traffic and elevated trains are scenery. The port rail and workshop remain playable.
+Start on Terra at Cape Space. Walk east or press **F7** on foot (GameSir View + right stick click) to visit downtown and return. The expressway follows Z −60, the elevated train loops between Z 0 and 240, and the river runs near X 1200. The city spans X 60–1860, Z −840–840. Press **E** or **Y** within six metres of street traffic to drive a vehicle. This replaces your active vehicle. Elevated trains and barges are scenery. The port rail and workshop remain playable.
 
 The project loads the city through game.gd on generation 2 Terra only. Parcel workers create data, then metropolis.gd installs visuals and nearby collision on the main thread. City scenery is separate from removable player builds. Use a fresh world for the updated geography. Older terrain profiles do not load the city. Back up saves before overwriting.
 
@@ -31,7 +31,7 @@ Use the Windows XInput layout. The first connected controller drives the game. S
 
 1. Head down the avenue. Walk up to Nova outside the orange Repairs shop on the left and press **E**. Collect the three cyan power cells along the road.
 2. Stand by a cluster of crystals near either flag and press **X**. Walk to the glowing mast just right of the launchpad and press **E** for 25 studs and a flag.
-3. Press **E** beside the skiff on the round pad, or press **B**, **4**, **Enter** to launch your own. Hold **Space** until the orbital destination appears above 65 m. Release Space, cycle destinations with **O**, then press **Enter**. Let the skiff descend automatically. Space or Ctrl takes over vertical control.
+3. Press **E** beside the skiff on the round pad, or press **B**, **4**, **Enter** to launch your own. Hold **Space** until the orbital destination appears at 800 m. Release Space, cycle destinations with **O**, then press **Enter**. Let the skiff descend automatically. Space or Ctrl takes over vertical control.
 4. **E** disembarks. Scan and activate each world's relay to earn four flags. You can return to Terra by the same route. F5 records all visited worlds together.
 
 | World | Gravity | What to look for |
