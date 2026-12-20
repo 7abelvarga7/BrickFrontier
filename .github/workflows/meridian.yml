@@ -1,0 +1,34 @@
+name: Package Meridian Windows x64
+on:
+  push:
+    branches: [windows-b8de1c5]
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.event.created && github.event.head_commit.message == 'Package Meridian b8de1c5 once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore exact Windows export and verify SHA-256
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o templates.tpz
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile, zlib
+          runtime = zipfile.ZipFile("templates.tpz").read("templates/windows_release_x86_64.exe")
+          if hashlib.sha256(runtime).hexdigest() != "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb":
+              raise SystemExit("Unexpected Godot template")
+          # The exporter rewrites the PE section table and appends the embedded game pack.
+          data = zlib.decompress(pathlib.Path("packaging/Meridian.delta").read_bytes())
+          pathlib.Path("BrickFrontier-Meridian.exe").write_bytes(data[:1024]+runtime[1024:]+data[1024:])
+          PY
+          echo '68a664572279d9f898eea5276c036176125e5da9550f9cf0eea95a03970f0d99  BrickFrontier-Meridian.exe' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BrickFrontier-Meridian
+          path: BrickFrontier-Meridian.exe
+          if-no-files-found: error
