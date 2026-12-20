@@ -1,0 +1,50 @@
+name: Export complete source to one TXT
+on:
+  push:
+    branches: [frontier-expedition]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  export:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[source-export]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Concatenate tracked text source files
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, hashlib
+          root = pathlib.Path(".")
+          files = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          files = sorted(p for p in files if p and not p.startswith(("exports/","packaging/")) and not p.endswith((".png",".jpg",".jpeg",".webp",".ico",".wav",".ogg",".mp3",".exe",".zip",".tpz",".glb",".gltf",".bin",".pck")))
+          revision = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          out = pathlib.Path("exports/BrickFrontier_full_source_latest.txt")
+          out.parent.mkdir(exist_ok=True)
+          manifest=[]
+          with out.open("w",encoding="utf-8",newline="\n") as dest:
+              dest.write(f"BrickFrontier COMPLETE SOURCE SNAPSHOT\nSource revision: {revision}\nBranch: frontier-expedition\nRepository: https://github.com/7abelvarga7/BrickFrontier\nFile sections are delimited by BEGIN FILE / END FILE.\n\n")
+              for p in files:
+                  try:
+                      raw=pathlib.Path(p).read_bytes()
+                      if b"\0" in raw: continue
+                      content=raw.decode("utf-8")
+                  except (UnicodeDecodeError, OSError):
+                      continue
+                  dest.write(f"\n{'='*24} BEGIN FILE: {p} {'='*24}\n")
+                  dest.write(content)
+                  if not content.endswith("\n"): dest.write("\n")
+                  dest.write(f"{'='*24} END FILE: {p} {'='*24}\n")
+                  manifest.append(p)
+          print("Exported",len(manifest),"files in",out,"bytes",out.stat().st_size,"SHA256",hashlib.sha256(out.read_bytes()).hexdigest())
+          PY
+      - name: Commit and publish TXT
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add exports/BrickFrontier_full_source_latest.txt
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish complete current source TXT [source-export]"
+          git push origin HEAD:frontier-expedition
