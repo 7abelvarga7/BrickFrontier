@@ -5,8 +5,8 @@ const Rng:=preload("res://foundry/contracts/det_rng.gd")
 # Wood, leaf, trunk fraction, lateral growth, whorl size.
 const SPECIES:={
 	"oak":["724734","528733",0.48,0.28,5],
-	"maple":["634132","ec7425",0.53,0.25,5],
-	"cherry":["623442","ff91b6",0.47,0.32,6],
+	"maple":["634132","e4a126",0.53,0.25,5],
+	"cherry":["623442","ea7896",0.47,0.32,6],
 	"pine":["74503a","17684e",0.7,0.22,4],
 	"willow":["695036","83b743",0.60,0.31,7],
 	"palm":["946344","66b632",0.84,0.32,6],
@@ -46,15 +46,43 @@ static func build(p:RefCounted,species:String,base:Vector3,height:float,seed_val
 	var tip:=base+Vector3.UP*trunk
 	p.tag(name_id+"trunk_root","wood",true,true)
 	p.shape("cylinder",base+Vector3.UP*trunk/2,Vector3(h*0.13,trunk,h*0.13),spec[0])
-	if p.lod>0 or species in ["pine","fungi"]:
+	if species=="pine":
+		for j in (5 if p.lod==0 else 4):
+			var span:=0.67-j*0.112
+			var bough:=base+Vector3.UP*h*(0.39+j*0.132)
+			var tone:String=["155844","176849","227745","3a8b48","6a9c39"][j]
+			p.tag(name_id+"branch_%d"%j,"wood",false,true)
+			p.box(bough,Vector3(span,0.154,span*0.64)*h,tone,"stud",j*PI/4)
+			if p.lod==0:
+				p.tag(name_id+"branch_%d/canopy"%j,"leaf")
+				p.box(bough+Vector3.UP*h*0.012,Vector3(span*0.62,0.156,span)*h,tone,"stud",j*PI/4)
+	elif species in ["oak","maple","cherry","willow"]:
+		var leaf:String=spec[1]
+		if species=="maple" and seed_value%2==0: leaf="bd3d24"
+		if species=="oak" and seed_value%2==0: leaf="187349"
+		var crown:=tip+Vector3.UP*h*0.14
+		var turn:=rng.randf()*TAU
+		p.tag(name_id+"branch","wood",false,true)
+		p.box(tip,Vector3.ONE*h*0.16,spec[0],"trim")
+		p.tag(name_id+"canopy","leaf")
+		p.box(crown,Vector3(0.58,0.34,0.58)*h,leaf,"stud")
+		var cap:=Color(leaf).lightened(0.12).to_html(false)
+		p.box(crown+Vector3.UP*h*0.21,Vector3(0.4,0.15,0.42)*h,cap,"stud",turn)
+		for j in (3 if p.lod==0 else 2):
+			var radial:=Vector3.RIGHT.rotated(Vector3.UP,turn+j*TAU/3)
+			var bud:=crown+(radial*0.26+Vector3.UP*(j*0.07-0.09))*h
+			var key:=name_id+"branch_%d"%j
+			p.tag(key,"wood",false,true)
+			p.beam(tip-Vector3.UP*h*0.13,bud,h*0.067,spec[0])
+			p.tag(key+"/canopy","leaf")
+			p.box(bud,Vector3(0.35,0.24,0.39)*h,cap if j==2 else leaf,"stud",turn+j*PI/3)
+			if p.lod==0 and species=="willow":
+				p.box(bud+(radial*0.12+Vector3.DOWN*0.17)*h,Vector3(0.12,0.38,0.12)*h,"60942e","trim")
+	elif p.lod>0 or species=="fungi":
 		p.tag(name_id+"branch","wood",false,true)
 		p.box(tip,Vector3.ONE*h*0.14,spec[0],"trim")
 		p.tag(name_id+"canopy","leaf")
-		if species=="pine":
-			for j in (3 if p.lod==0 else 1):
-				p.shape("cone",base+Vector3.UP*h*(0.5+j*0.15),Vector3(0.73-j*0.14,0.62,0.73-j*0.14)*h,spec[1],"trim")
-		else:
-			p.shape("dome",tip+Vector3.UP*h*0.16,Vector3(0.76,0.36,0.76)*h,spec[1],"glow" if species=="fungi" else "trim")
+		p.shape("dome",tip+Vector3.UP*h*0.16,Vector3(0.76,0.36,0.76)*h,spec[1],"glow" if species=="fungi" else "trim")
 	else:
 		var turn:=rng.randf()*TAU
 		for i in int(spec[4]):

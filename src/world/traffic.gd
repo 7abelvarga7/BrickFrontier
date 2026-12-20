@@ -5,6 +5,7 @@ const WHITE := Color("e4e6de")
 const BLACK := Color("202735")
 const SKY := Color("669ec1")
 const PAINT := ["48778e","252836","282b32","8e463a","458e79","edb338","ac3434","c6d6c6","be3d3d","de922a","3184b7","ffba18","758e98"]
+const VEHICLE_SCALE := 1.12
 const LENGTH := [4.1,6.1,3.8,5.6,5.4,6.3,8.0,9.0,9.0,7.4,10.0,5.5,8.0]
 const Elevation := preload("res://src/world/elevation_map.gd")
 const Detail := preload("res://src/vehicles/fleet/special.gd")
@@ -33,6 +34,16 @@ func _batch(k: Kit, capacity: int, pane: Kit = null) -> void:
 	if pane and pane.count:
 		pane._surface.commit(mesh)
 		mesh.surface_set_material(1,glass)
+	# Bake once so promoted vehicles, collision probes and traffic share bounds.
+	var id := batches.size()
+	if id in FLEET and id!=2:
+		var scaled := ArrayMesh.new()
+		for surface in mesh.get_surface_count():
+			var tool := SurfaceTool.new()
+			tool.append_from(mesh,surface,Transform3D.IDENTITY.scaled(Vector3.ONE*VEHICLE_SCALE))
+			tool.commit(scaled)
+			scaled.surface_set_material(surface,mesh.surface_get_material(surface))
+		mesh = scaled
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -178,7 +189,7 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		pos.y+=Elevation.offset(pos.x,pos.z)
 		fwd.y=(Elevation.offset(ahead.x,ahead.z)-Elevation.offset(behind.x,behind.z))/4
 		var gap := fposmod(cars[(i+1)%5]-u,480.0)
-		var move := minf(dt*10,maxf(0,gap-12))
+		var move := minf(dt*10,maxf(0,gap-13.5))
 		if t<100 and _phase(side%2==0)!=0:
 			move=minf(move,100-t)
 		if (pos+fwd*6).distance_squared_to(camera)<=36: move=0
@@ -291,7 +302,8 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 	var pose:=Transform3D(Basis.looking_at(fwd),pos)
 	var box:=pose*batches[id].mesh.get_aabb()
 	var probe:=box.merge(AABB(box.position+fwd*2.6,box.size)).grow(0.18)
-	var stop:=nav.blocked(pos+fwd*(LENGTH[id]*0.5+3))
+	var nose:=batches[id].mesh.get_aabb().size.z*0.5+3.0
+	var stop:=nav.blocked(pos+fwd*nose)
 	if is_instance_valid(player_vehicle) and player_vehicle.visible:
 		stop=stop or probe.grow(1.45).has_point(player_vehicle.position)
 	var bin:=Vector2i(floori(pos.x/16),floori(pos.z/16))
@@ -312,7 +324,7 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,0,0,0))
 	if pos.distance_squared_to(camera)<2500:
 		nearby.append(box)
-		var spot:Vector3=pos+fwd*(3.0+LENGTH[id]*0.5)
+		var spot:Vector3=pos+fwd*nose
 		lights.append(Vector4(spot.x,spot.y+1,spot.z,spot.y))
 		candidates.append({"id":id,"slot":slot,"uid":uid,"transform":pose,"box":box})
 	return not stop

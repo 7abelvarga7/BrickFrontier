@@ -6,8 +6,8 @@ static func entries() -> Array:
 	return [
 		{"id":"brick_apartments","title":"Railway Brick Apartments","style":"apartment","roof":"flat","floors":5,"palette":["a74630","f0d7b1","334957"],"storefront":false},
 		{"id":"victorian_bay","title":"Victorian Bay Townhouse","style":"victorian","roof":"gable","floors":3,"palette":["507962","fff2d6","ae543a"],"storefront":false},
-		{"id":"porch_duplex","title":"Picket Lane Duplex","style":"duplex","roof":"hip","floors":2,"palette":["4a6886","ffebc9","ecad34"],"storefront":false},
-		{"id":"corner_laundry","title":"Corner Laundromat and Bodega","style":"shop","roof":"flat","floors":3,"palette":["cab582","f9f0cf","13847b"],"sign":"WASH + MART","fixed_sign":true},
+		{"id":"porch_duplex","title":"Picket Lane Duplex","style":"duplex","roof":"hip","floors":2,"palette":["4a6886","ffebc9","9c5037"],"storefront":false},
+		{"id":"corner_laundry","title":"Corner Laundromat and Bodega","style":"shop","roof":"flat","floors":3,"palette":["cab582","f9f0cf","366b68"],"sign":"WASH + MART","fixed_sign":true},
 		{"id":"mansard_row","title":"Chestnut Row","style":"rowhouse","roof":"mansard","floors":4,"palette":["733529","e2ccb3","435168"],"storefront":false}
 	]
 
@@ -20,6 +20,15 @@ static func detail(p:RefCounted, hero:Dictionary, center:Vector3, size:Vector3) 
 	var key:String = hero.id + ":" + str(center) + "/"
 	match hero.id:
 		"brick_apartments":
+			if hero.roof=="flat":
+				p.tag(key+"garden","wood")
+				for i in 3:
+					var bed:=roof+Vector3(i*5-5,0.62,-8)
+					p.box(bed,Vector3(4.5,1.36,6),"865337","trim")
+					p.box(bed+Vector3.UP,Vector3(4,0.84,5.6),"43874d","stud")
+					if p.lod==0:
+						for j in 4:
+							p.box(bed+Vector3(0,1.55,j*1.24-1.86),Vector3(3.2,0.52,0.73),"ffc149" if j%2 else "c73339","stud")
 			# Shared water tower with four legs and a copper rain cap.
 			var base := roof + Vector3(size.x*0.23,0,size.z*0.24)
 			p.tag(key+"trestle","steel",false,true)

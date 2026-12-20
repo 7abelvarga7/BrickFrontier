@@ -21,15 +21,17 @@ static func entries() -> Array:
 	]
 
 static func _tower(id:String,title:String,style:String,floors:int,palette:Array,ad:String="") -> Dictionary:
+	var enamel:String=palette[2]
+	palette[2]=["314457","396c69","76573d","25374c","535c69"][floors%5]
 	return {"id":id,"title":title,"style":style,"floors":floors,"palette":palette,"roof":"flat",
-		"custom_crown":style in ["deco","faceted","slab"],"podium":style in ["twins","construction","octagon"],"ad":ad,"sign":"PRESS HALL" if style=="brutalist" else title.to_upper()}
+		"custom_crown":style in ["deco","faceted","slab"],"podium":style in ["twins","construction","octagon"],"ad":ad,"accent":enamel,"sign":"PRESS HALL" if style=="brutalist" else title.to_upper()}
 
 static func detail(p:RefCounted,hero:Dictionary,center:Vector3,size:Vector3) -> void:
 	var prefix:String=hero.id+":"+str(center)+"/"
 	var front:=center+Vector3.FORWARD*size.z*0.5
 	var mount:=Slots.socket(Slots.Kind.ROOF_SLOT,Transform3D(Basis.IDENTITY,Vector3.UP*size.y),Vector3(size.x,32,size.z))
 	var roof:=Slots.snap(Transform3D(Basis.IDENTITY,center),mount.local).origin
-	var accent:String=hero.palette[2]
+	var accent:String=hero.accent
 	p.tag(prefix+"crown","steel",false,true)
 	match hero.style:
 		"twins": Frame.twins(p,prefix,center,size,accent)
@@ -73,20 +75,63 @@ static func detail(p:RefCounted,hero:Dictionary,center:Vector3,size:Vector3) -> 
 						p.shape("arch",sill+Vector3.UP*2,Vector3(5,4,0.9),hero.palette[1],"trim")
 						p.box(sill,Vector3(5.2,0.45,1.8),STEEL,"trim")
 		"slab": _helipad(p,roof)
+	if p.lod<2:
+		_entrance(p,prefix,front,accent,hero.flip)
+	if hero.style in ["brutalist","loft","garden"]:
+		p.tag(prefix+"penthouse","steel",false,true)
+		var upper:=roof+Vector3(3 if hero.style=="brutalist" else 0,0,-3)
+		for j in 3:
+			var tier:=upper+Vector3.UP*(1.9+j*3.8)
+			var span:=Vector3(19-j*4,3.8,13-j*3)
+			p.box(tier,span,hero.palette[2])
+			if p.lod<2:
+				p.box(tier+Vector3.UP*0.44,Vector3(span.x+0.28,1.8,span.z+0.28),"759fb2","window")
+				p.box(tier+Vector3.UP*1.67,Vector3(span.x+0.64,0.42,span.z+0.64),hero.palette[1],"trim")
 	if not hero.ad.is_empty():
 		p.tag(prefix+"billboard","steel")
-		_board(p,front,hero.ad)
+		_board(p,front,hero.ad,size.y,hero.style=="garden")
 	p.tag("","")
 
-static func _board(p:RefCounted,front:Vector3,title:String) -> void:
+static func _entrance(p:RefCounted,prefix:String,front:Vector3,accent:String,flip:int)->void:
+	p.tag(prefix+"portico","steel")
+	for side:int in [-1,1]:
+		var pier:=front+Vector3(side*5,2.28,-1.7)
+		p.box(pier,Vector3(0.82,4.56,2.5),STEEL)
+		p.box(pier+Vector3.FORWARD*1.3,Vector3(0.27,4.15,0.14),"ffdb96","glow")
+	p.box(front+Vector3(0,4.46,-1.72),Vector3(11.6,0.41,3.26),STEEL,"trim")
+	p.box(front+Vector3(0,4.22,-3.1),Vector3(10,0.12,0.21),"ffe0a2","glow")
+	var blade:=front+Vector3(flip*14,13,-2.8)
+	var size:=Vector3(3.4,10,0.36)
+	var band:=AABB(blade-size*0.5,size)
+	if not p.nav.clear(band): return
+	p.nav.reserve("banner",band)
+	p.sockets.append(Slots.socket(Slots.Kind.BANNER_SLOT,Transform3D(Basis(Vector3.UP,PI),blade),size))
+	p.tag(prefix+"standard","steel")
+	p.box(blade,size,accent,"trim")
+	for side:int in [-1,1]:
+		p.box(blade+Vector3(0,side*5,1.45),Vector3(3.8,0.23,3.2),STEEL,"trim")
+		if p.lod==0:
+			var point:=blade+Vector3(0,side*2-0.8,-0.23)
+			for edge:int in [-1,1]:
+				p.beam(point,point+Vector3(edge*1.35,1.6,0),0.32,"fff3cc")
+
+static func _board(p:RefCounted,front:Vector3,title:String,height:float,garden:bool) -> void:
 	var led:=title==TICKER
 	var span:=Vector3(38,3,0.4) if led else Vector3(24,13,0.4)
-	var anchor:=front+Vector3(0,15 if led else 23,-2.5)
+	var anchor:=front+Vector3(0,15 if led else floorf(height*0.68),-3.65 if garden else -2.5)
 	var slot:=Slots.socket(Slots.Kind.BILLBOARD_SLOT,Transform3D(Basis(Vector3.UP,PI),anchor),span)
 	p.sockets.append(slot)
 	p.nav.reserve("billboard",AABB(anchor-span*0.5,span))
 	p.box(anchor+Vector3.BACK*1.25,span+Vector3(1,1,2.1),STEEL,"trim")
-	p.sign(slot.local.origin,title,span.x,PI)
+	p.sign(slot.local.origin,title,span.x-1.6,PI)
+	if led:
+		var high:=front+Vector3(0,height*0.76,-2.6)
+		var board:=Vector3(26,11,0.4)
+		p.sockets.append(Slots.socket(Slots.Kind.BILLBOARD_SLOT,Transform3D(Basis(Vector3.UP,PI),high),board))
+		p.nav.reserve("billboard",AABB(high-board*0.5,board))
+		p.box(high+Vector3.BACK*1.25,board+Vector3(1,1,2.1),STEEL,"trim")
+		p.box(high+Vector3.UP*5.7,Vector3(26,0.24,0.54),"ff4a26","glow")
+		p.sign(high,TICKER,23,PI)
 	if p.lod==0:
 		for side:int in [-1,1]:
 			p.box(anchor+Vector3(0,side*(span.y*0.5+0.27),0),Vector3(span.x,0.2,0.45),"ff3026" if led else "ffebaf","glow")

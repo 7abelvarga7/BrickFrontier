@@ -26,7 +26,10 @@ static func district(i:Vector2i) -> int:
 	if i.y==6: return District.HIGHWAY
 	if i.x<2 and i.y in range(4,10): return District.CAPE
 	if i not in PASS and i!=FOUNTAIN and i!=MARKET and i!=Vector2i(7,7):
-		if (i.x in [8,10] and i.y>=2 and i.y<12) or posmod(i.x*5+i.y*7,3)==1: return District.PARK
+		# One contiguous park, short quay chains and garden courts outside the tower core.
+		if CENTRAL_PARK.has_point(CITY.position+i*EDGE) or (i.x==10 and i.y in [2,3,7,10,11]): return District.PARK
+		var core:=i.x in range(5,12) and i.y in range(3,10)
+		if not core and posmod(i.x*11+i.y*7+i.y*i.y*3,29)<11: return District.PARK
 	if i.y<2 or (i.y==2 and i.x<6): return District.HILLS
 	if i.y>=11: return District.INDUSTRY
 	if i.x in range(5,12) and i.y in range(3,10): return District.DOWNTOWN

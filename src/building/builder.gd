@@ -148,6 +148,19 @@ func label() -> String:
 # Align 2×2 or 4×4 pieces to equivalent footprints.
 # Alt keeps the original one-stud cursor for offsets and overhangs.
 func _anchor(dimensions:=Vector3i.ONE) -> Vector3i:
+	if not target.city.is_empty():
+		var extent := Vector3(dimensions)*Grid.UNIT
+		var normal: Vector3 = target.city.get("surface",Vector3(target.normal))
+		var half := extent*0.5
+		var center: Vector3 = target.city.position+normal*(half.dot(normal.abs())+0.01)
+		# Snap the lower corner once, using the contact plane, not the
+		# containing terrain course. Preview and world.insert share this anchor.
+		var anchor := Vector3i(((center-half)/Grid.UNIT).round())
+		if normal.y>0.95:
+			var delta: Vector3 = Vector3(anchor)*Grid.UNIT+half-target.city.position
+			var rise: float = (absf(normal.x)*half.x+absf(normal.z)*half.z-delta.x*normal.x-delta.z*normal.z)/normal.y
+			anchor.y=roundi((target.city.position.y+rise+0.01)/Grid.UNIT.y)
+		return anchor
 	var cell := target.cell+target.normal
 	for axis in 3:
 		if target.normal[axis]<0: cell[axis]-=dimensions[axis]-1
@@ -183,7 +196,12 @@ func aim() -> void:
 	var view := player.camera.global_transform
 	target = Ray.cast(view.origin,-view.basis.z,REACH,world.base_plate,true)
 	if world.city_pick.is_valid() and view.origin.x+REACH>=46:
-		var city:Dictionary=world.city_pick.call(view.origin,-view.basis.z,target.distance if target else REACH)
+		var reach := REACH
+		if target:
+			# Thin pavement can coincide with the terrain voxel face. Never
+			# reach through a player's placed part to hit a city surface.
+			reach=minf(REACH,target.distance+(0.0 if world.occupied.has(target.cell) else 0.05))
+		var city:Dictionary=world.city_pick.call(view.origin,-view.basis.z,reach)
 		if not city.is_empty():
 			target=Ray.Hit.new()
 			target.city=city

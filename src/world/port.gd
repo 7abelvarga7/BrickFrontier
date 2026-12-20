@@ -143,13 +143,14 @@ func populate(stream: Stream, planet := 0) -> void:
 		npc.position = [Vector3(-5,0.18,4.2),Vector3(6.8,0.18,4.6),Vector3(-6.5,0.18,-7)][i]
 		npc.rotation.y = PI + (0.3 if i==0 else -0.3)
 		npc.dress([K.ORANGE,K.BLUE,K.CYAN][i],false,false,false,false)
+		npc.scale = Vector3.ONE * 0.62
 		people.append(npc)
 		var nameplate := Label3D.new()
 		nameplate.font_size = 33
 		nameplate.outline_size = 12
 		nameplate.modulate = K.GOLD
 		nameplate.pixel_size = 0.012
-		nameplate.position = npc.position+Vector3.UP*4.33
+		nameplate.position = npc.position+Vector3.UP*2.7
 		nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		add_child(nameplate)
 		signs.append(nameplate)

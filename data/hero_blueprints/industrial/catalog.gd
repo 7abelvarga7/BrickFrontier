@@ -6,13 +6,13 @@ const GOLD := "ffb42c"
 
 static func entries() -> Array:
 	return [
-		{"id":"foundry_mill","title":"Red Brick Foundry Mill","style":"mill","roof":"flat","floors":3,"palette":["893f30","d9b393","ca4b24"],"sign":"IRONWORKS"},
+		{"id":"foundry_mill","title":"Red Brick Foundry Mill","style":"mill","roof":"flat","floors":3,"palette":["893f30","d9b393","4a5461"],"sign":"IRONWORKS"},
 		{"id":"container_terminal","title":"Steel Gantry Container Terminal","style":"gantry","roof":"flat","floors":3,"palette":["2b4964","eccaa4","ef6926"],"sign":"TIDE CARGO","open_site":true},
 		{"id":"fuel_spheres","title":"Fuel Sphere Tank Farm","style":"tank","roof":"dome","floors":3,"palette":["525364","d2dfdb","cc452e"],"sign":"GULF FUEL","open_site":true},
 		{"id":"substation","title":"Power Substation","style":"utility","roof":"flat","floors":2,"palette":["646b3d","c3d6c6","ffcb32"],"sign":"GRID POWER","open_site":true},
 		{"id":"harbor_warehouse","title":"Timber and Brick Harbor Warehouse","style":"warehouse","roof":"gable","floors":2,"palette":["703f33","dcba84","337574"],"sign":"OAK WHARF"},
 		{"id":"active_yard","title":"Ground Construction Yard","style":"construction","roof":"flat","floors":3,"palette":["ac5023","c3baa8","ffb42c"],"sign":"PILE DRIVER","open_site":true},
-		{"id":"sawtooth_workshop","title":"Sawtooth Workshop","style":"workshop","roof":"sawtooth","floors":2,"palette":["305675","e8d7af","db7328"],"sign":"RIVET LAB","max_per_block":1}
+		{"id":"sawtooth_workshop","title":"Sawtooth Workshop","style":"workshop","roof":"sawtooth","floors":2,"palette":["305675","e8d7af","395d5f"],"sign":"RIVET LAB","max_per_block":1}
 	]
 
 static func detail(p:RefCounted, hero:Dictionary, center:Vector3, size:Vector3) -> void:
@@ -32,6 +32,13 @@ static func detail(p:RefCounted, hero:Dictionary, center:Vector3, size:Vector3) 
 	elif p.lod == 2: return
 	match hero.id:
 		"foundry_mill":
+			if p.lod<2:
+				p.tag(key+"monitor","steel")
+				for i in 4:
+					var light:=center+Vector3(i*8-12,size.y+0.88,-4)
+					p.box(light,Vector3(7,1.9,5),STEEL,"trim")
+					p.box(light+Vector3.UP,Vector3(6.6,0.34,4.6),"9cc4cd","glass")
+					p.box(light+Vector3.UP*1.18,Vector3(0.21,0.12,4.8),trim,"trim")
 			for i in 2:
 				var base := center+Vector3((i-0.5)*12,size.y,size.z*0.22)
 				p.tag(key+"stack%d"%i,"brick")

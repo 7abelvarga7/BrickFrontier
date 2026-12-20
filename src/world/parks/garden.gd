@@ -17,34 +17,64 @@ static func _ground(p:RefCounted,at:Vector3)->Vector3:
 static func build(p:RefCounted) -> void:
 	var id:int=p.index.x*7+p.index.y*13
 	var x:=48+(id%3)*12
+	var central:=Plan.CENTRAL_PARK.has_point(Plan.CITY.position+p.index*Plan.EDGE)
+	var quay:bool=p.index.x in [8,10]
+	var hill:bool=p.index.y<3
+	var plaza:bool=not central and not quay and not hill and id%3!=0
+	var fountain:bool=p.index==Vector2i(8,8) or (not hill and id%4<2)
 	# Keep the west stair slot open across every LOD.
 	for side:int in SIDES:
 		var z:=60+side*28
-		p.box(Vector3(60,0.12,z),Vector3(92,0.12,36),"78a947","trim")
+		p.tag("grass/"+str(z),"stone",true,true)
+		p.box(Vector3(60,0.12,z),Vector3(92,0.12,36),"d4b68e" if plaza else ("669947" if hill else "78a947"),"trim")
+		p.tag("")
+		var seat:=_ground(p,Vector3(60+16*side,0.72,60+30*side))
+		var space:=AABB(seat-Vector3(3,0.72,1),Vector3(6,3,2))
+		if p.lod<2 and p.nav.clear(space):
+			p.nav.reserve("bench",space)
+			p.box(seat,Vector3(5,0.32,1.7),"965932","trim")
+			p.box(seat+Vector3(0,0.77,side*0.78),Vector3(5,1.4,0.28),"965932","trim")
+			for leg:int in SIDES:
+				p.box(seat+Vector3(leg*2,-0.27,0),Vector3(0.35,0.58,1.4),SLATE,"trim")
+		if central or quay:
+			for u:int in [35,87]:
+				p.box(Vector3(u,0.22,z),Vector3(5,0.12,36),"caa36c","trim")
 	var hub:=_ground(p,Vector3(24,0,46 if id%2 else 74))
-	p.nav.reserve("pavilion",AABB(hub-Vector3(8,0,8),Vector3(16,12,16)))
-	_gazebo(p,hub,id)
+	if p.index==Vector2i(8,8):
+		p.nav.reserve("pavilion",AABB(hub-Vector3(8,0,8),Vector3(16,12,16)))
+		_gazebo(p,hub)
+	elif plaza:
+		_market(p,hub,id)
+	else:
+		for j in 3:
+			var grove:=hub+Vector3(11*j,0,0)
+			Organic.build(p,"willow" if quay else "pine" if hill else "oak",grove+Vector3.UP*0.18,8+j,id+j)
 	var basin:=_ground(p,Vector3(78,0,42 if hub.z>60 else 78))
-	match id%4:
-		0,1:
-			p.box(basin+Vector3.UP*0.21,Vector3(54,0.1,14),"205873","trim")
-			for k in 4:
-				var r:=12-k*3
-				p.box(basin+Vector3.UP*(k*1.35+0.54),Vector3(r,0.5,r),CREAM if k%2==0 else BRASS,"trim")
-				p.box(basin+Vector3.UP*(k*1.35+0.86),Vector3(r-1,0.14,r-1),WATER,"trim")
-			p.box(basin+Vector3.UP*2.7,Vector3(1,5.4,1),COPPER)
-			p.box(basin+Vector3.UP*5.7,Vector3.ONE,BRASS,"glow")
-		2,3:
-			for n in 6:
-				var bed:=basin+Vector3(n*8-20,0.55,0)
-				p.box(bed,Vector3(6,0.76,10),"744631","trim")
-				if p.lod<2: Organic.build(p,"oak",bed+Vector3.UP*0.38,7.6,n+id)
+	if fountain:
+		p.box(basin+Vector3.UP*0.21,Vector3(54,0.1,14),"205873","trim")
+		for k in 4:
+			var r:=12-k*3
+			p.box(basin+Vector3.UP*(k*1.35+0.54),Vector3(r,0.5,r),CREAM if k%2==0 else BRASS,"trim")
+			p.box(basin+Vector3.UP*(k*1.35+0.86),Vector3(r-1,0.14,r-1),WATER,"trim")
+		p.box(basin+Vector3.UP*2.7,Vector3(1,5.4,1),COPPER)
+		p.box(basin+Vector3.UP*5.7,Vector3.ONE,BRASS,"glow")
+	else:
+		for n in 5:
+			var rise:=0.76+(4-n)*0.45 if hill else 0.76
+			var bed:=basin+Vector3(n*9-18,0.17+rise*0.5,0)
+			p.box(bed,Vector3(7,rise,10),"744631","trim")
+			if p.lod<2: Organic.build(p,"cherry" if n%3==0 else "oak",bed+Vector3.UP*rise*0.5,7.6,n+id)
 	if p.lod==2:return
 	for side:int in SIDES:
 		var z:=60+side*26
 		p.box(Vector3(60,0.25,z),Vector3(92,0.14,6),"caa36c","trim")
-		for i in 12:
-			Organic.build(p,"pine" if i%2 else "maple",_ground(p,Vector3(16+i*8,0.15,60+side*(35+(i*5+id)%10))),7.4,id+i+side)
+		for i in 10:
+			var tree:=_ground(p,Vector3(17+i*9,0.17,60+side*(37+(i*5+id)%8)))
+			var band:=AABB(tree-Vector3(3.7,0,3.7),Vector3(7.4,9,7.4))
+			if not p.nav.clear(band): continue
+			p.nav.reserve("tree",band)
+			var species:String=["oak","maple","pine","cherry","willow","oak"][posmod(i+id+side,6)]
+			Organic.build(p,species,tree,6.6+0.4*posmod(id+i,3),id+i+side)
 		if p.lod==1:continue
 		for i in 46:
 			var u:=15+i*2
@@ -61,15 +91,7 @@ static func build(p:RefCounted) -> void:
 			p.box(base+Vector3.UP*4.9,Vector3(0.95,1.3,0.95),"ffdda4","glow")
 			p.box(base+Vector3.UP*5.66,Vector3(1.3,0.28,1.3),COPPER,"trim")
 			p.lights.append(base+Vector3.UP*4.9)
-		var seat:=_ground(p,Vector3(60+16*side,1.1,60+30*side))
-		var space:=AABB(seat-Vector3(3,1,1),Vector3(6,3,2))
-		if not p.nav.clear(space): continue
-		p.nav.reserve("bench",space)
-		p.box(seat,Vector3(5,0.32,1.7),"965932","trim")
-		p.box(seat+Vector3(0,0.77,-side*0.78),Vector3(5,1.4,0.28),"965932","trim")
-		for leg:int in SIDES:
-			p.box(seat+Vector3(leg*2,-0.5,0),Vector3(0.35,1,1.4),SLATE,"trim")
-	if p.lod!=0 or id%4>=2:return
+	if p.lod!=0 or not fountain:return
 	p.lights.append(basin+Vector3.UP*5.7)
 	for j in 8:
 		var u:=Vector3.RIGHT.rotated(Vector3.UP,j*PI/4)
@@ -86,14 +108,18 @@ static func build(p:RefCounted) -> void:
 		p.box(reed,Vector3(0.23,1.7,0.23),"779441","trim")
 		p.box(reed+Vector3.UP,Vector3(0.4,0.69,0.4),"844628","trim")
 
-static func _gazebo(p:RefCounted,a:Vector3,id:int) -> void:
-	var shade:String=[COPPER,"a73c36","355e89"][id%3]
+static func _gazebo(p:RefCounted,a:Vector3) -> void:
+	var shade:=COPPER
 	p.shape("cylinder",a+Vector3.UP*0.25,Vector3(14,0.29,14),CREAM,"trim")
 	for j in 8:
 		var base:=a+Vector3.RIGHT.rotated(Vector3.UP,j*PI/4)*6.15
 		p.shape("cylinder",base+Vector3.UP*3.45,Vector3(0.7,6.9,0.7),CREAM)
 		if p.lod==0:
 			p.box(base+Vector3.UP*6.28,Vector3(1.4,0.46,1.4),BRASS,"trim")
+			var angle:=(j+0.5)*PI/4
+			var arch:=a+Vector3.RIGHT.rotated(Vector3.UP,angle)*5.68
+			p.shape("arch",arch+Vector3.UP*5.4,Vector3(4.72,2.4,0.56),CREAM,"trim",angle+PI/2)
+			p.shape("cylinder",base+Vector3.UP*0.72,Vector3(1.18,0.78,1.18),BRASS,"trim")
 	p.shape("cylinder",a+Vector3.UP*6.92,Vector3(14.4,0.46,14.4),CREAM,"trim")
 	p.shape("cylinder",a+Vector3.UP*7.2,Vector3(14.9,0.14,14.9),BRASS,"trim")
 	p.shape("cone",a+Vector3.UP*8.6,Vector3(15,2.7,15),shade,"trim")
@@ -116,3 +142,45 @@ static func _gazebo(p:RefCounted,a:Vector3,id:int) -> void:
 		p.box(a+Vector3(0,1.11,side*2.3),Vector3(5,0.25,1.2),"955934","trim")
 		for leg:int in SIDES:
 			p.box(a+Vector3(leg*2,0.73,side*2.3),Vector3(0.36,0.73,0.86),SLATE,"trim")
+
+static func _market(p:RefCounted,hub:Vector3,id:int)->void:
+	for j in 3:
+		var a:=hub+Vector3(j*10,0.18,0)
+		var band:=AABB(a-Vector3(4,0,2.6),Vector3(8,5,5.2))
+		if not p.nav.clear(band):continue
+		p.nav.reserve("stall",band)
+		var stripe:String=["b83736",COPPER,"2a5587"][(id+j)%3]
+		p.box(a+Vector3.UP*0.65,Vector3(6,1.3,3),"985c37")
+		for side:int in SIDES:
+			p.box(a+Vector3(side*3,1.8,0),Vector3(0.25,3.6,0.25),SLATE,"trim")
+		for k in 7:
+			p.box(a+Vector3(k-3,3.7,0),Vector3(1,0.4,5),stripe if k%2 else CREAM,"trim")
+			if p.lod==0: p.box(a+Vector3((k-3)*0.77,1.6,0),Vector3(0.73,0.6,2.6),["ffaf2b","92b843","cb393a"][(k+j)%3],"stud")
+
+static func _quay(p:RefCounted)->void:
+	var origin:Vector2i=Plan.CITY.position+p.index*Plan.EDGE
+	for side:int in SIDES:
+		for j in range(8,112,4):
+			var z:float=origin.y+j
+			var x0:float=Plan.channel_center(z)+side*Plan.channel_radius(z)-origin.x
+			var x1:float=Plan.channel_center(z+4)+side*Plan.channel_radius(z+4)-origin.x
+			if minf(x0,x1)<10 or maxf(x0,x1)>110: continue
+			var angle:=atan2(x1-x0,4)
+			var span:=Vector2(x1-x0,4).length()
+			var bank:=Vector3((x0+x1)*0.5,0,j+2)
+			p.box(bank+Vector3.DOWN*1.48,Vector3(1.4,3.3,span+0.35),SLATE,"solid",angle)
+			p.box(bank+Vector3(side*1.35,0.24,0),Vector3(4.2,0.16,span+0.12),CREAM,"trim",angle)
+			if p.lod!=0:continue
+			var pier:bool=j==48 and (side<0)==(p.index.y%2==0)
+			if not pier:
+				p.box(bank+Vector3.UP*0.95,Vector3(0.23,1.3,0.23),COPPER,"trim")
+				p.box(bank+Vector3.UP*1.54,Vector3(0.18,0.16,span+0.1),BRASS,"trim",angle)
+			if pier:
+				p.box(bank+Vector3(-side*5,0.12,0),Vector3(11,0.4,4),"955934","stud")
+				for k:int in SIDES:
+					p.box(bank+Vector3(-side*9,-1.7,k*1.7),Vector3(0.62,5.5,0.62),SLATE)
+			elif j in [28,76]:
+				var seat:=bank+Vector3(side*2.7,0.72,0)
+				p.box(seat,Vector3(1.3,0.32,4),"965932","trim")
+				p.box(seat+Vector3(side*0.59,0.63,0),Vector3(0.18,1.28,4),"965932","trim")
+				for k:int in SIDES: p.box(seat+Vector3(0,-0.3,k*1.6),Vector3(1,0.45,0.24),SLATE,"trim")

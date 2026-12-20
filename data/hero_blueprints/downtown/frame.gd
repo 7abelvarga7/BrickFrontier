@@ -14,7 +14,7 @@ static func twins(p:RefCounted,key:String,c:Vector3,s:Vector3,accent:String) -> 
 		var shaft:=foot+Vector3.UP*rise*0.5
 		p.tag(key+"core"+str(side),"concrete",false,true)
 		p.box(shaft,Vector3(width-0.4,rise,s.z-1),"28518a","facade" if p.lod==2 else "solid")
-		p.box(foot+Vector3.UP*(rise+1),Vector3(width,2,s.z),accent,"trim")
+		p.box(foot+Vector3.UP*(rise+1),Vector3(width,2,s.z),IRON,"trim")
 		if p.lod==2: continue
 		for edge:int in [-1,1]:
 			p.tag(key+"pier"+str(Vector2i(side,edge)),"steel",false,true)
@@ -23,7 +23,10 @@ static func twins(p:RefCounted,key:String,c:Vector3,s:Vector3,accent:String) -> 
 		for y in range(5,int(rise),5):
 			p.tag(key+"slab"+str(Vector2i(side,y)),"concrete",false,true)
 			p.box(foot+Vector3.UP*y,Vector3(width,0.5,s.z+0.3),IRON)
-	var bridge:=c+Vector3.UP*(BASE+rise*0.67)
+	for level:float in [0.34,0.72]:
+		_bridge(p,key+str(level),c+Vector3.UP*(BASE+rise*level),s,accent)
+
+static func _bridge(p:RefCounted,key:String,bridge:Vector3,s:Vector3,accent:String)->void:
 	var gap:=s.x*0.27
 	p.tag(key+"skybridge","steel",false,true)
 	p.box(bridge,Vector3(gap,6,9),ICE,"window")
@@ -47,14 +50,15 @@ static func octagon(p:RefCounted,key:String,c:Vector3,s:Vector3,accent:String) -
 		var normal:=Vector3.BACK.rotated(Vector3.UP,yaw)
 		p.tag(key+"pier"+str(i),"steel",false,true)
 		p.box(shaft+normal*(r*0.75),Vector3(width,h,r*0.5),"233962","facade" if p.lod==2 else "solid",yaw)
-		p.box(c+Vector3.UP*(s.y+2)+normal*r*0.94,Vector3(width,4,0.9),accent,"glow",yaw)
+		p.box(c+Vector3.UP*(s.y+2)+normal*r*0.94,Vector3(width,4,0.9),IRON,"trim",yaw)
 		if p.lod==2: continue
+		p.box(c+Vector3.UP*(s.y+3.4)+normal*r*0.94,Vector3(width,0.32,1),accent,"glow",yaw)
 		p.box(shaft+normal*(r+0.1),Vector3(width-1,h,0.18),"387dac","window",yaw)
 		p.box(shaft+normal*(r+0.28),Vector3(0.42,h,0.3),"98bfdf","trim",yaw)
 	p.tag(key+"lantern","steel",false,true)
 	var roof:=c+Vector3.UP*s.y
 	p.shape("cylinder",roof+Vector3.UP*2,Vector3(r*1.65,5,r*1.65),IRON)
-	p.shape("cone",roof+Vector3.UP*14,Vector3(6,23,6),accent)
+	p.shape("cone",roof+Vector3.UP*14,Vector3(6,23,6),IRON)
 	p.box(roof+Vector3.UP*26,Vector3.ONE,"ff2730","glow")
 
 static func site(p:RefCounted,key:String,c:Vector3,s:Vector3) -> void:

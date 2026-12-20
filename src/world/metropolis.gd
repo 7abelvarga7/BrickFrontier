@@ -197,13 +197,17 @@ func pick_ray(origin:Vector3,dir:Vector3,reach:float)->Dictionary:
 				if distance>=reach: continue
 				var face:=Vector3.ZERO
 				var axis:int=point.abs().max_axis_index()
+				# At a shared edge choose the face crossed by the ray.
+				var travel:Vector3=(inverse.basis*dir).abs()
+				for k in 3:
+					if absf(point[k])>=0.4999 and travel[k]>travel[axis]: axis=k
 				face[axis]=signf(point[axis])
-				var surface:=inverse.basis.transposed()*face
+				var surface:=(inverse.basis.transposed()*face).normalized()
 				axis=surface.abs().max_axis_index()
 				var normal:=Vector3i.ZERO
 				normal[axis]=1 if surface[axis]>0 else -1
-				var cell:=C.Grid.plate_at(hit+dir*0.001)
-				result={"parcel":item[2],"structural_id":item[3],"position":hit,"cell":cell,"normal":normal}
+				var cell:=C.Grid.plate_at(hit-surface*0.001)
+				result={"parcel":item[2],"structural_id":item[3],"position":hit,"cell":cell,"normal":normal,"surface":surface}
 				reach=distance
 				finish=hit
 	return result

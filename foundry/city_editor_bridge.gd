@@ -47,7 +47,7 @@ func _refresh_nav()->void:
 	nav.broken.clear()
 	for d:Dictionary in delta.chunks.values():
 		for xyz:Variant in d.broken_props.values():
-			if xyz is Array and xyz.size()==3:
+			if xyz is Array and xyz.size()==3 and not xyz[0] is Array:
 				nav.break_road(Vector3(xyz[0],xyz[1],xyz[2]))
 
 func _record(i:Vector2i)->Dictionary:
@@ -89,9 +89,41 @@ func restore_block(i:Vector2i)->bool:
 	_replace(i,Delta.new().chunk(i))
 	return true
 
-# Keep cache entries immutable across streaming, undo and sector rebakes.
+# Replay local stud cuts against the immutable slab, including its grade.
+# Only centers are persisted. Geometry, picks and collider fragments share poses.
+func _fragments(t:Transform3D,cuts:Array)->Array[Transform3D]:
+	var span:=Vector2(t.basis.x.length(),t.basis.z.length())
+	var rects:Array[Rect2]=[Rect2(Vector2.ZERO,span)]
+	for xy:Array in cuts:
+		var hole:=Rect2(Vector2(xy[0],xy[1])-Vector2.ONE*2,Vector2.ONE*4)
+		var next:Array[Rect2]=[]
+		for r:Rect2 in rects:
+			var cut:=r.intersection(hole)
+			if not cut.has_area():
+				next.append(r)
+				continue
+			var a:=cut.position-r.position
+			var b:=r.end-cut.end
+			if a.x>0.001: next.append(Rect2(r.position,Vector2(a.x,r.size.y)))
+			if b.x>0.001: next.append(Rect2(cut.end.x,r.position.y,b.x,r.size.y))
+			if a.y>0.001: next.append(Rect2(cut.position.x,r.position.y,cut.size.x,a.y))
+			if b.y>0.001: next.append(Rect2(cut.position.x,cut.end.y,cut.size.x,b.y))
+		rects=next
+	var result:Array[Transform3D]=[]
+	for r:Rect2 in rects:
+		var center:=r.get_center()/span-Vector2.ONE*0.5
+		var basis:=Basis(t.basis.x*r.size.x/span.x,t.basis.y,t.basis.z*r.size.y/span.y)
+		result.append(Transform3D(basis,t*Vector3(center.x,0,center.y)))
+	return result
+
+# River parcels bypass garden lots. Register their editable banks once
+# before applying saved cuts, so rebakes keep the same structural IDs.
 func apply_delta(p:RefCounted)->RefCounted:
 	var i:Vector2i=p.index
+	if i.x==9 and p.lod<2 and not p.has_meta("quay"):
+		p.tag("")
+		preload("res://src/world/parks/garden.gd")._quay(p)
+		p.set_meta("quay",true)
 	if not delta.chunks.has("%d,%d"%[i.x,i.y]): return p
 	var d:=delta.chunk(i)
 	var cracks:Dictionary=_cracks.get(i,{})
@@ -105,8 +137,13 @@ func apply_delta(p:RefCounted)->RefCounted:
 	for sign_data:Array in p.signs:
 		if not d.broken_props.has("sign/"+str(sign_data[0])): copy.signs.append(sign_data)
 	copy.slopes=p.slopes.duplicate()
+	var solid_cuts:Dictionary={}
 	for k:int in p.bounds.size():
 		var id:String=p.bound_ids[k]
+		if d.broken_props.has("cut/"+id):
+			solid_cuts[id]=true
+			copy.slopes.erase(id)
+			continue
 		if d.removed_cells.has(id):
 			copy.slopes.erase(id)
 			continue
@@ -120,7 +157,7 @@ func apply_delta(p:RefCounted)->RefCounted:
 		for j in tags.size():
 			var tag:Array=tags[j]
 			var id:String=tag[0]
-			if d.removed_cells.has(id): continue
+			if d.removed_cells.has(id) and not d.broken_props.has("cut/"+id): continue
 			if p.lod>0 and tag[1] in ["leaf","wood"] and d.removed_cells.has(id.get_slice("/",0)+"/trunk_root"): continue
 			var pose:Transform3D=data[2*j]
 			var tint:Color=data[2*j+1]
@@ -129,6 +166,17 @@ func apply_delta(p:RefCounted)->RefCounted:
 			if cracks.has(id):
 				tint=tint.lerp(Color.ORANGE_RED,0.55)
 				pose.origin.x+=0.045
+			if d.broken_props.has("cut/"+id):
+				for part:Transform3D in _fragments(pose,d.broken_props["cut/"+id]):
+					out.append(part)
+					out.append(tint)
+					kept.append(tag)
+					if solid_cuts.has(id):
+						var piece:=id+"#"+str(copy.bounds.size())
+						copy.bounds.append(part*UNIT_BOX)
+						copy.bound_ids.append(piece)
+						copy.slopes[piece]=part
+				continue
 			out.append(pose)
 			out.append(tint)
 			kept.append(tag)
@@ -168,7 +216,19 @@ func sample_at(hit:Dictionary)->Color:
 	var p:=_parcel(i)
 	if not p: return Color.TRANSPARENT
 	var d:Dictionary=delta.chunks.get("%d,%d"%[i.x,i.y],{})
-	if d.get("removed_cells",{}).has(id): return Color.TRANSPARENT
+	var cuts:Array=d.get("broken_props",{}).get("cut/"+id,[])
+	if not cuts.is_empty():
+		# A stale hit in the removed span must not paint or break the survivors.
+		var point:Vector3=hit.position-C.origin(i)
+		for batch:String in p.tags:
+			for j:int in p.tags[batch].size():
+				if p.tags[batch][j][0]!=id: continue
+				var slab:Transform3D=p.batches[batch][2*j]
+				var local:=slab.affine_inverse()*point+Vector3.ONE*0.5
+				var uv:=Vector2(local.x*slab.basis.x.length(),local.z*slab.basis.z.length())
+				for xy:Array in cuts:
+					if absf(uv.x-xy[0])<1.999 and absf(uv.y-xy[1])<1.999: return Color.TRANSPARENT
+	elif d.get("removed_cells",{}).has(id): return Color.TRANSPARENT
 	if d.get("painted_cells",{}).has(id): return Color.from_string(str(d.painted_cells[id]),Color.TRANSPARENT)
 	if d.get("settled_rubble",{}).has(id): return Color("857e75")
 	var best:=INF
@@ -249,6 +309,44 @@ func _graph(p:RefCounted,id:String,d:Dictionary)->Graph:
 			n.column_capacity=1.28*total/columns[roundi(n.aabb.position.y)]
 	return g
 
+func _carve(hit:Dictionary,d:Dictionary)->bool:
+	var i:Vector2i=hit.parcel
+	var id:String=hit.structural_id
+	var p:=_parcel(i)
+	var pos:Vector3=hit.position-C.origin(i)
+	for key:String in p.tags:
+		var tags:Array=p.tags[key]
+		for k in tags.size():
+			if tags[k][0]!=id: continue
+			var t:Transform3D=p.batches[key][2*k]
+			var span:=Vector2(t.basis.x.length(),t.basis.z.length())
+			if maxf(span.x,span.y)<=6 or t.basis.y.length()>2.4: continue
+			if absf(t.basis.y.normalized().y)<0.95: continue
+			var road:bool=tags[k][1]=="road" or key=="road" or id.begins_with("road/")
+			var ground:=id.begins_with("part/") and absf(t.origin.y-p.rise)<1.5
+			if not (road or ground or id.get_slice("/",0) in ["grass","pad","sidewalk","curb"]): continue
+			var local:=t.affine_inverse()*pos
+			if not UNIT_BOX.grow(0.002).has_point(local): continue
+			var center:=((Vector2(local.x,local.z)+Vector2.ONE*0.5)*span).round()
+			var margin:=span.min(Vector2.ONE*4)*0.5
+			center=center.clamp(margin,span-margin)
+			var cuts:Array=d.broken_props.get("cut/"+id,[])
+			if cuts.has([center.x,center.y]): return false
+			cuts.append([center.x,center.y])
+			d.removed_cells[id]=true
+			d.broken_props["cut/"+id]=cuts
+			_dirty[i]=true
+			if road:
+				var at:Vector3=hit.position
+				d.broken_props[id+"#"+str(cuts.size())]=[at.x,at.y,at.z]
+				nav.break_road(at)
+				events.road_segment_broken.emit(at)
+			_pool.burst(hit.position,p.batches[key][2*k+1])
+			events.cell_removed.emit(i,id)
+			drop.emit(hit.position,tags[k][1])
+			return true
+	return false
+
 func break_at(hit:Dictionary)->bool:
 	if sample_at(hit)==Color.TRANSPARENT: return false
 	_remember(hit.parcel)
@@ -258,6 +356,10 @@ func break_at(hit:Dictionary)->bool:
 		d.painted_cells.erase(hit.structural_id)
 		_dirty[hit.parcel]=true
 		return true
+	if _carve(hit,d): return true
+	if d.broken_props.has("cut/"+hit.structural_id):
+		_undo.pop_back()
+		return false
 	var g:=_graph(_parcel(hit.parcel),hit.structural_id,d)
 	_cut(hit.parcel,g,hit.structural_id,hit.position)
 	return true
@@ -401,7 +503,7 @@ func _patch(i:Vector2i,entry:Dictionary,touched:Dictionary)->void:
 			if not touched.has(id): continue
 			var pose:Transform3D=p.batches[key][2*j]
 			var tint:Color=p.batches[key][2*j+1]
-			if d.removed_cells.has(id):
+			if d.removed_cells.has(id) and not d.broken_props.has("cut/"+id):
 				deleted[id]=true
 				pose.basis=Basis.IDENTITY.scaled(Vector3.ZERO)
 			else:

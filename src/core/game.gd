@@ -279,6 +279,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F8:
 				hud.begin_sample()
 				return
+			KEY_F10:
+				if _loaded and not hud.menu:
+					add_child(preload("res://foundry/foundry_studio.gd").new())
+				return
 			KEY_F11:
 				var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)

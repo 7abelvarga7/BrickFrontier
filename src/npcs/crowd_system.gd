@@ -5,6 +5,8 @@ const Kit := preload("res://src/world/kit.gd")
 enum { CREW, OFFICE, PATROL, CASUAL, DOCK, TOURIST, RUNNER, READER, COFFEE }
 const JACKETS := ["f88024","33425c","214574","a83c48","206869","e8b54d","227e9c","775c8e","1b6562"]
 const CAPS := ["f6b623","4a3123","162c4c","40291c","d55332","d9d4af","562c20","c77346","4c2b24"]
+const FIGURE_SCALE := 0.62
+const SEAT_Y := 0.88 - 0.95 * FIGURE_SCALE
 const DARK := Color("202936")
 const FACES := [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD]
 const RANGE_SQUARED := 400.0*400.0
@@ -103,7 +105,7 @@ func _put(id:int,p:Vector3,fwd:Vector3,seed_id:int,eye:Vector3) -> void:
 	var mm:=batches[id]
 	var moving:=id<READER
 	var run:=id==RUNNER
-	mm.set_instance_transform(counts[id],Transform3D(Basis.looking_at(fwd),p))
+	mm.set_instance_transform(counts[id],Transform3D(Basis.looking_at(fwd).scaled(Vector3.ONE*FIGURE_SCALE),p))
 	mm.set_instance_custom_data(counts[id],Color(float(seed_id%61)*0.103,9.3 if run else 5.2,0.66 if run else (0.36 if moving else 0.0),1))
 	counts[id]+=1
 	total+=1
@@ -112,6 +114,7 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 	var start:=City.origin(i)
 	var district:=City.district(i)
 	var code:=i.x*347+i.y*109
+	var land_use:=Grade.use_for(i)
 	for side in 4:
 		var horizontal:=side%2==0
 		if i.x==9 and horizontal: continue
@@ -126,7 +129,7 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 			if slot==0:
 				if district==4: kind=CREW if side%2==0 else DOCK
 				elif district==0: kind=OFFICE if side%2==0 else PATROL
-				elif district==5: kind=RUNNER
+				elif land_use=="park": kind=RUNNER
 			var lo:float=[22,42,76][slot]
 			var hi:float=[39,57,98][slot]
 			if station:
@@ -143,16 +146,16 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 			var p:=a+fwd*(lo+pingpong(phase,span))
 			p.y+=Grade.offset(p.x,p.z)
 			_put(kind,p,fwd if phase<span else -fwd,serial,eye)
-	if Grade.use_for(i) not in ["lot","park"]: return
+	if land_use not in ["lot","park"]: return
 	var center:=start+Vector3(60,Grade.terrace(i)*1.2,60)
 	if center.distance_squared_to(eye)>180*180: return
-	if district==5:
+	if land_use=="park":
 		for s:int in [-1,1]:
 			var phase:=fposmod(clock*3.25+code+s*39,160)
 			_put(RUNNER,center+Vector3(pingpong(phase,80)-40,0.32,s*26),Vector3.RIGHT if phase<80 else Vector3.LEFT,code,eye)
-			_put(READER if s==1 else COFFEE,center+Vector3(24*s,0.31,22*s),Vector3.BACK*s,code,eye)
-	else:
-		var seat:=start+Vector3(19+17*(code%6),Grade.terrace(i)*1.2+0.03,10)
+			_put(READER if s==1 else COFFEE,center+Vector3(16*s,SEAT_Y,30*s),Vector3.FORWARD*s,code,eye)
+	elif i.y!=6:
+		var seat:=start+Vector3(24+14*(code%6),Grade.terrace(i)*1.2+SEAT_Y,16)
 		_put(READER if code%2==0 else COFFEE,seat,Vector3.FORWARD,code,eye)
 
 func step(delta:float,at:Vector3,night:float) -> void:
