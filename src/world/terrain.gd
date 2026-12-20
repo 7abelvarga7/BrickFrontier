@@ -20,6 +20,8 @@ const VEINS := [Ink.AZURE,Ink.BLUE,Ink.GOLD,Ink.VIOLET]
 const Foundations := preload("res://src/world/settlements/foundations.gd")
 const Biomes := preload("res://src/world/biome_defs/biomes.gd")
 const Field:=preload("res://foundry/terrain_field.gd")
+const Watershed:=preload("res://foundry/terra_watershed.gd")
+var _land:Watershed
 var field:Field
 var planet := 0
 var generation := 2
@@ -27,6 +29,7 @@ var _pads: Array[Rect2i] = []
 
 func set_seed(value: int) -> void:
 	_noise.seed = value
+	_land = null
 
 func _grade(x: int, z: int) -> float:
 	var distance := 16
@@ -78,10 +81,9 @@ func _height(x: int, z: int) -> int:
 	x &= mask
 	z &= mask
 	if field!=null: return GROUND+floori(field.height(x,z)/Grid.HEIGHT)
-	if generation>=2 and planet==0 and absi(z)>=840 and absi(z)<960 and absi(x-1200)<64:
+	if generation>=2 and planet==0 and absi(z)>=840 and absi(z)<=852 and absi(x-1200)<64:
 		var distance:=absf(x+1-Elevation.channel_center(z+1))
-		var channel:=Elevation.BED*(1-smoothstep(15,25,distance))
-		if distance<25: return GROUND+floori(channel*(1-smoothstep(864,960,absi(z)))/Grid.HEIGHT)
+		if distance<25: return GROUND+floori(Elevation.BED*(1-smoothstep(15,25,distance))/Grid.HEIGHT)
 	if generation>=2 and planet==0 and x>=48 and x<1872 and absi(z)<=852:
 		var i:=Elevation.index_at(x,z)
 		if not Elevation.GRID.has_point(i): return GROUND
@@ -93,11 +95,17 @@ func _height(x: int, z: int) -> int:
 		if i.x!=9 and not Rect2i(68+i.x*120,-832+i.y*120,104,104).has_point(Vector2i(x,z)):
 			clear=minf(0.25,maxf(0.0,amount))
 		return GROUND+floori((amount-clear)/1.2+0.0001)
-	if planet==0 and generation>=2 and z< -852 and z>= -980:
-		for exit_x:int in [600,1560]:
-			var road_x:=exit_x+12.0*(1.0-cos(clampf((-z-13-840)/96.0,0,1)*PI))
-			if absf(x-road_x)<10: return GROUND
 	var rim := smoothstep(39.0,74.0,Vector2(x,z).length())
+	if planet==0 and generation>=2:
+		if _land==null: _land=Watershed.new(_noise.seed)
+		var relief:=_land.courses(x,z)*_grade(x,z)*rim
+		if z< -852 and z>= -1010:
+			for exit_x:int in [600,1560]:
+				var road_x:=exit_x+12.0*(1.0-cos(clampf((-z-13-840)/96.0,0,1)*PI))
+				relief*=smoothstep(10,32,maxf(absf(x-road_x),-z-970))
+		if absi(z)>852 and absi(x-1200)<128:
+			relief=_land.river(x,z,relief)
+		return GROUND+clampi(roundi(relief),2-GROUND,Grid.LAYERS-12-GROUND)
 	var hills := _noise.get_noise_2d(x,z)
 	var level := 2.0+6.0*hills
 	match biome(x,z):
@@ -111,24 +119,7 @@ func _height(x: int, z: int) -> int:
 		2: level = 2+floorf(16*smoothstep(-0.1,0.2,hills))
 		3: level = 3+absf(hills)*17
 	if generation>=2:
-		if planet==0:
-			if x < -46 and (z < -25 or z>32 or x < -141):
-				level = -7.0 + hills*2
-				for center: Vector2 in [Vector2(-280,-230),Vector2(-410,-60),Vector2(-180,240),Vector2(-480,410)]:
-					level += 18.0*(1.0-smoothstep(26,80,center.distance_to(Vector2(x,z))))
-			elif x>1600 and z>840:
-				level=1+3*floorf(smoothstep(-0.25,0.22,hills)*5)
-			elif z>840 and x>50:
-				level = 3+floorf(smoothstep(-0.2,0.2,hills)*5)*3
-			elif x>1860 or z< -840:
-				level = 6+12*hills
 		level = Biomes.relief(planet,x,z,level,_noise)*_grade(x,z)
-		if planet==0:
-			var margin:=maxi(maxi(48-x,x-1872),absi(z)-852)
-			if margin>=0 and x>=-40 and absi(z)>152:
-				level*=smoothstep(0,82,margin)
-			if x< -46 and x> -150 and not (z<= -30 and z>= -110 and x>= -92 and x<= -62):
-				level*=smoothstep(46,114,-x)
 	return GROUND+roundi(rim*level)
 
 func _write(x: int, y: int, z: int, color: int) -> void:
@@ -150,15 +141,10 @@ func generate(edits: Dictionary) -> void:
 			var height := clampi(_height(mx,mz),1 if urban else 2,Grid.LAYERS-2 if urban else Grid.LAYERS-12)
 			top = maxi(top,height)
 			var region := biome(mx,mz)
-			if generation>=2 and planet==0:
-				if mx>=48 and mx<1872 and absi(mz)<=852:
-					region = MEADOW
-				elif mx>1600 and mz>840:
-					region = ALPINE
-				elif mz>840 and mx>50:
-					region = DUNES
-				elif mx>1860 or mz< -840:
-					region = WOOD
+			if urban:
+				region = MEADOW
+			elif planet==0 and generation>=2 and _land!=null:
+				region = _land.habitat(mx,mz,height)
 			var shade := _noise.get_noise_2d(mx*5,mz*5)
 			var turf := Ink.FERN if shade < -0.19 else (Ink.MOSS if shade > 0.28 else Ink.GRASS)
 			if region==DUNES or height<=10:
@@ -177,6 +163,8 @@ func generate(edits: Dictionary) -> void:
 					turf = Ink.AZURE if height==10 else Ink.BLUE
 				elif region==DUNES and height>20 and planet==0:
 					turf = Ink.CLAY
+				if planet==0 and not urban and _land!=null:
+					turf=Watershed.surface(region,height,_noise.get_noise_2d(mx*0.79,mz*0.79)+shade*0.27)
 				if planet==0 and absi(mx)<5 and absi(mz)<5:
 					turf = Ink.GRASS
 			if urban:
@@ -245,8 +233,11 @@ func _grove() -> void:
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)
 			var mask := ~3 if generation==1 else ~1
 			var region := biome(x & mask,z & mask)
-			if planet==0 and generation>=2 and (x>1872 or z< -852):
-				region = WOOD
+			if planet==0 and generation>=2 and _land!=null:
+				region=_land.habitat(x & mask,z & mask,y)
+				if region!=DUNES:
+					_wild(x,y,z,bits,region)
+					continue
 			if planet > 0:
 				if generation>=2 and planet==3 and y<=10:
 					if bits%3==0:
@@ -284,6 +275,68 @@ func _grove() -> void:
 				var petal: int = [Ink.GOLD,Ink.WHITE,Ink.RED,Ink.VIOLET][(bits >> 6) & 3]
 				_write(x,y,z,Ink.GREEN)
 				_write(x,y+1,z,petal)
+
+# Vegetation shares the packed page, shader, studs, occlusion and collision.
+# Test the whole root site from world samples so a tree crossing a page seam
+# takes exactly the same branch on both workers.
+func _wild(x:int,y:int,z:int,bits:int,region:int) -> void:
+	if y<9: return
+	var roll:=(bits>>12)%100
+	var patch:=_noise.get_noise_2d(x*0.49+128,z*0.49)
+	if region==COAST:
+		if roll<34 and patch>0.0:
+			_write(x,y,z,Ink.FERN)
+			_write(x,y+1,z,Ink.BARK if roll%2==0 else Ink.MOSS)
+			_write(x^1,y,z,Ink.MOSS)
+		return
+	if region==ALPINE and y>29:
+		if roll<23:
+			_write(x,y,z,Ink.STONE)
+			_write(x^1,y,z,Ink.SLATE)
+			_write(x,y+1,z,Ink.WHITE)
+		return
+	var density:= (68 if region==WOOD else (36 if region==ALPINE else 15))+roundi(patch*44)
+	if roll>=density:
+		if roll%3==0:
+			_write(x,y,z,Ink.FERN)
+			_write(x^1,y,z,Ink.GREEN)
+			_write(x,y,z^1,Ink.MOSS)
+			if patch>0:
+				var petal:int=[Ink.GOLD,Ink.WHITE,Ink.VIOLET,Ink.RED][(bits>>8)&3]
+				_write(x,y+1,z,petal)
+				_write(x^1,y+1,z,petal)
+		elif roll%7==0:
+			_write(x,y,z,Ink.STONE)
+			_write(x^1,y,z,Ink.SLATE)
+		return
+	for axis:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.UP]:
+		if absi(_height(x+axis.x*2,z+axis.y*2)-y)>2: return
+	if region==ALPINE or (z< -850 and roll%3!=0) or roll%5==1:
+		_fir(x,y,z,y>=25)
+		return
+	var willow:=y==11 and roll%2==0
+	var birch:=not willow and roll%4==0
+	var amber:=not willow and not birch and patch< -0.17
+	var trunk:=3+((bits>>9)%3)
+	var shade:=Ink.CRIMSON if amber else Ink.PINE
+	var leaf:=Ink.ORANGE if amber else (Ink.GRASS if birch else Ink.FERN)
+	var light:=Ink.GOLD if amber else (Ink.MOSS if roll%2==0 else Ink.GREEN)
+	for h in trunk:
+		_write(x,y+h,z,Ink.WHITE if birch and h%3!=0 else Ink.BARK)
+	var crown:=y+trunk
+	_disc(x,crown,z,1,shade)
+	_disc(x,crown+1,z,2,leaf)
+	_disc(x,crown+2,z,1,light)
+	for side:int in [-1,1]:
+		var dx:=2*side if bits&128 else 0
+		var dz:=0 if bits&128 else 2*side
+		_disc(x+dx,crown+int(side>0),z+dz,1,leaf if side<0 else light)
+		if willow:
+			for h in range(1,3):
+				_write(x+dx,crown-h,z+dz,Ink.MOSS)
+		elif roll%7==0:
+			_write(x+dx,crown-1,z+dz,Ink.RED)
+	if birch: _disc(x,crown+3,z,0,light)
 
 # All details go into the ordinary editable page mesh. Keep the lattice
 # decorations within three cells of their seed so the page halos agree.

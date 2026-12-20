@@ -16,7 +16,7 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Parse, regression suite and audit
         run: |
-          for target in --quit tests/run.gd tools/foundry_audit.gd tests/city_interaction.gd tests/studio.gd; do
+          for target in --quit tests/run.gd tools/foundry_audit.gd tests/city_interaction.gd tests/streetscape.gd tests/planet.gd tests/studio.gd; do
             args=(--quit)
             if [[ "$target" != --quit ]]; then args=(-s "$target" -- brick_city); fi
             timeout 300 godot --headless --path . "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/check.log" || exit 1

@@ -1,12 +1,12 @@
 extends RefCounted
 const Plan:=preload("res://world/bricksburg_plan.gd")
 const Organic:=preload("res://foundry/organic_foundry.gd")
+const WaterGarden:=preload("res://src/world/parks/water_garden.gd")
 const Flora:=preload("res://src/world/flora_library.gd")
 const CREAM:="eeddbc"
 const BRASS:="c9913d"
 const SLATE:="46576a"
 const COPPER:="16635a"
-const WATER:="49acbc"
 const SIDES:=[-1,1]
 
 static func _ground(p:RefCounted,at:Vector3)->Vector3:
@@ -21,7 +21,7 @@ static func build(p:RefCounted) -> void:
 	var quay:bool=p.index.x in [8,10]
 	var hill:bool=p.index.y<3
 	var plaza:bool=not central and not quay and not hill and id%3!=0
-	var fountain:bool=p.index==Vector2i(8,8) or (not hill and id%4<2)
+	var lake:bool=central or (not hill and (quay or id%4<2))
 	# Keep the west stair slot open across every LOD.
 	for side:int in SIDES:
 		var z:=60+side*28
@@ -37,7 +37,7 @@ static func build(p:RefCounted) -> void:
 			for leg:int in SIDES:
 				p.box(seat+Vector3(leg*2,-0.27,0),Vector3(0.35,0.58,1.4),SLATE,"trim")
 		if central or quay:
-			for u:int in [35,87]:
+			for u:int in [35,89]:
 				p.box(Vector3(u,0.22,z),Vector3(5,0.12,36),"caa36c","trim")
 	var hub:=_ground(p,Vector3(24,0,46 if id%2 else 74))
 	if p.index==Vector2i(8,8):
@@ -47,23 +47,32 @@ static func build(p:RefCounted) -> void:
 		_market(p,hub,id)
 	else:
 		for j in 3:
-			var grove:=hub+Vector3(11*j,0,0)
+			var grove:=hub+Vector3(8*j+(5 if j==2 else 0),0,0)
+			var grove_band:=AABB(grove-Vector3(3.9,0,3.9),Vector3(7.8,11,7.8))
+			if not p.nav.clear(grove_band):continue
+			p.nav.reserve("tree",grove_band)
 			Organic.build(p,"willow" if quay else "pine" if hill else "oak",grove+Vector3.UP*0.18,8+j,id+j)
 	var basin:=_ground(p,Vector3(78,0,42 if hub.z>60 else 78))
-	if fountain:
-		p.box(basin+Vector3.UP*0.21,Vector3(54,0.1,14),"205873","trim")
-		for k in 4:
-			var r:=12-k*3
-			p.box(basin+Vector3.UP*(k*1.35+0.54),Vector3(r,0.5,r),CREAM if k%2==0 else BRASS,"trim")
-			p.box(basin+Vector3.UP*(k*1.35+0.86),Vector3(r-1,0.14,r-1),WATER,"trim")
-		p.box(basin+Vector3.UP*2.7,Vector3(1,5.4,1),COPPER)
-		p.box(basin+Vector3.UP*5.7,Vector3.ONE,BRASS,"glow")
+	if lake:
+		WaterGarden.build(p,basin,id,central)
 	else:
 		for n in 5:
 			var rise:=0.76+(4-n)*0.45 if hill else 0.76
 			var bed:=basin+Vector3(n*9-18,0.17+rise*0.5,0)
-			p.box(bed,Vector3(7,rise,10),"744631","trim")
-			if p.lod<2: Organic.build(p,"cherry" if n%3==0 else "oak",bed+Vector3.UP*rise*0.5,7.6,n+id)
+			if not p.nav.clear(AABB(bed-Vector3(4,rise*0.5,5),Vector3(8,10,10))):continue
+			p.nav.reserve("parterre",AABB(bed-Vector3(4,rise*0.5,5),Vector3(8,10,10)))
+			p.box(bed,Vector3(7,rise,10),"9b846c" if hill else "744631","solid")
+			var top:=bed+Vector3.UP*rise*0.5
+			p.box(top,Vector3(7.2,0.22,10.2),CREAM,"trim")
+			p.box(top+Vector3.UP*0.13,Vector3(6.6,0.12,9.6),"508036","trim")
+			if n==2 and (plaza or hill):
+				WaterGarden.orrery(p,top+Vector3.UP*0.19,id)
+			elif p.lod<2:
+				var crop:String=["apple","cherry","birch","pine","oak"][posmod(id+n,5)]
+				Organic.build(p,crop,top+Vector3.UP*0.19,7.6,n+id)
+			if p.lod==0:
+				for side:int in SIDES:
+					Flora.flowers(p,top+Vector3(0,0.19,side*3.65),n+id+side)
 	if p.lod==2:return
 	for side:int in SIDES:
 		var z:=60+side*26
@@ -73,17 +82,17 @@ static func build(p:RefCounted) -> void:
 			var band:=AABB(tree-Vector3(3.7,0,3.7),Vector3(7.4,9,7.4))
 			if not p.nav.clear(band): continue
 			p.nav.reserve("tree",band)
-			var species:String=["oak","maple","pine","cherry","willow","oak"][posmod(i+id+side,6)]
+			var species:String=["oak","maple","pine","cherry","willow","birch","apple","oak"][posmod(i+id+side,8)]
 			Organic.build(p,species,tree,6.6+0.4*posmod(id+i,3),id+i+side)
 		if p.lod==1:continue
 		for i in 46:
 			var u:=15+i*2
 			p.box(Vector3(u,0.33,z+side*2.5),Vector3(1.95,0.05,0.8),CREAM if i%2 else SLATE,"trim")
-			var curve:=z+side*(8+5*sin(i*0.19+id))
-			p.box(Vector3(u,0.25+(i%2)*0.012,curve),Vector3(2,0.15,3.8),"c08858","trim")
+			var curve:=z+side*(5.6+1.6*sin(i*0.19+id))
+			p.box(Vector3(u,0.25+(i%2)*0.012,curve),Vector3(2,0.15,2.1),"c08858","trim")
 		for j in 6:
 			var base:=_ground(p,Vector3(19+16*j,0,z+side*3.7))
-			var band:=AABB(base-Vector3(1,0,1),Vector3(2,6,2))
+			var band:=AABB(base+Vector3(0,0,side)-Vector3(3,0,2),Vector3(6,6,4))
 			if absf(base.x-x)<7 or not p.nav.clear(band):continue
 			p.nav.reserve("lamp",band)
 			Flora.flowers(p,base+Vector3(0,0,side*2),id+j)
@@ -91,22 +100,6 @@ static func build(p:RefCounted) -> void:
 			p.box(base+Vector3.UP*4.9,Vector3(0.95,1.3,0.95),"ffdda4","glow")
 			p.box(base+Vector3.UP*5.66,Vector3(1.3,0.28,1.3),COPPER,"trim")
 			p.lights.append(base+Vector3.UP*4.9)
-	if p.lod!=0 or not fountain:return
-	p.lights.append(basin+Vector3.UP*5.7)
-	for j in 8:
-		var u:=Vector3.RIGHT.rotated(Vector3.UP,j*PI/4)
-		for k in 3:
-			p.box(basin+u*(0.8+1.45*k)+Vector3.UP*(4.1-1.35*k),Vector3(0.34,1.8,0.34),WATER,"glass")
-		var duck:=basin+Vector3(-23+j*6,0.62,-4+posmod(j*7+id,8))
-		if absf(duck.x-x)<5:continue
-		p.box(duck,Vector3(1.3,0.62,0.8),CREAM,"trim")
-		p.box(duck+Vector3(0.46,0.56,0),Vector3.ONE*0.64,COPPER,"trim")
-		p.box(duck+Vector3(0.94,0.51,0),Vector3(0.52,0.17,0.43),"fea326","trim")
-		p.box(duck+Vector3(1.4,-0.29,1.2),Vector3(2.5,0.8,2.5),"739936","studded")
-	for j in 12:
-		var reed:=basin+Vector3(-23+j*4,1,-7 if j%2 else 7)
-		p.box(reed,Vector3(0.23,1.7,0.23),"779441","trim")
-		p.box(reed+Vector3.UP,Vector3(0.4,0.69,0.4),"844628","trim")
 
 static func _gazebo(p:RefCounted,a:Vector3) -> void:
 	var shade:=COPPER
@@ -180,6 +173,8 @@ static func _quay(p:RefCounted)->void:
 				for k:int in SIDES:
 					p.box(bank+Vector3(-side*9,-5.7,k*1.7),Vector3(0.62,13.2,0.62),SLATE)
 				_landing(p,bank,side)
+			elif j==64 and p.index.y not in [6,7,8]:
+				_rescue(p,bank,side)
 			elif j in [28,76]:
 				var seat:=bank+Vector3(side*1.35,1.02,0)
 				p.box(seat,Vector3(1.3,0.32,4),"965932","trim")
@@ -222,3 +217,18 @@ static func _landing(p:RefCounted,bank:Vector3,side:int)->void:
 		p.box(a+Vector3(k*0.49-1.47,2.78,0),Vector3(0.49,0.2,3.44),dye if k%2==0 else CREAM,"trim")
 	for k in 9:
 		p.box(bank+Vector3(-side*(k+1),0.398,0),Vector3(0.08,0.046,3.9),"66412d","trim")
+
+# Painted life ring and an iron access ladder on the water side of the rail.
+static func _rescue(p:RefCounted,bank:Vector3,side:int)->void:
+	var ring:=bank+Vector3(side*0.34,1.21,0)
+	var last:=ring+Vector3.UP*0.67
+	for j in 12:
+		var next:=ring+Vector3.UP.rotated(Vector3.RIGHT,(j+1)*PI/6)*0.67
+		p.beam(last,next,0.22,CREAM if j%3==0 else "ea5425")
+		last=next
+	for edge:int in SIDES:
+		var hand:=bank+Vector3(-side*0.93,0,edge*0.68)
+		p.box(hand+Vector3.DOWN*0.61,Vector3(0.19,3.8,0.19),SLATE,"trim")
+		p.box(hand+Vector3(side*0.48,1.2,0),Vector3(1.09,0.19,0.19),SLATE,"trim")
+	for j in 5:
+		p.box(bank+Vector3(-side*0.93,0.28-j*0.51,0),Vector3(0.16,0.14,1.37),BRASS,"trim")

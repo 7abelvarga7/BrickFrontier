@@ -8,6 +8,7 @@ const Jade:="155e50"
 const Stone:="846955"
 
 static func build(p:RefCounted)->void:
+	if p.index in [p.Plan.MAIN_SQUARE,p.Plan.OCTAN_HQ]: return
 	match p.meta.use:
 		"market": _market(p)
 		"bluff": _bluff(p)

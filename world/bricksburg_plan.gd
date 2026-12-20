@@ -14,6 +14,8 @@ const CENTRAL_PARK:=Rect2i(1020,0,120,360)
 const RIVER:=Rect2i(1140,-840,120,1680)
 const BLUFF:=Vector2i(6,2)
 const FOUNTAIN:=Vector2i(3,10)
+const MAIN_SQUARE:=Vector2i(5,7)
+const OCTAN_HQ:=Vector2i(6,7)
 const MARKET:=Vector2i(4,10)
 const WATER:=-1.86
 const BED:=-12.0
@@ -148,6 +150,9 @@ static func classify(x:float,z:float) -> String:
 		if bank < 10: return "road"
 		return "park"
 	if edge<9.5 and district(i)!=District.PARK and i not in PASS and absf(terrace(i)*COURSE-offset(x,z))>1.0: return "retaining_wall"
+	if i==MAIN_SQUARE and p.y<70:
+		if p.distance_to(Vector2(60,40))<9: return "water"
+		return "plaza"
 	match use_for(i):
 		"bluff","park": return "park"
 		"fountain":

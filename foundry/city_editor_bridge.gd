@@ -388,8 +388,8 @@ func _carve(hit:Dictionary,d:Dictionary)->bool:
 			cuts.append([center.x,center.y])
 			d.broken_props["cut/"+id]=cuts
 			_dirty[i]=true
+			if road or ground: _clip_markings(p,d,t,center)
 			if road:
-				_clip_markings(p,d,t,center)
 				var at:=C.origin(i)+t*Vector3(center.x/span.x-0.5,0.5,center.y/span.y-0.5)
 				d.broken_props[id+"#"+str(cuts.size())]=[at.x,at.y,at.z]
 				nav.break_road(at)

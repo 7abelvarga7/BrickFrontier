@@ -10,12 +10,19 @@ const CATALOGS:=[
 	preload("res://data/hero_blueprints/residential/catalog.gd"),
 	preload("res://data/hero_blueprints/hillside/catalog.gd"),
 	Industry,null,Industry,preload("res://data/hero_blueprints/cape_space/catalog.gd")]
+const Facades:=preload("res://data/hero_blueprints/neighborhood.gd")
 const STEEL := "364652"
 const GLASS := "97c6d3"
 const GREEN := "325c46"
 const SIDES := [-1,1]
 
 static func build(p: RefCounted) -> void:
+	if p.index in [p.Plan.MAIN_SQUARE,p.Plan.OCTAN_HQ]:
+		preload("res://world/civic_landmarks.gd").build(p)
+		if p.lod<2:
+			var seat:int=(p.index.x*347+p.index.y*109)%6
+			_bench(p,Vector3(24+14*seat,0.04,16))
+		return
 	if p.index in [Vector2i(3,10),Vector2i(4,10)]: return
 	var seed_id: int = p.index.x*31+p.index.y*53+int(p.meta.variant)*8
 	if p.district==5:
@@ -23,7 +30,9 @@ static func build(p: RefCounted) -> void:
 		return
 	var catalog:Script=CATALOGS[p.district]
 	var entries:Array=catalog.entries()
+	# Preserve the legacy rotation in unmodified slots so saved damage still matches.
 	var count:=4 if p.district==7 else entries.size()
+	var additions:=Facades.houses(p.district)
 	var n:=4 if p.district in [1,2] else 2
 	var highway:bool=p.index.y==6
 	for row in 2:
@@ -32,7 +41,14 @@ static func build(p: RefCounted) -> void:
 			var slot:=row*n+i
 			var index:int=(p.index.x*3+p.index.y*7+slot)%count
 			if catalog==Industry and index==6 and slot!=0: index=(index+1+slot)%6
-			var hero:=Mutator.mutate(entries[index],p.index,slot)
+			var source:Dictionary=entries[index]
+			if not additions.is_empty() and posmod(slot+seed_id,3)==0:
+				source=additions[posmod(p.index.x+2*p.index.y+floori(slot/3.0),additions.size())]
+			var hero:=Mutator.mutate(source,p.index,slot)
+			if hero.get("bespoke",false):
+				hero.wing=false
+				hero.attachment=0
+				hero.roof=source.roof
 			var at:=Vector3(14+(i+0.5)*92.0/n,0.04,z)
 			var width:=29 if p.district==3 else (40 if n==2 else 19)
 			# Keep the surveyed centres and side alleys. Corners carry the taller street wall.
@@ -52,7 +68,12 @@ static func build(p: RefCounted) -> void:
 			p.nav.reserve("building",AABB(at-Vector3(size.x,0,size.z)*0.5,size))
 			var first_sign:int=p.signs.size()
 			Kit.build(p,hero,at,size)
-			catalog.detail(p,hero,at,size)
+			if hero.get("bespoke",false):
+				Facades.house_detail(p,hero,at,size)
+			else:
+				catalog.detail(p,hero,at,size)
+			if p.lod==0 and row==1 and not highway:
+				Facades.south(p,hero,at,size)
 			for j in range(first_sign,p.signs.size()):
 				Mutator.fit_sign(p.signs[j])
 			p.tag("")
@@ -66,6 +87,7 @@ static func _reserve(p:RefCounted,kind:String,at:Vector3,size:Vector3)->bool:
 	return true
 
 static func _street(p:RefCounted,seed_id:int)->void:
+	if p.lod==0: Facades.promenade(p,seed_id)
 	var seat_index:int=(p.index.x*347+p.index.y*109)%6
 	for i in 6:
 		var curb:=Vector3(24+i*14,0.04,16)

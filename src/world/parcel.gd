@@ -94,6 +94,7 @@ func _emit()->void:
 		preload("res://world/civic_spaces.gd").build(self)
 		if meta.use not in ["bluff","market","fountain"]:
 			preload("res://src/world/architecture.gd").build(self)
+			preload("res://world/street_collection.gd").build(self)
 		for j in range(first,lights.size()):
 			lights[j].y+=rise
 
