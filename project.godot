@@ -44,3 +44,23 @@ u_snow_cover={
 "type": "float",
 "value": 0.0
 }
+u_abs_gloss={
+"type": "float",
+"value": 1.0
+}
+u_stud_detail={
+"type": "float",
+"value": 1.0
+}
+u_window_glow={
+"type": "float",
+"value": 1.0
+}
+u_atmosphere={
+"type": "float",
+"value": 1.0
+}
+u_sun_strength={
+"type": "float",
+"value": 1.0
+}

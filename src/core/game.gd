@@ -78,6 +78,7 @@ func _ready() -> void:
 	hud.reflections.connect(func(enabled: bool) -> void: sky_env.ssr_enabled = enabled)
 	hud.restart.connect(_renderer)
 	apply_preset(1)
+	preload("res://foundry/foundry_studio.gd").restore(self)
 	if "--resume-renderer" in OS.get_cmdline_user_args():
 		load_world("renderer_resume")
 	_menu(false)
@@ -214,6 +215,8 @@ func _process(delta: float) -> void:
 			hud.notice = bench.caption
 			message_time = 1.0
 		climate.step(delta,player.position,sun,sky_env,skyline,port)
+		if world.get_meta("road_weather",-1)!=climate.weather:
+			world.set_meta("road_weather",climate.weather)
 		message_time -= delta
 		if message_time<=0:
 			hud.notice = ""
@@ -1050,7 +1053,7 @@ func _input(event: InputEvent) -> void:
 		elif hud.tailoring:
 			_pad_key({JOY_BUTTON_A:KEY_1,JOY_BUTTON_X:KEY_2,JOY_BUTTON_Y:KEY_3,JOY_BUTTON_LEFT_SHOULDER:KEY_4,JOY_BUTTON_RIGHT_SHOULDER:KEY_5}.get(button,0))
 	elif button==JOY_BUTTON_START:
-		_pad_key(KEY_ESCAPE)
+		_pad_key(KEY_F10 if Pad.held(JOY_BUTTON_BACK) else KEY_ESCAPE)
 	elif rail.editing:
 		_pad_key(Pad.TRACK.get(button,0))
 	elif rail.driving:
@@ -1092,6 +1095,8 @@ func _pad_step(dt: float) -> void:
 		pad_direction = dir
 		return
 	var look := Pad.look()*minf(dt,0.05)
+	if builder.visible and not aboard and not rail.driving and Pad.held(JOY_BUTTON_BACK):
+		look*=0.35
 	if aboard or rail.driving:
 		ship_yaw -= look.x*3.1
 		ship_pitch = clampf(ship_pitch-look.y*2.35,-1.36,0.52)
@@ -1100,7 +1105,7 @@ func _pad_step(dt: float) -> void:
 	if not Pad.active:
 		return
 	if builder.visible and Pad.held(JOY_BUTTON_BACK):
-		hud.pad_hint = "A  Scan    B  View    X  Craft    Y  Outfit    D-pad  Switch / Save / Load / Codex"
+		hud.pad_hint = "A  Scan    B  View    X  Craft    Y  Outfit    RS  Fine aim   Start  Studio   D-pad  Switch / Save / Load / Codex"
 	elif rail.driving:
 		hud.pad_hint = "RT  Drive    LT  Brake    X  Whistle    A  Switch    Y  Exit"
 	elif rail.editing:

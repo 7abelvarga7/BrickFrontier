@@ -16,13 +16,21 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Parse, regression suite and audit
         run: |
-          for target in --quit tests/run.gd tools/foundry_audit.gd; do
+          for target in --quit tests/run.gd tools/foundry_audit.gd tests/city_interaction.gd tests/studio.gd; do
             args=(--quit)
             if [[ "$target" != --quit ]]; then args=(-s "$target" -- brick_city); fi
             timeout 300 godot --headless --path . "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/check.log" || exit 1
             if grep -Eq 'SCRIPT ERROR|Parse Error|FAIL|^ERROR:' "$RUNNER_TEMP/check.log"; then exit 1; fi
           done
         shell: bash
+      - name: Check shader compilation and graphics controls
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          timeout 180 xvfb-run -a godot --audio-driver Dummy --rendering-method gl_compatibility \
+            --resolution 640x360 --path . --script tests/studio.gd 2>&1 | tee "$RUNNER_TEMP/graphics.log"
+          if grep -Eq 'SHADER ERROR|SCRIPT ERROR|Shader compilation failed|^ERROR:' "$RUNNER_TEMP/graphics.log"; then exit 1; fi
       - name: Render reference views on manual runs
         if: github.event_name == 'workflow_dispatch'
         run: |

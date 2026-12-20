@@ -91,6 +91,28 @@ func restore_block(i:Vector2i)->bool:
 
 # Replay local stud cuts against the immutable slab, including its grade.
 # Only centers are persisted. Geometry, picks and collider fragments share poses.
+func is_paint_strip(t:Transform3D,id:String)->bool:
+	return t.basis.y.length()<0.035 and (id.begins_with("road/_") or (id.begins_with("part/trim/") and is_equal_approx(t.basis.y.length(),0.022)))
+
+# Lane dashes and crosswalks have independent IDs. Project the same hole
+# into each thin strip so an edit cannot leave an unpickable floating line.
+func _clip_markings(p:RefCounted,d:Dictionary,slab:Transform3D,center:Vector2)->void:
+	var span:=Vector2(slab.basis.x.length(),slab.basis.z.length())
+	var top:=slab*Vector3(center.x/span.x-0.5,0.5,center.y/span.y-0.5)
+	var tags:Array=p.tags.get("brick",[])
+	for j in tags.size():
+		var id:String=tags[j][0]
+		var t:Transform3D=p.batches.brick[2*j]
+		if not is_paint_strip(t,id) or absf(t.origin.y-top.y)>3.0: continue
+		var b:=t*UNIT_BOX
+		if b.end.x<=top.x-2 or b.position.x>=top.x+2 or b.end.z<=top.z-2 or b.position.z>=top.z+2: continue
+		var local:=t.affine_inverse()*top
+		if absf(local.y*t.basis.y.length())>0.08: continue
+		var uv:=[(local.x+0.5)*t.basis.x.length(),(local.z+0.5)*t.basis.z.length()]
+		var cuts:Array=d.broken_props.get("cut/"+id,[])
+		if not cuts.has(uv): cuts.append(uv)
+		d.broken_props["cut/"+id]=cuts
+
 func _fragments(t:Transform3D,cuts:Array)->Array[Transform3D]:
 	var span:=Vector2(t.basis.x.length(),t.basis.z.length())
 	var rects:Array[Rect2]=[Rect2(Vector2.ZERO,span)]
@@ -136,6 +158,7 @@ func _legacy_cuts(p:RefCounted,d:Dictionary)->void:
 				d.removed_cells.erase(id)
 				d.broken_props[id+"#1"]=point
 				d.broken_props["cut/"+id]=[[center.x,center.y]]
+				_clip_markings(p,d,t,center)
 				changed=true
 	if changed: _refresh_nav()
 
@@ -283,6 +306,7 @@ func paint_at(hit:Dictionary,color:Color)->bool:
 func _graph(p:RefCounted,id:String,d:Dictionary)->Graph:
 	var g:=Graph.new()
 	var prefix:=id.get_slice("/",0)
+	var pane:=id.ends_with("/glass") and "/column_" in id
 	var total:=0.0
 	var columns:Dictionary={}
 	for key:String in p.tags:
@@ -290,9 +314,10 @@ func _graph(p:RefCounted,id:String,d:Dictionary)->Graph:
 		for j in tags.size():
 			var tag:Array=tags[j]
 			var name_id:String=tag[0]
-			if prefix=="part" and name_id!=id: continue
+			if (prefix=="part" or pane) and name_id!=id: continue
 			if name_id.get_slice("/",0)!=prefix: continue
 			var t:Transform3D=p.batches[key][j*2]
+			if key=="stud": t=t.scaled_local(Vector3(0.6,0.16,0.6))
 			var box:=t*UNIT_BOX
 			if not g.nodes.has(name_id):
 				g.add(name_id,box,0.0,tag[2],tag[3],0.0,tag[1],[])
@@ -322,6 +347,10 @@ func _graph(p:RefCounted,id:String,d:Dictionary)->Graph:
 			elif name_id!=prefix+"/trunk_root":
 				g.link(name_id,prefix+"/trunk_root")
 			continue
+		if name_id.ends_with("/glass") and "/column_" in name_id:
+			# Window trim hangs on its own bay, never braces adjacent floors.
+			g.link(name_id,name_id.trim_suffix("/glass"))
+			continue
 		var b:AABB=n.aabb.grow(0.16)
 		for y in range(floori(b.position.y/4),floori(b.end.y/4)+1):
 			if not layers.has(y): layers[y]=[]
@@ -346,23 +375,26 @@ func _carve(hit:Dictionary,d:Dictionary)->bool:
 			var span:=Vector2(t.basis.x.length(),t.basis.z.length())
 			if maxf(span.x,span.y)<=6 or t.basis.y.length()>2.4: continue
 			if absf(t.basis.y.normalized().y)<0.95: continue
-			var road:bool=tags[k][1]=="road" or key=="road" or id.begins_with("road/")
+			var road:=key=="road" or id.begins_with("road/road_") or id.begins_with("bridge/bridge_")
+			var curb:=id.begins_with("road/curb_")
 			var ground:=id.begins_with("part/") and absf(t.origin.y-p.rise)<1.5
-			if not (road or ground or id.get_slice("/",0) in ["grass","pad","sidewalk","curb"]): continue
+			if not (road or curb or ground or id.get_slice("/",0) in ["grass","pad","sidewalk","curb"]): continue
 			var local:=t.affine_inverse()*pos
 			if not UNIT_BOX.grow(0.002).has_point(local): continue
 			var center:=_cut_center(t,local)
 			var cuts:Array=d.broken_props.get("cut/"+id,[])
 			if cuts.has([center.x,center.y]): return false
+			_remember(i)
 			cuts.append([center.x,center.y])
 			d.broken_props["cut/"+id]=cuts
 			_dirty[i]=true
 			if road:
-				var at:Vector3=hit.position
+				_clip_markings(p,d,t,center)
+				var at:=C.origin(i)+t*Vector3(center.x/span.x-0.5,0.5,center.y/span.y-0.5)
 				d.broken_props[id+"#"+str(cuts.size())]=[at.x,at.y,at.z]
 				nav.break_road(at)
 				events.road_segment_broken.emit(at)
-			_pool.burst(hit.position,p.batches[key][2*k+1])
+			_pool.burst(hit.position,p.batches[key][2*k+1],12,hit.get("surface",Vector3.UP))
 			events.cell_removed.emit(i,id)
 			drop.emit(hit.position,tags[k][1])
 			return true
@@ -370,18 +402,19 @@ func _carve(hit:Dictionary,d:Dictionary)->bool:
 
 func break_at(hit:Dictionary)->bool:
 	if sample_at(hit)==Color.TRANSPARENT: return false
-	_remember(hit.parcel)
 	var d:=delta.chunk(hit.parcel)
 	if d.settled_rubble.has(hit.structural_id):
+		_remember(hit.parcel)
 		d.settled_rubble.erase(hit.structural_id)
 		d.painted_cells.erase(hit.structural_id)
 		_dirty[hit.parcel]=true
 		return true
 	if _carve(hit,d): return true
 	if d.broken_props.has("cut/"+hit.structural_id):
-		_undo.pop_back()
 		return false
 	var g:=_graph(_parcel(hit.parcel),hit.structural_id,d)
+	if not g.nodes.has(hit.structural_id): return false
+	_remember(hit.parcel)
 	_cut(hit.parcel,g,hit.structural_id,hit.position)
 	return true
 
@@ -419,7 +452,7 @@ func _damage(i:Vector2i,id:String,n:Dictionary,at:Vector3)->void:
 	_touch(i,id)
 	events.cell_removed.emit(i,id)
 	var kind:String=(id+" "+n.material_class).to_lower()
-	if "road" in kind or "bridge" in kind or "rail" in kind:
+	if n.material_class in ["road","bridge","rail"] and not id.begins_with("road/curb_") and not id.begins_with("road/_"):
 		d.broken_props[id]=[at.x,at.y,at.z]
 		nav.break_road(at)
 		# A single cut can remove a long sloping deck. Close its full span at
@@ -550,7 +583,7 @@ func _patch(i:Vector2i,entry:Dictionary,touched:Dictionary)->void:
 
 # Each island owns one physics body. Bound shape count independently of
 # decoration density and retain the original local poses through fracture.
-func _spawn(i:Vector2i,refs:Array,frame:Transform3D,depth:int)->void:
+func _spawn(i:Vector2i,refs:Array,frame:Transform3D,depth:int,velocity:=Vector3.ZERO,spin:=Vector3(0.13,0.04,-0.12))->void:
 	var box:AABB=refs[0][0]*UNIT_BOX
 	for ref:Array in refs: box=box.merge(ref[0]*UNIT_BOX)
 	# A building-sized merged body can envelop the player or jam in adjacent lots.
@@ -559,8 +592,8 @@ func _spawn(i:Vector2i,refs:Array,frame:Transform3D,depth:int)->void:
 		var axis:=box.size.max_axis_index()
 		refs.sort_custom(func(a:Array,b:Array)->bool: return a[0].origin[axis]<b[0].origin[axis])
 		var mid:=refs.size()>>1
-		_spawn(i,refs.slice(0,mid),frame,depth)
-		_spawn(i,refs.slice(mid),frame,depth)
+		_spawn(i,refs.slice(0,mid),frame,depth,velocity,spin)
+		_spawn(i,refs.slice(mid),frame,depth,velocity,spin)
 		return
 	var pivot:=box.get_center()
 	if box.size[box.size.max_axis_index()]>12:
@@ -571,11 +604,16 @@ func _spawn(i:Vector2i,refs:Array,frame:Transform3D,depth:int)->void:
 		return
 	var body:=RigidBody3D.new()
 	body.transform=frame*Transform3D(Basis.IDENTITY,pivot)
-	body.mass=clampf(box.get_volume(),1,5000)
+	var volume:=0.0
+	for ref:Array in refs:
+		var pose:Transform3D=ref[0]
+		volume+=absf(pose.basis.determinant())
+	body.mass=clampf(volume,1,5000)
+	body.linear_velocity=velocity+spin.cross(body.position-frame.origin) if depth>0 else velocity
 	body.contact_monitor=true
 	body.max_contacts_reported=4
 	body.continuous_cd=true
-	body.angular_velocity=Vector3(0.13,0.04,-0.12)
+	body.angular_velocity=spin
 	var batches:Dictionary={}
 	var hulls:Dictionary={}
 	for ref:Array in refs:
@@ -627,8 +665,11 @@ func _physics_process(dt:float)->void:
 				_falling.erase(item)
 				body.queue_free()
 				var mid:=refs.size()>>1
-				_spawn(item.i,refs.slice(0,mid),frame,item.depth+1)
-				_spawn(item.i,refs.slice(mid),frame,item.depth+1)
+				# Carry the parent's velocity field through a split.
+				var spin:=body.angular_velocity
+				var velocity:=body.linear_velocity+spin.cross(frame.origin-body.position)
+				_spawn(item.i,refs.slice(0,mid),frame,item.depth+1,velocity,spin)
+				_spawn(item.i,refs.slice(mid),frame,item.depth+1,velocity,spin)
 				continue
 		item.speed=speed
 		item.still=item.still+dt if body.sleeping or (speed<0.15 and body.angular_velocity.length()<0.15) else 0.0

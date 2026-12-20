@@ -45,6 +45,48 @@ static func _court(p:RefCounted)->void:
 			else:
 				p.box(a+Vector3.UP*0.68,Vector3(14,1.36,2.4),Jade,"trim")
 				if p.lod==0: Flora.flowers(p,a+Vector3.UP*1.36,variant+j)
+		# Alternate reading terraces, pocket cafés and flower walks. Keep the
+		# centre clear for the stair approach and the pedestrian through route.
+		if p.lod!=0:continue
+		for j in 3:
+			var start:=Vector3(34+24*j,0.165,z)
+			var space:=AABB(start-Vector3(3.9,0,1.85),Vector3(7.8,4.6,3.7))
+			if not p.nav.clear(space):continue
+			p.nav.reserve("terrace",space)
+			match posmod(variant+j+side+p.index.x,3):
+				0: _patio(p,start,side,variant+j)
+				1: _pergola(p,start,side)
+				2: Flora.flowers(p,start,j+variant)
+
+static func _patio(p:RefCounted,a:Vector3,side:int,seed_id:int)->void:
+	var shade:String=["b83732","e68a26","207179","2c629a"][posmod(seed_id,4)]
+	p.box(a+Vector3.UP*1.59,Vector3(0.16,3.18,0.16),Timber)
+	p.box(a+Vector3.UP*1.07,Vector3(2.4,0.18,1.65),"efcf98","trim")
+	for hand:int in [-1,1]:
+		var chair:=a+Vector3(hand*1.84,0,0)
+		p.box(chair+Vector3.UP*0.33,Vector3(0.48,0.66,0.64),Timber,"trim")
+		p.box(chair+Vector3.UP*0.73,Vector3(1.07,0.16,1.2),shade,"trim")
+		p.box(chair+Vector3(hand*0.48,1.09,0),Vector3(0.17,0.87,1.2),shade,"trim")
+		p.box(a+Vector3(hand*0.71,1.37,side*0.22),Vector3(0.33,0.43,0.33),"fff1bd","trim")
+	for strip in 7:
+		var column:=strip-3
+		var point:=a+Vector3(column*0.59,3.25-absf(column)*0.155,0)
+		var dye:=shade if strip%2==0 else "ffebc9"
+		p.box(point,Vector3(0.59,0.225,3.42),dye,"trim")
+		p.box(point+Vector3(0,-0.18,-side*1.63),Vector3(0.56,0.28,0.16),dye,"trim")
+	p.box(a+Vector3.UP*3.48,Vector3(0.26,0.29,0.26),Brass,"trim")
+
+static func _pergola(p:RefCounted,a:Vector3,side:int)->void:
+	for hand:int in [-1,1]:
+		p.box(a+Vector3(hand*3,1.78,side),Vector3(0.34,3.56,0.42),Timber)
+		p.box(a+Vector3(hand*3,3.46,0),Vector3(0.4,0.32,3.25),Timber,"trim")
+		p.box(a+Vector3(hand*1.7,0.34,0),Vector3(0.34,0.68,1.25),Stone,"trim")
+	p.box(a+Vector3.UP*0.77,Vector3(4.93,0.2,1.47),"ad6837","trim")
+	p.box(a+Vector3(0,1.21,side*0.66),Vector3(4.93,1.02,0.18),Timber,"trim")
+	for j in 5:
+		p.box(a+Vector3(0,3.72,j*0.69-1.38),Vector3(7.2,0.25,0.33),Timber,"trim")
+		p.box(a+Vector3(j*1.28-2.56,3.95+0.12*(j%2),side*0.68),Vector3(1.48,0.55,1.7),Jade if j%2 else "577c34","trim")
+		if j%2==0:p.box(a+Vector3(j*1.28-2.56,3.67,-side*0.28),Vector3(0.38,1.12,0.49),"be558d","trim")
 
 static func _market(p:RefCounted)->void:
 	for side:int in [-1,1]:
@@ -64,6 +106,12 @@ static func _market(p:RefCounted)->void:
 					p.box(a+Vector3(0,4.79,k*2-3),Vector3(8,0.08,1),"f5d399","trim")
 					p.box(a+Vector3(-2*side,2.45,k*1.4-2),Vector3(1,0.5,1.2),Brass if k%2 else "ba3021","trim")
 				p.lights.append(a+Vector3(-3*side,4,0))
+				if p.lod==0:
+					for k in 6:
+						var shelf:=a+Vector3(-side*2.05,2.76,k*0.87-2.18)
+						p.box(shelf,Vector3(0.97,0.31,0.84),["bd3223","eb9e28","69a542","824179"][(j+k)%4],"trim")
+						p.box(a+Vector3(-side*3.84,4.14,k*1.48-3.7),Vector3(0.26,0.51,1.42),tint if k%2 else "f5d399","trim")
+					p.box(a+Vector3(-3*side,3.95,0),Vector3(0.73,0.69,0.73),"ffc56d","glow")
 		for j in 4:
 			Flora.tree(p,Vector3(60+side*(14+10*j),0.05,60-side*49),j+1)
 

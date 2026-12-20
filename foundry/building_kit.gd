@@ -125,16 +125,22 @@ static func recess_window_bay(p:RefCounted,at:Vector3,width:float,height:float,h
 
 static func _shop(p:RefCounted,front:Vector3,w:float,h:Dictionary)->void:
 	var width:=minf(w-2,16)
-	var accent:String=h.palette[2]
+	var accent:String=h.get("enamel",h.get("accent",h.palette[2]))
 	var caption:String=h.get("sign",h.title)
 	proud_sign_frame(p,front,caption,width,accent)
 	var at:=front+Vector3(0,4.05,-1.15)
 	_slot(p,Sockets.Kind.AWNING_SLOT,at,Vector3(width,0.86,2.3),"awning")
-	for j in 15:
-		var stripe:=at+Vector3((j-7)*width/15,0,0)
-		var color:=accent if j%2==0 else CREAM
-		p.shape("wedge",stripe,Vector3(width/15,0.86,2.3),color,"trim")
-		p.box(stripe+Vector3(0,-0.30,-1.075),Vector3(width/15,0.26,0.15),color,"trim")
+	if h.has("ad"):
+		# Tower catalog provides a projecting portico around the main doorway.
+		p.box(at+Vector3.UP*0.19,Vector3(width,0.31,2.3),STEEL,"trim")
+		p.box(at+Vector3.FORWARD*1.08,Vector3(width,0.12,0.2),accent,"glow")
+	else:
+		var panels:=11 if h.get("flip",1)==1 else 15
+		for j in panels:
+			var stripe:=at+Vector3(((j+0.5)/panels-0.5)*width,0,0)
+			var color:=accent if j%2==0 else CREAM
+			p.shape("wedge",stripe,Vector3(width/panels,0.86,2.3),color,"trim")
+			p.box(stripe+Vector3(0,-0.30,-1.075),Vector3(width/panels,0.26,0.15),color,"trim")
 	_slot(p,Sockets.Kind.LIGHT_MOUNT,at,Vector3(0.4,0.2,0.4))
 	p.lights.append(at+Vector3.FORWARD*0.6)
 	for i in 3:
@@ -170,6 +176,13 @@ static func build(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3)->void:
 			_shop(p,front,size.x,h)
 		else:
 			p.lights.append(front+Vector3(0,3,-1))
+		if h.has("corner"):
+			p.tag(id+"cornice","stone")
+			_street_wall(p,h,center,size)
+			var side:int=h.corner
+			if side!=0 and h.get("storefront",true) and p.lod==0:
+				p.tag(id+"corner_shop","steel")
+				_corner_shop(p,h,center,size,side)
 		if not h.get("marquee",false) and size.y>10 and h.get("attachment",0)==1:
 			p.tag(id+"balcony","steel")
 			_balcony(p,front+Vector3(size.x*0.24*h.get("flip",1),7.65,0),h)
@@ -189,6 +202,84 @@ static func build(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3)->void:
 		p.tag(id+"roof","steel",false,true)
 		_roof(p,h,top,size)
 	p.tag("")
+
+# Continuous piers keep upper-storey detail independent of the number of floors.
+static func _street_wall(p:RefCounted,h:Dictionary,c:Vector3,s:Vector3)->void:
+	var stone:String=h.palette[1]
+	var tile:String=h.palette[2]
+	var front:=c+Vector3.FORWARD*s.z*0.5
+	var top:=c+Vector3.UP*s.y
+	var cornice:=top+Vector3.DOWN*0.46
+	p.box(cornice,Vector3(s.x+0.93,0.36,s.z+0.92),stone,"trim")
+	p.box(cornice+Vector3.DOWN*0.31,Vector3(s.x+0.68,0.24,s.z+0.65),tile,"trim")
+	if s.y<10.0:return
+	var highrise:bool=h.has("ad")
+	var bays:=ceili(s.x/8.0)
+	var glass:String=["436b83","386277","587987"][int(h.get("mullions",1))-1]
+	var rise:=s.y-7.5
+	for side:int in SIDES:
+		p.tag(h.id+":"+str(c)+"/pilaster_%d"%side,"stone")
+		# Ribs on exposed flanks break up the full-width window strips.
+		for j in range(-2,3):
+			var rib:=c+Vector3(side*(s.x*0.5+0.24),6.6+rise*0.5,s.z*j*0.168)
+			p.box(rib,Vector3(0.34,rise,0.46),stone if j%2==0 else tile,"trim")
+		if highrise and h.style not in ["faceted","deco"]:
+			var blade:=front+Vector3(side*(s.x*0.5-1.42),6.6+rise*0.5,-0.42)
+			p.box(blade,Vector3(1.14,rise,1.08),stone,"trim")
+			p.box(blade+Vector3.FORWARD*0.59,Vector3(0.39,rise,0.18),tile,"trim")
+	if p.lod>0:return
+	p.tag(h.id+":"+str(c)+"/transoms","glass")
+	# Transoms in the former blank band above the shops. Leave space for marquees.
+	if not h.get("marquee",false):
+		for j in bays:
+			var at:=front+Vector3(((j+0.5)/bays-0.5)*s.x,8.05,-0.19)
+			var width:=s.x/bays-1.57
+			p.box(at,Vector3(width,1.97,0.23),glass,"trim")
+			p.box(at+Vector3.UP*1.07,Vector3(width+0.6,0.23,0.86),stone,"trim")
+			p.box(at+Vector3.FORWARD*0.18,Vector3(0.19,1.97,0.2),stone,"trim")
+	p.tag(h.id+":"+str(c)+"/pilasters","stone")
+	if highrise:
+		for j in range(1,bays):
+			var shaft:=front+Vector3((float(j)/bays-0.5)*s.x,6.6+rise*0.5,-0.44)
+			p.box(shaft,Vector3(0.38,rise,0.39),tile,"trim")
+		return
+	if h.get("attachment",0)==1:return
+	for j in range(1,bays):
+		var pier:=front+Vector3((float(j)/bays-0.5)*s.x,6.6+rise*0.5,-0.32)
+		p.box(pier,Vector3(0.58,rise,0.56),stone,"trim")
+		for height:float in [6.8,s.y-1.28]:
+			p.box(Vector3(pier.x,c.y+height,pier.z),Vector3(1.18,0.43,0.88),tile,"trim")
+
+static func _corner_shop(p:RefCounted,h:Dictionary,c:Vector3,s:Vector3,side:int)->void:
+	var face:=c+Vector3.RIGHT*side*s.x*0.5
+	var paint:String=h.get("enamel",h.get("accent",h.palette[2]))
+	var enamel:String=h.palette[1]
+	var yaw:=side*PI/2
+	var basis:=Basis(Vector3.UP,yaw)
+	var wall:=Transform3D(basis,face)
+	var sign_at:=wall*Vector3(0,5.48,0.52)
+	var sign_size:=Vector3(13.4,1.62,0.64)
+	var space:=AABB(face+Vector3(side*0.94,0,0)-Vector3(0.94,0,11.8),Vector3(1.88,6.4,23.6))
+	if not p.nav.clear(space): return
+	p.nav.reserve("corner_shop",space)
+	p.sockets.append(Sockets.socket(Sockets.Kind.SIGN_SLOT,Transform3D(basis,sign_at),sign_size))
+	p.box(sign_at,sign_size,STEEL,"trim",yaw)
+	var text:String=h.get("sign",h.title)
+	p.sign(sign_at+basis.z*0.42,text,minf(12.1,0.78*text.length()),yaw)
+	for k:int in SIDES:
+		p.box(sign_at+Vector3.UP*k*0.72,Vector3(13.65,0.12,0.72),paint,"glow",yaw)
+	p.tag(h.id+":"+str(c)+"/corner_shop/glass","glass")
+	for j in range(-2,3):
+		var bay:=wall*Vector3(j*4.58,1.97,0.31)
+		p.box(bay,Vector3(4.44,3.54,0.22),STEEL,"trim",yaw)
+		p.box(bay+basis.z*0.17,Vector3(4.1,3.12,0.18),"ffcd81" if j==0 else "76b5c3","glass",yaw)
+		p.box(bay+basis.z*0.32,Vector3(0.16,3.26,0.29),enamel,"trim",yaw)
+		p.box(bay+Vector3.UP*1.01+basis.z*0.33,Vector3(4.22,0.13,0.24),enamel,"trim",yaw)
+		if j!=0:
+			p.box(bay+Vector3.DOWN*1.54+basis.z*0.22,Vector3(4.4,0.7,0.7),enamel,"trim",yaw)
+		var hood:=wall*Vector3(j*4.58,4.14,0.93)
+		p.box(hood,Vector3(4.56,0.42,1.84),paint if j%2 else enamel,"trim",yaw)
+		p.box(hood+basis.z*0.87+Vector3.DOWN*0.24,Vector3(4.56,0.22,0.14),STEEL,"trim",yaw)
 
 static func _bays(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3,id:String)->void:
 	var body:=AABB(center-Vector3(size.x,0,size.z)*0.5,size)
@@ -229,12 +320,15 @@ static func _bays(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3,id:Strin
 					else:
 						p.box(at+Vector3.FORWARD*0.08,Vector3(bay.size.x-0.8,thick-0.5,0.16),edge,"window")
 				elif j==nz-1:
+					p.tag(name_id+"/glass","glass")
 					p.box(Vector3(bay.get_center().x,y,body.end.z+0.08),Vector3(bay.size.x-0.35,thick-0.7,0.16),tint,"window")
 		p.tag(key+"slab","concrete",false,true)
 		var depth:=size.z-0.02 if level==0 else size.z+0.46
 		p.box(Vector3(center.x,floor_box.end.y-0.18,center.z),Vector3(size.x+0.46,0.36,depth),edge)
 		for side:int in SIDES:
+			p.tag(key+"side_%d/glass"%side,"glass")
 			p.box(center+Vector3(side*(size.x*0.5+0.08),y-center.y,0),Vector3(0.16,thick-0.85,size.z-1),tint,"window")
+			p.tag(key+"pilaster_%d"%side,"stone")
 			for end:int in SIDES:
 				var corner:=Vector3(center.x+side*(size.x/2-0.3),y,center.z+end*(size.z/2-0.25))
 				p.box(corner,Vector3(1,thick,1.1),edge,"trim")
@@ -250,7 +344,17 @@ static func _roof(p:RefCounted,h:Dictionary,at:Vector3,size:Vector3)->void:
 	var d:=size.z+0.7
 	_slot(p,Sockets.Kind.ROOF_SLOT,at,Vector3(w,6,d))
 	p.box(at+Vector3.UP*0.2,Vector3(w,0.4,d),tile,"trim")
-	if p.lod==2: return
+	if p.lod==2:
+		# Preserve the roof silhouette across the coarse skyline transition.
+		if h.roof in ["hip","mansard","pagoda","gable","sawtooth"]:
+			p.box(at+Vector3.UP*2.08,Vector3(w*0.79,3.4,d*0.8),tile,"trim")
+		elif h.roof=="dome":
+			p.box(at+Vector3.UP*3.1,Vector3(w*0.47,5.5,d*0.47),tile,"trim")
+		return
+	if h.has("corner") and h.roof=="flat" and not h.get("custom_crown",false):
+		for side:int in SIDES:
+			p.box(at+Vector3(0,0.89,side*(d*0.5-0.23)),Vector3(w,1.02,0.46),trim,"trim")
+			p.box(at+Vector3(side*(w*0.5-0.23),0.89,0),Vector3(0.46,1.02,d-0.92),tile,"trim")
 	if p.lod==0:
 		for i in int(w/2):
 			p.box(at+Vector3(i*2-w*0.5+1,-0.35,-d/2),Vector3(0.56,0.7,0.57),trim,"trim")

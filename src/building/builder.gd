@@ -150,22 +150,10 @@ func label() -> String:
 func _anchor(dimensions:=Vector3i.ONE) -> Vector3i:
 	if not target.city.is_empty():
 		var extent := Vector3(dimensions)*Grid.UNIT
-		var normal: Vector3 = target.city.get("surface",Vector3(target.normal))
-		var half := extent*0.5
-		var center: Vector3 = target.city.position+normal*(half.dot(normal.abs())+0.01)
-		# Snap the lower corner once, using the contact plane, not the
-		# containing terrain course. Preview and world.insert share this anchor.
-		var anchor := Vector3i(((center-half)/Grid.UNIT).round())
-		if normal.y>0.95:
-			if kind<=2 and size_id in [4,7] and not Input.is_physical_key_pressed(KEY_ALT):
-				anchor.x=floori(target.city.position.x/dimensions.x)*dimensions.x
-				anchor.z=floori(target.city.position.z/dimensions.z)*dimensions.z
-			var delta: Vector3 = Vector3(anchor)*Grid.UNIT+half-target.city.position
-			var rise: float = (absf(normal.x)*half.x+absf(normal.z)*half.z-delta.x*normal.x-delta.z*normal.z)/normal.y
-			var plane:float=target.city.position.y+rise+0.006
-			anchor.y=roundi(plane/Grid.UNIT.y)
-			# Retain the fractional contact plane in the saved part and its mesh.
-			candidate.seat_y=plane-anchor.y*Grid.UNIT.y
+		var anchor := Vector3i(((target.city.position+Vector3(target.normal)*extent*0.5-extent*0.5)/Grid.UNIT).round())
+		if target.normal.y>0 and kind<=2 and size_id in [4,7] and not Input.is_physical_key_pressed(KEY_ALT):
+			anchor.x=floori(target.city.position.x/dimensions.x)*dimensions.x
+			anchor.z=floori(target.city.position.z/dimensions.z)*dimensions.z
 		return anchor
 	var cell := target.cell+target.normal
 	for axis in 3:
@@ -198,9 +186,37 @@ func _anchor(dimensions:=Vector3i.ONE) -> Vector3i:
 		cell.y = snap.y
 	return cell
 
+# Preserve sub-cell contacts on any face without changing the saved grid key.
+func _seat(part:Dictionary)->void:
+	var axis:=target.normal.abs().max_axis_index()
+	var offset:=Vector3.ZERO
+	var box:=Parts.bounds(part)
+	if not target.city.is_empty():
+		var n:Vector3=target.city.get("surface",Vector3(target.normal))
+		var d:Vector3=box.get_center()-target.city.position
+		var correction:float=(n.abs().dot(box.size)*0.5+0.006-n.dot(d))/n[axis]
+		var steps:=roundi(correction/Grid.UNIT[axis])
+		var anchor:Vector3i=part.at
+		anchor[axis]+=steps
+		part.at=anchor
+		offset[axis]=correction-steps*Grid.UNIT[axis]
+	elif world.occupied.has(target.cell):
+		var support:Dictionary=world.parts[world.occupied[target.cell]]
+		offset=Parts.offset(support)
+		var parent:=Parts.bounds(support).intersection(AABB(Vector3(target.cell)*Grid.UNIT+offset,Grid.UNIT))
+		offset[axis]=parent.end[axis]-box.position[axis] if target.normal[axis]>0 else parent.position[axis]-box.end[axis]
+	Parts.set_offset(part,offset)
+
 func aim() -> void:
 	var view := player.camera.global_transform
-	target = Ray.cast(view.origin,-view.basis.z,REACH,world.base_plate,true)
+	target = Ray.cast(view.origin,-view.basis.z,REACH,world.terrain_plate,true)
+	var piece:=world.pick_part(view.origin,-view.basis.z,target.distance if target else REACH)
+	if not piece.is_empty():
+		target=Ray.Hit.new()
+		target.cell=piece.cell
+		target.distance=piece.distance
+		target.id=piece.id
+		target.normal=piece.normal
 	if world.city_pick.is_valid() and view.origin.x+REACH>=46:
 		var reach := REACH
 		if target:
@@ -220,9 +236,7 @@ func aim() -> void:
 		return
 	candidate = Parts.make(Vector3i.ZERO,kind,size_id,turn,slot)
 	candidate.at=_anchor(candidate.extent)
-	if target.city.is_empty() and world.occupied.has(target.cell):
-		var support:Dictionary=world.parts[world.occupied[target.cell]]
-		if support.has("seat_y"): candidate.seat_y=support.seat_y
+	_seat(candidate)
 	valid = true
 	if painting:
 		if not target.city.is_empty():
@@ -234,11 +248,10 @@ func aim() -> void:
 			valid=false
 			return
 	else:
-		var exact:Vector3=(candidate.turn*candidate.dims as Vector3).abs()
-		var box:=AABB(Parts.center(candidate)-exact*0.5,exact).grow(-0.002)
-		if world.vehicle_overlap(box): valid=false
+		var box:=Parts.bounds(candidate).grow(-0.002)
+		if world.vehicle_overlap(box) or world.overlaps_neighbor(candidate): valid=false
 		for cell in Parts.footprint_cells(candidate):
-			if cell.y<0 or cell.y>=Grid.LAYERS*3 or world.plate(cell)!=0 or player.occupies_plate(cell):
+			if cell.y<0 or cell.y>=Grid.LAYERS*3 or world.plate(cell)!=0 or player.occupies_plate(cell,Parts.offset(candidate)):
 				valid = false
 				break
 	_material.set_shader_parameter("tint",Ink.COLORS[slot].lightened(0.28) if valid else Color("ff2548"))
@@ -308,7 +321,7 @@ func _apply(change: Dictionary, forward: bool) -> bool:
 	var part: Dictionary = change.part
 	if forward == change.placed:
 		for cell in Parts.footprint_cells(part):
-			if player.occupies_plate(cell):
+			if player.occupies_plate(cell,Parts.offset(part)):
 				return false
 		return world.insert(part)
 	if world.landmark_protected and world.is_landmark(part.at):
@@ -405,10 +418,12 @@ func paste() -> bool:
 	if not target or clipboard.is_empty():
 		return false
 	var group: Array = []
+	var origin:=_anchor()
+	var shift:=Parts.offset(candidate)-Parts.offset(clipboard[0])
 	for p: Dictionary in clipboard:
 		var item := p.duplicate()
-		item.at += _anchor()
-		if candidate.has("seat_y"): item.seat_y=candidate.seat_y
+		item.at += origin
+		Parts.set_offset(item,Parts.offset(p)+shift)
 		group.append(item)
 	var change := {"group":group}
 	if not _apply(change,true):

@@ -79,6 +79,21 @@ func _run()->void:
 		check(game.city.pick_ray(pos,Vector3.DOWN,8).get("structural_id","")!=hit.structural_id,"legacy hole")
 		check(game.city.pick_ray(pos+Vector3.BACK*-6,Vector3.DOWN,8).get("structural_id","")==hit.structural_id,"legacy road survives outside hole")
 		editor.restore_block(hit.parcel)
+		await process_frame
+		await process_frame
+	var dash:=Vector3(938,30,0)
+	var road:=game.city.pick_ray(dash,Vector3.DOWN,12)
+	check(str(road.get("structural_id","")).begins_with("road/road_"),"lane paint targets deck")
+	if not road.is_empty():
+		check(editor.break_at(road),"local cut at lane stripe")
+		await process_frame
+		await process_frame
+		check(game.city.pick_ray(dash,Vector3.DOWN,12).get("structural_id","")!=road.structural_id,"cut under marking")
+		check(game.city.pick_ray(dash+Vector3.RIGHT*6,Vector3.DOWN,12).get("structural_id","")==road.structural_id,"nearby deck intact")
+		check(editor.undo(),"restore deck")
+		await process_frame
+		await process_frame
+		check(game.city.pick_ray(dash,Vector3.DOWN,12).get("structural_id","")==road.structural_id,"restored stripe")
 	var traffic:=game.city.traffic
 	var road_box:=AABB(Vector3(905,26,2),Vector3(2,2,4))
 	traffic.nearby.append(road_box)

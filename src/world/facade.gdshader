@@ -22,7 +22,10 @@ void fragment() {
 	vec2 cell = floor(uv);
 	float face = floor((wall.x > wall.z ? world_pos.x : world_pos.z)*0.5);
 	float slot=fract(52.982*fract(dot(cell,vec2(0.06711,0.00584))+face*0.017));
-	float occupied=step(0.50,slot);
+	float occupied=step(0.46,slot);
+	// Stabilize subpixel lamps with mean occupancy instead of point flashes.
+	float distant=smoothstep(0.09,0.37,max(aa.x,aa.y));
+	occupied=mix(occupied,0.54,distant);
 	vec2 tile=vec2(mod(floor(slot*4.),2.),floor(slot*2.));
 	vec2 local=fract(uv);
 	vec2 gradx=dFdx(uv)*0.5;
@@ -44,7 +47,17 @@ void fragment() {
 	float rim = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
 	float daylight = (1.0-u_night_glow)*(0.65+0.35*noon);
 	ALBEDO = weather_color(ALBEDO + glass * daylight * vec3(0.08,0.21,0.32)*(0.65+rim),up);
-	SPECULAR = 0.4 + glass*0.42;
-	ROUGHNESS = weather_finish(0.30 - glass * 0.18,up);
-	EMISSION = bulb * smoothstep(0.04,0.93,max(night,u_night_glow)) * glass * occupied * room_light;
+	// Thin mullions, floor lintels and warm/cool interior glass, using
+	// the same filtered volume as the parallax atlas.
+	float jamb=1.0-smoothstep(0.009,0.018+aa.x,edge.x);
+	float lintel=1.0-smoothstep(0.013,0.022+aa.y,abs(edge.y-0.21));
+	float frame=max(jamb,lintel*0.55)*(1.0-smoothstep(0.01,0.075,max(aa.x,aa.y)));
+	float film=glass*(1.0-0.81*frame);
+	vec3 sky_reflection=vec3(0.22,0.37,0.48)*smoothstep(-0.2,0.9,-ray.y);
+	ALBEDO += film*daylight*sky_reflection*(0.17+rim*0.43);
+	ALBEDO *= 1.0-0.30*glass*frame;
+	bulb=mix(bulb,vec3(1.23,0.84,0.58),distant);
+	SPECULAR = 0.36 + film*0.42;
+	ROUGHNESS = weather_finish(0.30 - film * (0.17-0.10*distant),up);
+	EMISSION = bulb * smoothstep(0.04,0.93,max(night,u_night_glow)) * film * occupied * room_light * u_window_glow;
 }

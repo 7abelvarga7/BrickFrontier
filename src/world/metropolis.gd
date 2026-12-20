@@ -105,8 +105,7 @@ func _ready() -> void:
 	stud_mesh=studs
 	materials.brick=brick
 	var glow:=ShaderMaterial.new()
-	glow.shader=Shader.new()
-	glow.shader.code="shader_type spatial; uniform float night; void fragment(){ ALBEDO=COLOR.rgb; EMISSION=COLOR.rgb*(0.1+night*2.1); }"
+	glow.shader=preload("res://src/world/glow.gdshader")
 	materials.glow=glow
 	for k:String in ["glass","facade"]:
 		var m:=ShaderMaterial.new()
@@ -262,7 +261,12 @@ func _install(p:Parcel) -> void:
 		for j in mm.instance_count:
 			mm.set_instance_transform(j,data[2*j])
 			mm.set_instance_color(j,data[2*j+1])
-			if p.lod==0: _index_pick(data[2*j],i,p.tags[batch][j][0],entry)
+			if p.lod==0:
+				var pose:Transform3D=data[2*j]
+				var id:String=p.tags[batch][j][0]
+				if kind=="brick" and editor.is_paint_strip(pose,id): continue
+				if kind=="stud": pose=pose.scaled_local(Vector3(0.60,0.16,0.60))
+				_index_pick(pose,i,id,entry)
 		var mesh:=MultiMeshInstance3D.new()
 		mesh.multimesh=mm
 		if kind=="stud": mesh.visibility_range_end=110

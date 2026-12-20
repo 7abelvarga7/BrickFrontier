@@ -260,6 +260,9 @@ func plate(cell: Vector3i) -> int:
 func base_plate(cell:Vector3i)->int:
 	if occupied.has(cell):
 		return parts[occupied[cell]].color
+	return terrain_plate(cell)
+
+func terrain_plate(cell:Vector3i)->int:
 	if absi(cell.x)>22 or absi(cell.z)>28 or cell.y<Terrain.GROUND*3 or cell.y>Terrain.GROUND*3+25:
 		return block(Grid.base(cell))
 	var point := (Vector3(cell)+Vector3.ONE*0.5)*Grid.UNIT
@@ -267,6 +270,47 @@ func base_plate(cell:Vector3i)->int:
 		if bounds.has_point(point):
 			return 255
 	return block(Grid.base(cell))
+
+# Trace shifted solids in their physical location. Sampling at half a plate
+# and visiting the adjacent cells catches seams without scanning whole pages.
+func pick_part(from:Vector3,dir:Vector3,reach:float)->Dictionary:
+	var result:Dictionary={}
+	if occupied.is_empty() or reach<=0.0: return result
+	var seen:Dictionary={}
+	var finish:=from+dir*reach
+	var last:=Vector3i.MAX
+	for step in ceili(reach/0.2)+1:
+		if step*0.2>reach+0.2: break
+		var cell:=Grid.plate_at(from+dir*(step*0.2))
+		if cell==last: continue
+		last=cell
+		for x in range(cell.x-1,cell.x+2):
+			for z in range(cell.z-1,cell.z+2):
+				for y in range(cell.y-1,cell.y+2):
+					var key:=Vector3i(x,y,z)
+					if not occupied.has(key): continue
+					var at:Vector3i=occupied[key]
+					var part:Dictionary=parts[at]
+					var masked:bool=part.kind in [6,20,21]
+					var token:=key if masked else at
+					if seen.has(token): continue
+					seen[token]=true
+					var box:=Parts.bounds(part)
+					if masked: box=box.intersection(AABB(Vector3(key)*Grid.UNIT+Parts.offset(part),Grid.UNIT))
+					if not box.has_volume(): continue
+					var hit:Variant=box.intersects_segment(from,finish)
+					if hit==null: continue
+					var point:Vector3=hit
+					var axis:=((point-box.get_center())/box.size).abs().max_axis_index()
+					var normal:=Vector3i.ZERO
+					normal[axis]=1 if point[axis]>box.get_center()[axis] else -1
+					var selected:=Grid.plate_at(point-Parts.offset(part)-Vector3(normal)*0.001)
+					selected=selected.clamp(at,at+part.extent-Vector3i.ONE)
+					if masked: selected=key
+					reach=from.distance_to(point)
+					finish=point
+					result={"cell":selected,"distance":reach,"normal":normal,"id":part.color}
+	return result
 
 func solid(cell: Vector3i) -> int:
 	if occupied.has(cell) and parts[occupied[cell]].get("open",false):
@@ -281,9 +325,8 @@ func toggle_door(cell: Vector3i, player: Node3D) -> bool:
 	if part.kind!=9 or Parts.center(part).distance_to(player.position)>6:
 		return false
 	if part.get("open",false):
-		var body := AABB(player.position+Vector3(-0.36,0,-0.36),Vector3(0.72,3.45,0.72))
-		if body.intersects(AABB(Vector3(at)*Grid.UNIT,Vector3(part.extent)*Grid.UNIT)):
-			return false
+		for piece:Vector3i in Parts.footprint_cells(part):
+			if player.occupies_plate(piece,Parts.offset(part)): return false
 	part.open = not part.get("open",false)
 	_index_part(at)
 	return true
@@ -297,10 +340,28 @@ func vehicle_overlap(box:AABB)->bool:
 			if box.intersects(other): return true
 	return false
 
+func overlaps_neighbor(part:Dictionary)->bool:
+	if occupied.is_empty() or part.kind in [6,20,21]: return false
+	var box:=Parts.bounds(part).grow(-0.002)
+	var lo:Vector3i=part.at-Vector3i.ONE
+	var hi:Vector3i=part.at+part.extent
+	var seen:Dictionary={}
+	for x in range(lo.x,hi.x+1):
+		for z in range(lo.z,hi.z+1):
+			for y in range(lo.y,hi.y+1):
+				var cell:=Vector3i(x,y,z)
+				if not occupied.has(cell): continue
+				var at:Vector3i=occupied[cell]
+				if seen.has(at): continue
+				seen[at]=true
+				var other:Dictionary=parts[at]
+				if other.kind not in [6,20,21] and box.intersects(Parts.bounds(other)): return true
+	return false
+
 func insert(part: Dictionary) -> bool:
 	var size:Vector3=(part.turn*part.dims as Vector3).abs()
 	if vehicle_overlap(AABB(Parts.center(part)-size*0.5,size).grow(-0.002)): return false
-	if parts.has(part.at):
+	if parts.has(part.at) or overlaps_neighbor(part):
 		return false
 	var cells := Parts.footprint_cells(part)
 	for cell in cells:

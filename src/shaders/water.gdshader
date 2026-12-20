@@ -31,7 +31,9 @@ void fragment() {
 	float foam=river?1.-smoothstep(0.1,1.7,abs(bank-2.+ripple.x*0.32)):0.;
 	ALBEDO = mix(tint,vec3(0.03,0.105,0.2),rim)+0.23*foam;
 	ALBEDO += vec3(0.04,0.13,0.14)*dot(lip,lip);
-	ROUGHNESS=0.54+wind*0.09;
-	SPECULAR=0.14;
+	// Tinted Fresnel on clear tiles, with broader highlights in rain.
+	ROUGHNESS=0.24+wind*0.16+(1.-detail)*0.11;
+	SPECULAR=0.43;
+	ALBEDO+=vec3(0.025,0.107,0.12)*rim;
 	ALPHA=0.79+0.18*rim;
 }

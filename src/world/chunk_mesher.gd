@@ -53,6 +53,7 @@ static func _adapt(record: Dictionary, origin: Vector3i) -> Dictionary:
 	var info := Catalog.get_part(record.part_id)
 	var part := Parts.make(origin+_vector(record.at),info.kind,info.size,Coords.basis(record.rotation),record.color_id)
 	var state: Dictionary = record.get("state",{})
+	Parts.set_offset(part,Parts.offset(state))
 	if state.get("open",false):
 		part.open = true
 	return part
@@ -88,19 +89,19 @@ static func compile(data: Dictionary) -> Dictionary:
 		if part.get("open",false):
 			continue
 		var full: bool = part.kind in [0,1,2,14,18,32]
+		var lift:=Parts.offset(part)
 		for cell in cells:
-			var lift:float=part.get("seat_y",0.0)
-			if is_zero_approx(lift):
+			if lift==Vector3.ZERO:
 				solid[cell-base] = true
 			else:
 				if not shifted.has(lift): shifted[lift]={}
 				shifted[lift][cell-base]=true
-			if full:
+			if full and lift==Vector3.ZERO:
 				opaque[cell] = true
 	for i in pieces.size():
 		var part := pieces[i]
 		var open: bool = part.get("open",false)
-		if not open and _buried(masks[i],opaque):
+		if not open and Parts.offset(part)==Vector3.ZERO and _buried(masks[i],opaque):
 			hidden += 1
 			continue
 		var id := Catalog.legacy_id(part.kind,part.size)
@@ -111,9 +112,9 @@ static func compile(data: Dictionary) -> Dictionary:
 		var xf := Transform3D(part.turn,Parts.center(part)-Vector3(base)*Grid.UNIT)
 		instances[id].append([xf,palette[part.color]])
 	var boxes:=Collider.merge(solid)
-	for lift:float in shifted:
+	for lift:Vector3 in shifted:
 		for box:AABB in Collider.merge(shifted[lift]):
-			box.position.y+=lift
+			box.position+=lift
 			boxes.append(box)
 	return {"page":page,"planet":data.get("planet",0),"revision":data.get("revision",0),
 		"boxes":boxes,"instances":instances,"hidden":hidden}

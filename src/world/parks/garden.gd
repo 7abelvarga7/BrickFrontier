@@ -162,25 +162,63 @@ static func _quay(p:RefCounted)->void:
 	for side:int in SIDES:
 		for j in range(8,112,4):
 			var z:float=origin.y+j
-			var x0:float=Plan.channel_center(z)+side*Plan.channel_radius(z)-origin.x
-			var x1:float=Plan.channel_center(z+4)+side*Plan.channel_radius(z+4)-origin.x
+			var x0:=clampf(Plan.channel_center(z)+side*(Plan.channel_radius(z)+1)-origin.x,17,103)-side*2.7
+			var x1:=clampf(Plan.channel_center(z+4)+side*(Plan.channel_radius(z+4)+1)-origin.x,17,103)-side*2.7
 			if minf(x0,x1)<10 or maxf(x0,x1)>110: continue
 			var angle:=atan2(x1-x0,4)
 			var span:=Vector2(x1-x0,4).length()
 			var bank:=Vector3((x0+x1)*0.5,0,j+2)
 			p.box(bank+Vector3.DOWN*1.48,Vector3(1.4,3.3,span+0.35),SLATE,"solid",angle)
-			p.box(bank+Vector3(side*1.35,0.24,0),Vector3(4.2,0.16,span+0.12),CREAM,"trim",angle)
+			p.box(bank+Vector3(side*0.02,0.39,0),Vector3(0.68,0.08,span+0.12),CREAM,"trim",angle)
 			if p.lod!=0:continue
 			var pier:bool=j==48 and (side<0)==(p.index.y%2==0)
 			if not pier:
-				p.box(bank+Vector3.UP*0.95,Vector3(0.23,1.3,0.23),COPPER,"trim")
+				p.box(bank+Vector3.UP*0.98,Vector3(0.23,1.3,0.23),COPPER,"trim")
 				p.box(bank+Vector3.UP*1.54,Vector3(0.18,0.16,span+0.1),BRASS,"trim",angle)
 			if pier:
-				p.box(bank+Vector3(-side*5,0.12,0),Vector3(11,0.4,4),"955934","studded")
+				p.box(bank+Vector3(-side*5,0.18,0),Vector3(11,0.4,4),"955934","solid")
 				for k:int in SIDES:
-					p.box(bank+Vector3(-side*9,-1.7,k*1.7),Vector3(0.62,5.5,0.62),SLATE)
+					p.box(bank+Vector3(-side*9,-5.7,k*1.7),Vector3(0.62,13.2,0.62),SLATE)
+				_landing(p,bank,side)
 			elif j in [28,76]:
-				var seat:=bank+Vector3(side*2.7,0.72,0)
+				var seat:=bank+Vector3(side*1.35,1.02,0)
 				p.box(seat,Vector3(1.3,0.32,4),"965932","trim")
 				p.box(seat+Vector3(side*0.59,0.63,0),Vector3(0.18,1.28,4),"965932","trim")
-				for k:int in SIDES: p.box(seat+Vector3(0,-0.3,k*1.6),Vector3(1,0.45,0.24),SLATE,"trim")
+				for k:int in SIDES: p.box(seat+Vector3(0,-0.4,k*1.6),Vector3(1,0.5,0.24),SLATE,"trim")
+
+			elif j in [16,40,56,88,104]:
+				var column:=bank+Vector3(side*0.64,0.38,0)
+				p.box(column+Vector3.UP*1.96,Vector3(0.21,3.92,0.21),SLATE)
+				p.box(column+Vector3.UP*3.96,Vector3(0.84,0.14,0.84),BRASS,"trim")
+				p.box(column+Vector3.UP*4.44,Vector3(0.69,0.87,0.69),"ffe7b0","glow")
+				p.box(column+Vector3.UP*4.95,Vector3(0.96,0.22,0.96),COPPER,"trim")
+				if j%16==8:p.lights.append(column+Vector3.UP*4.44)
+			elif j%12==0:
+				# Hanging flower baskets leave the whole walkway unobstructed.
+				var bed:=bank+Vector3(-side*0.39,1.26,0)
+				p.box(bed,Vector3(0.78,0.39,2.52),"844735","trim",angle)
+				p.box(bed+Vector3.UP*0.27,Vector3(0.86,0.3,2.64),"38723b","trim",angle)
+				for k in 4:
+					var petal:=bed+Vector3.BACK.rotated(Vector3.UP,angle)*(k*0.59-0.88)
+					p.box(petal+Vector3.UP*(0.46+k%2*0.07),Vector3(0.87,1.6,0.87),"fcc633" if k%2 else "ed6382","stud")
+
+# Moored launches stay on the bank side of the animated barge route.
+static func _landing(p:RefCounted,bank:Vector3,side:int)->void:
+	var dye:String=["a53625","df9e16","23568c",COPPER][p.index.y%4]
+	var a:=bank+Vector3(-side*12.7,Plan.WATER,0)
+	p.box(a+Vector3.UP*0.1,Vector3(3.12,0.75,6.52),dye,"trim")
+	p.box(a+Vector3.UP*0.51,Vector3(3.36,0.22,6.8),CREAM,"trim")
+	p.box(a+Vector3.UP*0.64,Vector3(2.84,0.1,6.3),"865632","trim")
+	for hand:int in SIDES:
+		p.box(a+Vector3(hand*1.52,0.86,0),Vector3(0.22,0.53,6.55),dye,"trim")
+		p.box(a+Vector3(0,0.88,hand*3.19),Vector3(2.94,0.55,0.26),dye,"trim")
+		p.box(a+Vector3(0,0.94,hand*2.12),Vector3(2.8,0.47,0.68),CREAM,"trim")
+		var post:=bank+Vector3(-side*9,0.94,hand*1.7)
+		p.box(post,Vector3(0.77,0.2,0.77),BRASS,"trim")
+		p.beam(post,a+Vector3(side*1.53,1.04,hand*2.83),0.08,CREAM)
+		for edge:int in SIDES:
+			p.box(a+Vector3(hand*1.32,1.69,edge*1.24),Vector3(0.12,2.08,0.12),SLATE,"trim")
+	for k in 7:
+		p.box(a+Vector3(k*0.49-1.47,2.78,0),Vector3(0.49,0.2,3.44),dye if k%2==0 else CREAM,"trim")
+	for k in 9:
+		p.box(bank+Vector3(-side*(k+1),0.398,0),Vector3(0.08,0.046,3.9),"66412d","trim")

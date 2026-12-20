@@ -2,6 +2,8 @@ shader_type sky;
 uniform vec3 zenith : source_color = vec3(0.08,0.42,0.8);
 uniform vec3 horizon : source_color = vec3(0.75,0.85,0.95);
 uniform vec3 ground : source_color = vec3(0.35,0.36,0.4);
+global uniform float u_atmosphere;
+global uniform float u_sun_strength;
 uniform float planet_scale = 1.0;
 void sky() {
 	vec3 d=EYEDIR;
@@ -26,7 +28,13 @@ void sky() {
 	}
 	if(LIGHT0_ENABLED){
 		float a=max(dot(d,LIGHT0_DIRECTION),0.);
-		sky_color+=LIGHT0_COLOR*LIGHT0_ENERGY*(0.11*pow(a,72.)+0.8*smoothstep(0.99977,0.99986,a));
+		// Broad forward scattering around a tight solar disc. Directional
+		// energy already contains the user's sunlight multiplier.
+		float haze = u_atmosphere * (1.0-smoothstep(0.0,0.48,abs(d.y)));
+		float disc = smoothstep(0.99976,0.99988,a);
+		float aureole = pow(a,64.)*0.14 + pow(a,740.)*0.31;
+		sky_color+=LIGHT0_COLOR*LIGHT0_ENERGY*(aureole + 0.19*haze*pow(a,8.) + 1.4*disc);
+		sky_color += vec3(0.07,0.038,0.016)*haze*max(d.y,0.)*u_sun_strength;
 	}
 	COLOR=sky_color;
 }

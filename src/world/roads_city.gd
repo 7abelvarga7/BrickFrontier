@@ -68,6 +68,33 @@ static func _road(p:RefCounted,vertical:bool,d:float) -> void:
 			p.box(bulb+Vector3.UP*0.32+side*s*0.6,Vector3(0.48,0.24,2.1),STEEL,"trim",a)
 			p.box(bulb,Vector3(0.45,0.4,1), "ffe3ac","glow",a)
 			p.lights.append(bulb)
+			# Restrict street furniture to the lamp bay above pedestrian head height.
+			if t==60 or (s<0 and t==101) or (s>0 and t==19):
+				_lamp_detail(p,base,axis,a,t,s)
+
+static func _lamp_detail(p:RefCounted,base:Vector3,axis:Vector3,yaw:float,t:int,s:int)->void:
+	var silks:=["105984","b13b2e","177356","387e70","b07226","962e45","344e6a","286e94"]
+	var tint:String=silks[p.district]
+	var brass:="ebb253"
+	var point:=base+Vector3.UP*5.22
+	if t==60:
+		p.box(point,Vector3(3.2,0.12,0.16),brass,"trim",yaw)
+		for hand:int in [-1,1]:
+			var flag:=point+axis*hand*0.86
+			p.box(flag+Vector3.DOWN*1.13,Vector3(1.21,2.2,0.11),tint,"trim",yaw)
+			p.box(flag+Vector3.DOWN*1.94,Vector3(1.24,0.13,0.15),brass,"trim",yaw)
+			var badge:=flag+Vector3.DOWN*0.81
+			p.box(badge,Vector3(0.7,0.7,0.16),"ffe7b0","trim",yaw)
+			p.box(badge,Vector3(0.37,0.37,0.2),tint,"trim",yaw)
+	else:
+		var pot:=point+axis*s*0.91+Vector3.DOWN*2.15
+		p.box(point+axis*s*0.54,Vector3(1.21,0.11,0.14),STEEL,"trim",yaw)
+		for hand:int in [-1,1]:
+			p.beam(point+axis*s*0.91,pot+axis*hand*0.47,0.052,STEEL)
+		p.box(pot,Vector3(1.03,0.45,0.75),"924133","trim",yaw)
+		p.box(pot+Vector3.UP*0.29,Vector3(1.33,0.32,0.91),"28613a","trim",yaw)
+		for j in 3:
+			p.box(pot+axis*(j-1)*0.45+Vector3.UP*(0.5+0.12*(j%2)),Vector3(0.68,1.53,0.68),brass if j%2 else "fc6178","stud")
 
 static func _plaza(p:RefCounted) -> void:
 	var a:=Vector3(5,0.12,9)

@@ -35,6 +35,7 @@ var rotor_speed := 0.0
 var clock := 0.0
 var road_pitch := 0.0
 var road_roll := 0.0
+var surface_grip := 1.0
 var envelope:=AABB()
 var wheel_roll: Array[float] = []
 
@@ -118,6 +119,17 @@ func _floor_at(p: Vector3) -> float:
 	# Check custom roads plate-by-plate only near the vehicle. Terrain
 	# below is block-aligned and can be searched three plates at a time.
 	var city := p.x>=48 and world.city_blocked.is_valid()
+	if city and road_drive and world.city_pick.is_valid():
+		# Wheel suspension needs the actual graded deck instead of quantized steps.
+		var sample:Dictionary=world.city_pick.call(p+Vector3.UP*0.55,Vector3.DOWN,4.0)
+		if not sample.is_empty() and sample.normal==Vector3i.UP and str(sample.structural_id).begins_with("road/"):
+			var at:=Grid.plate_at(sample.position)
+			var obstruction:=false
+			for i in 7:
+				if world.occupied.has(at+Vector3i.UP*i):
+					obstruction=true
+					break
+			if not obstruction: return sample.position.y
 	if city or not world.occupied.is_empty():
 		var plate := Grid.plate_at(p+Vector3.UP*1.4)
 		var lower := maxi(0,plate.y-13)
@@ -167,8 +179,8 @@ func spaceworthy() -> bool:
 	return config.modules.Core>0 and config.modules.Lift>0 and config.modules.Jet>0
 
 # Sweep the craft centre against the moving fleet expanded by its hull.
-func _traffic_contact(dt:float)->bool:
-	if not is_instance_valid(world.traffic): return false
+func _traffic_contact(dt:float)->void:
+	if not is_instance_valid(world.traffic): return
 	var hull:=transform*envelope
 	var center:=hull.get_center()
 	var half:=hull.size*0.5
@@ -176,15 +188,24 @@ func _traffic_contact(dt:float)->bool:
 	for obstacle:AABB in world.traffic.nearby:
 		var expanded:=AABB(obstacle.position-half,obstacle.size+2*half)
 		if expanded.has_point(center) and motion.dot(center-obstacle.get_center())>=0: continue
-		if expanded.intersects_segment(center,center+motion)!=null: return true
-	return false
+		var hit:Variant=expanded.intersects_segment(center,center+motion)
+		if hit==null: continue
+		# Cancel inward speed only. Brushing a car should preserve tangential
+		# motion, suspension and the ability to reverse or climb away.
+		var contact:Vector3=hit
+		var delta:=contact-expanded.get_center()
+		var axis: int=(delta/expanded.size).abs().max_axis_index()
+		var normal:=Vector3.ZERO
+		normal[axis]=signf(delta[axis])
+		var incoming:=linear_velocity.dot(normal)
+		if incoming<0.0:
+			linear_velocity-=normal*incoming*1.06
+			motion=linear_velocity*dt
 
 func _physics_process(dt: float) -> void:
 	if freeze or not is_instance_valid(world):
 		return
-	if _traffic_contact(dt):
-		linear_velocity=Vector3.ZERO
-		return
+	_traffic_contact(dt)
 	var m: Dictionary = config.modules
 	var floor_y := _floor_at(position)
 	if road_drive:
@@ -222,11 +243,16 @@ func _physics_process(dt: float) -> void:
 	var yaw_target := 0.0
 	clock += dt
 	if road_drive:
+		var weather:=0
+		if world.planet==0: weather=int(world.get_meta("road_weather",0))
+		surface_grip=move_toward(surface_grip,0.72 if weather==2 else 0.88 if weather==1 else 1.0,dt*0.5)
 		var lock := 0.58/(1.0+absf(speed)*0.035)
+		# Progressive steering at speed keeps small stick corrections precise.
+		turn=lerpf(turn,turn*absf(turn),0.38*smoothstep(3,19,absf(speed)))
 		steer_angle = move_toward(steer_angle,turn*lock,dt*2.7)
 		var yaw_rate := speed*tan(steer_angle)*steering/wheelbase
 		if contact:
-			var limit := minf(1.95,39.0/maxf(1,absf(speed)))
+			var limit := minf(1.95,39.0*surface_grip/maxf(1,absf(speed)))
 			yaw_target = clampf(yaw_rate,-limit,limit)
 		if braking or not contact:
 			throttle = 0.0
@@ -267,9 +293,9 @@ func _physics_process(dt: float) -> void:
 		accel += Vector3(linear_velocity.x,0,linear_velocity.z)*(drag-lerpf(coast,0.67,absf(throttle)))
 	var grip := 4.25 if water else 3.2
 	if road_drive:
-		grip = 0.0 if not contact else (5.0 if braking else 13.0)
+		grip = 0.0 if not contact else (5.0 if braking else 13.0)*surface_grip
 		if contact and (braking or opposing):
-			var brake_force := 34.0 if braking else 23.0*absf(throttle)
+			var brake_force := (34.0 if braking else 23.0*absf(throttle))*surface_grip
 			accel -= forward*clampf(speed*(1.0/dt-drag),-brake_force,brake_force)
 	accel -= basis.x*linear_velocity.dot(basis.x)*grip
 	var g := 25.0*gravity

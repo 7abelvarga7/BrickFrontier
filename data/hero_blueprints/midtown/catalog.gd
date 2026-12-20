@@ -18,13 +18,14 @@ static func entries() -> Array:
 	]
 
 static func _shop(id:String,title:String,style:String,sign_text:String,roof:String,floors:int,palette:Array) -> Dictionary:
-	return {"id":id,"title":title,"style":style,"sign":sign_text,"fixed_sign":true,"marquee":style in ["bank","cinema"],
+	var enamel:String={"jazz":"ed3683","cinema":"29efdf","arcade":"43ffef","sports":"ff7f18","cafe":"c53835"}.get(style,palette[2])
+	return {"enamel":enamel,"id":id,"title":title,"style":style,"sign":sign_text,"fixed_sign":true,"marquee":style in ["bank","cinema"],
 		"roof":roof,"floors":floors,"palette":palette}
 
 static func detail(p:RefCounted,hero:Dictionary,center:Vector3,size:Vector3) -> void:
 	if p.lod==2: return
 	var front:=center+Vector3.FORWARD*size.z*0.5
-	var accent:String={"jazz":"ed3683","cinema":"29efdf","arcade":"43ffef","sports":"ff7f18","cafe":"c53835"}.get(hero.style,hero.palette[2])
+	var accent:String=hero.enamel
 	var prefix:String=hero.id+":"+str(center)+"/"
 	if hero.roof=="flat":
 		var roof:=center+Vector3.UP*size.y

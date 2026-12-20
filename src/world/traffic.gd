@@ -319,7 +319,8 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 		if _built_obstacle(box): return false
 		stop=stop or _built_obstacle(probe)
 	if is_instance_valid(player_vehicle) and player_vehicle.visible:
-		stop=stop or probe.grow(1.45).has_point(player_vehicle.position)
+		var vehicle_box:AABB=player_vehicle.global_transform*player_vehicle.envelope
+		stop=stop or probe.intersects(vehicle_box.grow(0.35))
 	var bin:=Vector2i(floori(pos.x/16),floori(pos.z/16))
 	for x in range(bin.x-1,bin.x+2):
 		for z in range(bin.y-1,bin.y+2):
@@ -356,7 +357,9 @@ func promote(at:Vector3) -> Dictionary:
 	var found:Dictionary={}
 	for candidate in candidates:
 		var pose:Transform3D=candidate.transform
-		var d:=at.distance_squared_to(pose.origin)
+		var hull:AABB=candidate.box
+		var nearest:=at.clamp(hull.position,hull.end)
+		var d:=at.distance_squared_to(nearest)+0.001*at.distance_squared_to(pose.origin)
 		if d<best:
 			best=d
 			found=candidate

@@ -55,10 +55,11 @@ func view() -> void:
 	var distance := 7.4
 	if third:
 		var ray := -camera.global_basis.z
-		var wall := preload("res://src/building/ray.gd").cast(position+pivot,-ray,distance,world.plate,true)
+		var wall := preload("res://src/building/ray.gd").cast(position+pivot,-ray,distance,world.terrain_plate,true)
 		if wall:
-			var p := Vector3(wall.cell)*Grid.UNIT
-			distance = clampf((p-position-pivot).length()-1.05,0.1,distance)
+			distance = clampf(wall.distance-0.25,0.1,distance)
+		var piece:=world.pick_part(position+pivot,-ray,distance)
+		if not piece.is_empty(): distance=maxf(0.1,piece.distance-0.25)
 		if world.city_pick.is_valid() and position.x>=46:
 			var surface:Dictionary=world.city_pick.call(position+pivot,-ray,distance)
 			if not surface.is_empty():
@@ -67,8 +68,8 @@ func view() -> void:
 		drone.visible = pilot.visible
 	camera.position = pivot + camera.basis.z*distance if third else Vector3.UP*2.0
 
-func occupies_plate(cell: Vector3i) -> bool:
-	return AABB(position+OFFSET+EPS,BODY-2.0*EPS).intersects(AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT))
+func occupies_plate(cell: Vector3i, shift:=Vector3.ZERO) -> bool:
+	return AABB(position+OFFSET+EPS,BODY-2.0*EPS).intersects(AABB(Vector3(cell)*Grid.UNIT+shift,Grid.UNIT))
 
 func toggle_flight() -> void:
 	flying = not flying
@@ -97,8 +98,8 @@ func step(delta: float) -> void:
 	var wish := basis * direction.limit_length() * speed
 	velocity.x = move_toward(velocity.x, wish.x, 85.0 * delta)
 	velocity.z = move_toward(velocity.z, wish.z, 85.0 * delta)
-	if grounded and not flying and not _jump and wish.length_squared()>0 and _low_step(velocity*delta):
-		position.y += Grid.PLATE_HEIGHT
+	if grounded and not flying and not _jump and wish.length_squared()>0:
+		position.y += _low_step(velocity*delta)
 	if world.planet==0 and position.y<world.water_level(position) and not flying:
 		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A) else maxf(-3,velocity.y-8*delta)
 	elif flying:
@@ -114,15 +115,27 @@ func step(delta: float) -> void:
 	drone.position = Vector3(-1.55,1.1+sin(clock*3)*0.12,0.4)
 	pilot.walk(delta, Vector2(velocity.x,velocity.z).length(),flying)
 
+func _obstacle(cell:Vector3i,body:AABB)->AABB:
+	var box:=AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT)
+	if world.occupied.has(cell):
+		var part:Dictionary=world.parts[world.occupied[cell]]
+		if part.get("open",false): return AABB()
+		box.position+=Stream.Parts.offset(part)
+		box=box.intersection(Stream.Parts.bounds(part))
+		if box.intersects(body): return box
+	elif box.intersects(body) and world.solid(cell)!=Grid.EMPTY:
+		return box
+	return AABB()
+
 func can_stand(at:Vector3)->bool:
 	var body:=AABB(at+OFFSET,BODY)
 	if world.vehicle_overlap(body): return false
-	var lo:=Grid.plate_at(body.position+EPS)
-	var hi:=Grid.plate_at(body.end-EPS)
+	var lo:=Grid.plate_at(body.position+EPS)-Vector3i.ONE
+	var hi:=Grid.plate_at(body.end-EPS)+Vector3i.ONE
 	for x in range(lo.x,hi.x+1):
 		for z in range(lo.z,hi.z+1):
 			for y in range(lo.y,hi.y+1):
-				if world.solid(Vector3i(x,y,z))!=Grid.EMPTY: return false
+				if _obstacle(Vector3i(x,y,z),body.grow(-0.0001)).has_volume(): return false
 	return _clear_posts(at).is_equal_approx(at)
 
 # Slender poles can lie entirely between grid cell centers. Include trim
@@ -165,20 +178,21 @@ func move_body(motion: Vector3) -> void:
 				velocity[axis]=0.0
 				displacement[axis]=0.0
 				continue
-			var lo := Grid.plate_at(next + OFFSET + EPS)
-			var hi := Grid.plate_at(next + OFFSET + BODY - EPS)
+			var body:=AABB(next+OFFSET+EPS,BODY-2*EPS)
+			var lo := Grid.plate_at(body.position)-Vector3i.ONE
+			var hi := Grid.plate_at(body.end)+Vector3i.ONE
 			var hit := false
 			for z in range(lo.z, hi.z + 1):
 				for x in range(lo.x, hi.x + 1):
 					for y in range(lo.y, hi.y + 1):
 						var cell := Vector3i(x, y, z)
-						if world.solid(cell) == Grid.EMPTY:
-							continue
-						var wall := cell[axis] * Grid.UNIT[axis] - OFFSET[axis]
+						var shape:=_obstacle(cell,body)
+						if not shape.has_volume(): continue
+						var wall := shape.position[axis] - OFFSET[axis]
 						if amount > 0:
 							next[axis] = minf(next[axis], wall - BODY[axis])
 						else:
-							next[axis] = maxf(next[axis], wall + Grid.UNIT[axis])
+							next[axis] = maxf(next[axis], wall + shape.size[axis])
 						hit = true
 			if hit:
 				if axis == 1 and amount < 0:
@@ -189,20 +203,17 @@ func move_body(motion: Vector3) -> void:
 		position = _clear_posts(position)
 
 # A one-plate lip is walkable when both the new footprint and headroom are clear.
-func _low_step(motion: Vector3) -> bool:
+func _low_step(motion: Vector3) -> float:
 	var next := position+Vector3(motion.x,0,motion.z)
-	var lo := Grid.plate_at(next+OFFSET+EPS)
-	var hi := Grid.plate_at(next+OFFSET+BODY+Vector3.UP*Grid.PLATE_HEIGHT-EPS)
-	var step_up := false
+	var feet:=AABB(next+OFFSET+EPS,Vector3(BODY.x,Grid.PLATE_HEIGHT,BODY.z)-2*EPS)
+	var lo:=Grid.plate_at(feet.position)-Vector3i.ONE
+	var hi:=Grid.plate_at(feet.end)+Vector3i.ONE
+	var rise:=0.0
 	for x in range(lo.x,hi.x+1):
 		for z in range(lo.z,hi.z+1):
-			if world.solid(Vector3i(x,lo.y,z))>0:
-				step_up = true
-	if not step_up:
-		return false
-	for x in range(lo.x,hi.x+1):
-		for z in range(lo.z,hi.z+1):
-			for y in range(lo.y+1,hi.y+1):
-				if world.solid(Vector3i(x,y,z))!=Grid.EMPTY:
-					return false
-	return true
+			for y in range(lo.y,hi.y+1):
+				var shape:=_obstacle(Vector3i(x,y,z),feet)
+				if shape.has_volume(): rise=maxf(rise,shape.end.y-position.y)
+	if rise<0.0001 or rise>Grid.PLATE_HEIGHT+0.001: return 0.0
+	if not can_stand(next+Vector3.UP*rise): return 0.0
+	return rise

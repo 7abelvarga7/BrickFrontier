@@ -25,9 +25,21 @@ static func make(at: Vector3i, kind: int, footprint: int, turn: Basis, color: in
 	var cells := Vector3i((bounds/Grid.UNIT-Vector3.ONE*0.0001).ceil())
 	return {"part_id":id,"at":at,"kind":kind,"size":spec.size,"turn":turn,"color":color,"extent":cells,"dims":dims}
 
+static func offset(part: Dictionary) -> Vector3:
+	return Vector3(part.get("seat_x",0.0),part.get("seat_y",0.0),part.get("seat_z",0.0))
+
+static func set_offset(part: Dictionary, shift: Vector3) -> void:
+	for axis in 3:
+		var key: String = ["seat_x","seat_y","seat_z"][axis]
+		if absf(shift[axis])<0.0001: part.erase(key)
+		else: part[key]=shift[axis]
+
+static func bounds(part: Dictionary) -> AABB:
+	return AABB(Vector3(part.at)*Grid.UNIT+offset(part),(part.turn*part.dims as Vector3).abs())
+
 static func center(part: Dictionary) -> Vector3:
 	var exact := (part.turn*part.dims as Vector3).abs()
-	return Vector3(part.at)*Grid.UNIT+exact*0.5+Vector3.UP*float(part.get("seat_y",0.0))
+	return Vector3(part.at)*Grid.UNIT+exact*0.5+offset(part)
 
 static func footprint_cells(part: Dictionary) -> Array[Vector3i]:
 	var cells: Array[Vector3i] = []

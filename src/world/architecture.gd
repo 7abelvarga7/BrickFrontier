@@ -35,6 +35,18 @@ static func build(p: RefCounted) -> void:
 			var hero:=Mutator.mutate(entries[index],p.index,slot)
 			var at:=Vector3(14+(i+0.5)*92.0/n,0.04,z)
 			var width:=29 if p.district==3 else (40 if n==2 else 19)
+			# Keep the surveyed centres and side alleys. Corners carry the taller street wall.
+			if p.district in [0,1,2]:
+				var corner:bool=i==0 or i==n-1
+				var rhythm:int=posmod(seed_id+slot*5+p.index.x,7)
+				hero.corner=(-1 if i==0 else 1) if corner else 0
+				width+=1+rhythm%2
+				if p.district==1:
+					hero.floors+=1+rhythm%3+int(corner)
+				elif p.district==0 and hero.style not in ["construction","clock"]:
+					hero.floors+=rhythm
+				elif p.district==2 and hero.style in ["apartment","shop","rowhouse"]:
+					hero.floors+=rhythm%3
 			var size:=Vector3(width,hero.floors*5,18 if highway else 30)
 			p.meta.heroes.append({"id":hero.id,"palette":hero.palette,"center":at,"size":size})
 			p.nav.reserve("building",AABB(at-Vector3(size.x,0,size.z)*0.5,size))

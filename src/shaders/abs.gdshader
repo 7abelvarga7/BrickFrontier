@@ -51,8 +51,8 @@ void fragment() {
 		float width = min(aa, 0.18);
 		float groove = 1.0 - smoothstep(0.005, 0.025 + width * 0.65, seam);
 		vec3 bevel = (1.0 - smoothstep(vec3(0.0), vec3(0.056 + width * 0.3), edge)) * sign(cell);
-		n = normalize(n + bevel * (0.78 * detail));
-		occlusion -= 0.54 * groove * detail;
+		n = normalize(n + bevel * (0.78 * detail * u_stud_detail));
+		occlusion -= 0.46 * groove * detail * u_stud_detail;
 		polish += 0.13 * groove * detail;
 		if (face.y > 0.5 && !(city_terrain && grid.x >= 48.0 && grid.x < 1872.0 && abs(grid.z) < 852.0)) {
 			float mapped = smoothstep(stud_range.x, stud_range.y, d);
@@ -61,9 +61,9 @@ void fragment() {
 			float band = 1.0 - smoothstep(0.018, 0.055 + width, abs(r - 0.28));
 			float ring = 1.0 - smoothstep(0.0, 0.085 + width, abs(r - 0.31));
 			float fade = 1.0 - smoothstep(0.11, 0.28, aa);
-			n.xz += uv / max(r, 0.001) * band * mapped * fade * 1.35;
+			n.xz += uv / max(r, 0.001) * band * mapped * fade * 1.35 * u_stud_detail;
 			n = normalize(n);
-			occlusion *= 1.0 - ring * 0.42 * fade;
+			occlusion *= 1.0 - ring * 0.42 * fade * u_stud_detail;
 			polish += 0.042 * smoothstep(0.26, 0.31, r) * fade;
 		} else if (abs(face.y) < 0.5) {
 			if(city_terrain && grid.x>=48. && grid.x<1872. && abs(grid.z)<852.){
@@ -81,10 +81,10 @@ void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	ALBEDO = tint * mix(0.24, 1.0, occlusion) + 0.035 * rim;
 	BACKLIGHT = tint * vec3(0.09, 0.045, 0.03);
-	AO = occlusion;
+	AO = clamp(occlusion,0.0,1.0);
 	ALBEDO = weather_color(ALBEDO,face.y);
 	ROUGHNESS = weather_finish(polish,face.y);
 	SPECULAR = 0.45 + 0.28*u_wetness;
-	CLEARCOAT = 0.24;
+	CLEARCOAT = 0.24*u_abs_gloss;
 	CLEARCOAT_ROUGHNESS = 0.24;
 }
