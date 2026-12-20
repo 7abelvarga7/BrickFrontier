@@ -29,16 +29,24 @@ var hud := Hud.new()
 var sun := DirectionalLight3D.new()
 var sky_env := Environment.new()
 var _loaded := false
+const Migration := preload("res://src/core/migrate_v1.gd")
+var bus := preload("res://src/core/event_bus.gd").new()
+var landmark_protected := true
+
 
 func _ready() -> void:
 	Input.joy_connection_changed.connect(_pad_connection)
 	for id in Input.get_connected_joypads():
 		Pad.connect_device(id,true)
+	add_child(bus)
+	world.bus = bus
+	builder.bus = bus
 	_lighting()
 	add_child(world)
 	add_child(port)
 	port.populate(world)
 	add_child(rail)
+	_install_routes()
 	add_child(sound)
 	expedition.populate(port)
 	builder.changed.connect(func(placed: bool) -> void: sound.play("snap" if placed else "pop"))
@@ -57,6 +65,7 @@ func _ready() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	canvas.add_child(hud)
+	hud.bind_builder(builder)
 	hud.preset_selected.connect(apply_preset)
 	hud.resume_requested.connect(_menu.bind(false))
 	hud.reset_requested.connect(_reset)
@@ -157,6 +166,8 @@ func _reset() -> void:
 	_menu(false)
 
 func _menu(open: bool) -> void:
+	if open and hud.inventory.visible:
+		hud.inventory.close()
 	if hud.menu!=open:
 		sound.play("ui")
 	hud.set_menu(open)
@@ -185,7 +196,7 @@ func _process(delta: float) -> void:
 		restoring = false
 		_loaded = true
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
-	if _loaded and not hud.menu and not hud.book:
+	if _loaded and not hud.menu and not hud.book and not hud.inventory.visible:
 		_pad_step(delta)
 		_activities(delta)
 		if aboard:
@@ -211,11 +222,11 @@ func _process(delta: float) -> void:
 		if builder.visible:
 			hud.piece = builder.label()
 			builder.aim()
-	hud.building = builder.visible and not hud.book
+	hud.building = builder.visible and not hud.book and not hud.inventory.visible
 	hud.update_stats(world, builder.slot, player.flying, _loaded, builder.target != null)
 
 func _physics_process(delta: float) -> void:
-	if _loaded and not hud.menu:
+	if _loaded and not hud.menu and not hud.inventory.visible:
 		if aboard or bench.visible or rail.driving or hud.book or hud.tailoring:
 			return
 		var fall := -player.velocity.y
@@ -227,6 +238,8 @@ func _physics_process(delta: float) -> void:
 				_reset()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if hud.inventory.visible:
+		return
 	if _loaded and not hud.menu and _tool_input(event):
 		return
 	if bench.visible and not hud.menu and event is InputEventKey and event.pressed and not event.echo:
@@ -275,6 +288,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event is InputEventKey and event.pressed and not event.echo:
 			match event.keycode:
 				KEY_E: dismount()
+				KEY_DELETE:
+					craft.destroy_vehicle()
+					dismount()
+					craft.queue_free()
+					craft = null
+					port.rover.show()
+					port.skiff.show()
 				KEY_V: chase_distance = 8.0 if chase_distance>10 else 14.0
 				KEY_O:
 					destination = (destination+1)%4
@@ -355,6 +375,7 @@ func tell(text: String) -> void:
 	hud.queue_redraw()
 
 func _mode() -> void:
+	world.landmark_protected = survival and landmark_protected
 	builder.reset_history()
 	hud.mode = "SURVIVAL" if survival else "CREATIVE"
 	if survival:
@@ -371,6 +392,9 @@ func craft_parts() -> void:
 	tell(inventory())
 
 func _build(place: bool) -> void:
+	if builder.painting:
+		builder.paint()
+		return
 	if survival and place and stock<1:
 		tell("Mine two blocks and press C to craft parts")
 		return
@@ -413,12 +437,22 @@ func save_world(slot := "frontier") -> bool:
 	if craft:
 		state.vehicle = {"index":craft.kind,"transform":craft.transform,"pilot":aboard,"landing":craft.landing,"design":craft.design}
 	state.train_driver = rail.driving
-	var ok := Archive.write(state,slot)
+	state.schema_version = 2
+	state.hotbar = builder.save_bar()
+	state.active_slot = builder.active_slot
+	state.landmark_protected = landmark_protected
+	var packed := Migration.pack(state)
+	var ok := not packed.is_empty() and Archive.write(packed,slot)
 	tell("World and blueprint saved" if ok else "Could not save world")
 	return ok
 
+func _install_routes() -> void:
+	world.plan_sites()
+	rail.install_routes(world.routes)
+
 func visit(id: int) -> void:
 	var state: Dictionary = planets.get(id,{})
+	var previous := world.planet
 	world.restore(state,id)
 	world.protected.clear()
 	port.free()
@@ -430,7 +464,9 @@ func visit(id: int) -> void:
 		port.rover.visible = craft.kind!=0
 	expedition.populate(port)
 	rail.restore(state.get("rail",{}))
-	rail.visible = id==0 or state.has("rail_built")
+	_install_routes()
+	rail.visible = id==0 or state.has("rail_built") or not world.routes.is_empty()
+	bus.planet_changed.emit(previous,id)
 	if id!=0 and not rail.visible:
 		rail.speed = 0
 	player.gravity = Terrain.GRAVITY[id]
@@ -445,7 +481,7 @@ func visit(id: int) -> void:
 	_loaded = false
 
 func load_world(slot := "frontier") -> bool:
-	var state := Archive.read(slot)
+	var state := Migration.upgrade(Archive.read(slot))
 	if not state.has("worlds") or not state.has("point"):
 		tell("No readable save found")
 		return false
@@ -456,6 +492,9 @@ func load_world(slot := "frontier") -> bool:
 	if craft:
 		craft.free()
 		craft = null
+	builder.load_bar(state.get("hotbar",[]))
+	builder.activate(state.get("active_slot",0))
+	landmark_protected = state.get("landmark_protected",true)
 	bench.plans = state.get("plans",bench.plans)
 	bench.load_garage(state.get("garage",{}))
 	expedition.restore(state.get("missions",{}))
@@ -498,7 +537,7 @@ func load_world(slot := "frontier") -> bool:
 const Design := preload("res://src/vehicles/design.gd")
 const Craft := preload("res://src/vehicles/craft.gd")
 const Bench := preload("res://src/vehicles/bench.gd")
-const NORMAL := "WASD  Move     E  Use     B  Workshop     Q  Part     Tab  Size     R T G  Rotate     M  Codex"
+const NORMAL := "WASD  Move     E  Use     B  Workshop     I  Inventory     P  Paint     R T G  Rotate     M  Codex"
 var bench := Bench.new()
 var craft: Craft
 var aboard := false
@@ -512,7 +551,9 @@ func _workshop_info() -> bool:
 	var plan: Array = bench.plans[bench.choice]
 	hud.workshop_id = bench.choice
 	hud.workshop_cursor = "Anchor   %s      Mirror   %s" % [bench.cursor,"ON" if bench.paired else "OFF"]
-	var problem := Design.diagnosis(Design.stats(plan))
+	var config := Design.stats(plan)
+	bus.plan_changed.emit(bench.choice,bench.bays[bench.choice],config)
+	var problem := Design.diagnosis(config)
 	var price := ceili(plan.size()/4.0)
 	if survival and problem.is_empty() and (stock<price or gems<1):
 		problem = "Need %d parts and 1 crystal" % price
@@ -528,6 +569,7 @@ func workshop(open: bool) -> void:
 		_workshop_info()
 	else:
 		bench.hide()
+		builder.activate(builder.active_slot)
 		hud.workshop_id = -1
 		hud.context = ""
 		player.camera.current = true
@@ -563,6 +605,7 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 		craft.rotation.y = -PI/2
 	craft.piloted = true
 	add_child(craft)
+	bus.vehicle_ready.emit(craft)
 	port.rover.visible = index!=0
 	port.skiff.visible = index not in [1,3,4] and (at-port.skiff.global_position).length()>6
 	aboard = true
@@ -826,6 +869,12 @@ func _pad_key(key: int, shift := false, ctrl := false) -> void:
 	_unhandled_input(action)
 
 func _input(event: InputEvent) -> void:
+	if _loaded and not hud.menu and ((builder.visible and not hud.book) or hud.inventory.visible):
+		if hud.build_input(event):
+			get_viewport().set_input_as_handled()
+			return
+		if hud.inventory.visible:
+			return
 	if event is InputEventKey or event is InputEventMouseButton:
 		Pad.active = false
 	if not (event is InputEventJoypadMotion or event is InputEventJoypadButton):
@@ -897,7 +946,7 @@ func _input(event: InputEvent) -> void:
 	elif Pad.held(JOY_BUTTON_BACK):
 		_pad_key({JOY_BUTTON_A:KEY_X,JOY_BUTTON_B:KEY_V,JOY_BUTTON_X:KEY_C,JOY_BUTTON_Y:KEY_U,JOY_BUTTON_DPAD_UP:KEY_F5,JOY_BUTTON_DPAD_DOWN:KEY_F9,JOY_BUTTON_DPAD_RIGHT:KEY_M,JOY_BUTTON_DPAD_LEFT:KEY_L}.get(button,0))
 	elif button in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
-		builder.select(builder.slot+(1 if button==JOY_BUTTON_RIGHT_SHOULDER else -1))
+		builder.activate(builder.active_slot+(1 if button==JOY_BUTTON_RIGHT_SHOULDER else -1))
 	elif button==JOY_BUTTON_B and not player.flying:
 		_pad_key(KEY_Z,false,true)
 	elif button!=JOY_BUTTON_B:

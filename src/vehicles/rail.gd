@@ -443,3 +443,19 @@ func restore(data: Dictionary) -> void:
 	distance = data.offset
 	layout()
 	bake()
+
+# Settlement loops share the routing graph. Leave the current train, siding
+# selection and user edit history intact when streaming or restoring a save.
+func install_routes(routes: Array) -> void:
+	var changed := false
+	for route: Dictionary in routes:
+		var start: Vector3i = route.start
+		if links.has(start):
+			continue
+		var edge := link(start,route.heading,route.piece)
+		links[start] = [edge]
+		switches[start] = 0
+		paths[[start,edge.end]] = spline(edge)
+		changed = true
+	if changed:
+		bake()

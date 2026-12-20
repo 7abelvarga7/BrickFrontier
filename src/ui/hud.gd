@@ -1,5 +1,9 @@
 extends Control
 
+const Builder := preload("res://src/building/builder.gd")
+const Inventory := preload("res://src/ui/inventory/inventory.gd")
+var inventory := Inventory.new()
+var builder: Builder
 const Pad := preload("res://src/core/pad.gd")
 const Ink := preload("res://src/world/palette.gd")
 const Stream := preload("res://src/world/stream.gd")
@@ -58,6 +62,65 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
 	_build_menu()
+	add_child(inventory)
+
+func bind_builder(source: Builder) -> void:
+	builder = source
+	inventory.builder = source
+	inventory.bind(source.slots)
+
+func build_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if inventory.visible and event.keycode==KEY_ESCAPE:
+			inventory.close()
+			return true
+		if inventory.visible and inventory.search.has_focus():
+			if event.keycode==KEY_ENTER:
+				for card in inventory.cards:
+					if card.visible:
+						card.pressed.emit()
+						inventory.close()
+						break
+				return true
+			return false
+		if event.keycode in [KEY_I,KEY_TAB,KEY_Q]:
+			if inventory.visible:
+				inventory.close()
+			else:
+				inventory.open(false)
+			return true
+		if event.keycode==KEY_P:
+			inventory._toggle()
+			return true
+		if event.keycode>=KEY_0 and event.keycode<=KEY_9:
+			builder.activate(wrapi(event.keycode-KEY_1,0,10))
+			return true
+	if event is InputEventJoypadButton and event.pressed and event.device==Pad.device:
+		if inventory.visible:
+			if event.button_index in [JOY_BUTTON_B,JOY_BUTTON_START]:
+				inventory.close()
+				return true
+			if event.button_index in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
+				builder.activate(builder.active_slot+(1 if event.button_index==JOY_BUTTON_RIGHT_SHOULDER else -1))
+				return true
+		elif event.button_index==JOY_BUTTON_DPAD_DOWN and not Pad.held(JOY_BUTTON_BACK):
+			inventory._toggle()
+			return true
+		elif event.button_index==JOY_BUTTON_DPAD_UP and not Pad.held(JOY_BUTTON_BACK):
+			inventory.open(true)
+			return true
+	if event is InputEventMouseButton and event.pressed and not inventory.visible:
+		if event.shift_pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			var step := 1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
+			builder.recolor(wrapi(builder.slot+step,1,Ink.COLORS.size()))
+			return true
+		match event.button_index:
+			MOUSE_BUTTON_MIDDLE: builder.sample_target()
+			MOUSE_BUTTON_WHEEL_UP: builder.activate(builder.active_slot-1)
+			MOUSE_BUTTON_WHEEL_DOWN: builder.activate(builder.active_slot+1)
+			_: return false
+		return true
+	return false
 
 func _panel(color: Color, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -108,25 +171,25 @@ func _draw() -> void:
 	if workshop_id >= 0:
 		_workshop(center)
 		return
-	_box(Rect2(32,30,420,128),PANEL,22)
+	_box(Rect2(32,32,420,128),PANEL,22)
 	_text(55,65,"◆   EXPEDITION     /     %02d" % (flags+1),18,ACCENT)
 	_text(55,105,mission,27)
 	_text(55,139,hint,19,MUTED)
-	_box(Rect2(center.x-215,30,430,64),PANEL,15)
+	_box(Rect2(center.x-215,38,430,64),PANEL,15)
 	for i in range(-8,9):
 		var a := roundi(heading*16/TAU)+i
 		var x := center.x + (a-heading*16/TAU)*88
 		if absf(x-center.x)<195:
 			_text(x-31,63,["N","NE","E","SE","S","SW","W","NW"][wrapi(a,0,16)>>1] if a%2==0 else "·",18,PAPER,62,HORIZONTAL_ALIGNMENT_CENTER)
 			draw_line(Vector2(x,72),Vector2(x,81),MUTED,2)
-	draw_colored_polygon(PackedVector2Array([Vector2(center.x-9,28),Vector2(center.x+9,28),Vector2(center.x,38)]),ACCENT)
+	draw_colored_polygon(PackedVector2Array([Vector2(center.x-9,32),Vector2(center.x+9,32),Vector2(center.x,44)]),ACCENT)
 	if profiler:
 		if not report.is_empty():
 			_box(Rect2(32,356,425,68),PANEL)
 			_text(47,384,report,17,PAPER)
 			_text(47,409,"F8    Sample 15 seconds",16,ACCENT)
 		_draw_stats()
-	_box(Rect2(size.x-269,30,237,48),PANEL)
+	_box(Rect2(size.x-269,32,237,48),PANEL)
 	_keycap(size.x-257,41,"M")
 	_text(size.x-221,61,"Codex",17)
 	_keycap(size.x-155,41,"Esc")
@@ -149,11 +212,11 @@ func _draw() -> void:
 		else:
 			draw_circle(radar+d,5,Color("67ecff"))
 	draw_colored_polygon(PackedVector2Array([radar+Vector2(0,-12),radar+Vector2(8,9),radar+Vector2(0,5),radar+Vector2(-8,9)]),PAPER)
-	_box(Rect2(32,size.y-131,268,104),PANEL,18)
+	_box(Rect2(32,size.y-136,268,104),PANEL,18)
 	_text(51,size.y-97,place,20)
 	_text(51,size.y-58,"♥ ".repeat(hearts),23,Color("ff566f"))
 	_text(179,size.y-60,mode,15,MINT)
-	_box(Rect2(size.x-245,size.y-92,210,65),PANEL,18)
+	_box(Rect2(size.x-245,size.y-97,210,65),PANEL,18)
 	_text(size.x-222,size.y-51,"●  %d    ⚑  %d / 4" % [gold,flags],22,ACCENT)
 	if notice:
 		_box(Rect2(center.x-440,122,880,55),PANEL)
@@ -168,8 +231,8 @@ func _draw() -> void:
 	draw_circle(center, 2.0, ACCENT if hover else PAPER)
 	_draw_bar(center.x)
 	if context:
-		_box(Rect2(center.x-520,size.y-175,1040,49),PANEL)
-		_text(center.x-515,size.y-143,context,19,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
+		_box(Rect2(center.x-520,size.y-(240 if building else 175),1040,49),PANEL)
+		_text(center.x-515,size.y-(208 if building else 143),context,19,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
 	if book:
 		_codex(center)
 
@@ -197,22 +260,28 @@ func _keycap(x: float, y: float, key: String) -> void:
 	_text(x,y+19,key,16,Color("152444"),width,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_bar(mid: float) -> void:
-	var y := size.y-78
-	if building:
-		_box(Rect2(mid-443,y-72,886,63),PANEL,16)
-		_text(mid-422,y-34,piece,18,PAPER,193)
-		for slot in range(1,11):
-			var x := mid-220+(slot-1)*50
-			var color: Color = Ink.COLORS[slot]
-			var active := slot==selected
+	var y := size.y-86
+	if building and builder:
+		_box(Rect2(mid-457,y-98,914,90),PANEL,16)
+		_text(mid-438,y-65,piece,18,PAPER,180)
+		if Pad.active:
+			_text(mid-438,y-42,"D-pad  ↑ Parts  ↓ Paint",15,MINT)
+			_text(mid-438,y-23,"LB / RB   Select slot",14,MUTED)
+		else:
+			_text(mid-438,y-42,"I   Library     P   Paint",15,MINT)
+			_text(mid-438,y-23,"Shift + Wheel   Color",14,MUTED)
+		for index in 10:
+			var item := builder.slots[index]
+			var x := mid-246+index*68
+			var active := index==builder.active_slot
 			if active:
-				_box(Rect2(x-4,y-65,45,49),ACCENT,10)
-			_box(Rect2(x,y-57,37,32),color.darkened(0.35),5)
-			_box(Rect2(x,y-57,37,24),color,5)
-			draw_circle(Vector2(x+18.5,y-54),8,color.darkened(0.32))
-			draw_circle(Vector2(x+18.5,y-57),8,color.lightened(0.14))
-			_text(x,y-29,str(slot%10),14,PAPER if color.get_luminance()<0.55 else PANEL,37,HORIZONTAL_ALIGNMENT_CENTER)
-		_text(mid+281,y-34,Ink.LABELS[selected],17,MUTED,142,HORIZONTAL_ALIGNMENT_RIGHT)
+				_box(Rect2(x-3,y-91,66,77),MINT if builder.painting else ACCENT,10)
+			_box(Rect2(x,y-88,60,71),Color("25385a"),8)
+			var icon := inventory.baker.request(item.part_id,item.color_id)
+			if icon:
+				draw_texture_rect(icon,Rect2(x+2,y-87,56,56),false)
+			_box(Rect2(x+7,y-31,28,8),Ink.COLORS[item.color_id],4)
+			_text(x+40,y-22,str((index+1)%10),15,PAPER)
 	var commands := (pad_hint if pad_hint else controls).split("   ",false)
 	var total := 0.0
 	for command in commands:
@@ -284,10 +353,10 @@ func _build_menu() -> void:
 		reflections.emit(on))
 	_button(stack,"Restart with "+("Mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Forward+")).pressed.connect(restart.emit)
 	_label(stack, "Controls", 27, PAPER)
-	_label(stack, "WASD   Move      Shift   Sprint      Space   Jump\nF   Toggle flight      Space / Ctrl   Rise / descend\nLeft click   Break      Right click   Place      Wheel / 1–0   Color\nCtrl+Z / Ctrl+Y   Undo / redo      F3   Profiler      F11   Fullscreen", 20, MUTED)
+	_label(stack, "WASD   Move      Shift   Sprint      Space   Jump\nF   Toggle flight      Space / Ctrl   Rise / descend\nLeft click   Break      Right click   Place      Wheel / 1–0   Slot\nCtrl+Z / Ctrl+Y   Undo / redo      F3   Profiler      F11   Fullscreen", 20, MUTED)
 	_button(stack, "Return to spawn").pressed.connect(reset_requested.emit)
 	_button(stack, "Resume     ·     Esc").pressed.connect(resume_requested.emit)
-	_label(stack, "Q   Part      Tab   Size      R / T / G   Rotate      V   Camera", 17, MUTED)
+	_label(stack, "I   Inventory      P   Paint      R / T / G   Rotate      V   Camera", 17, MUTED)
 	shade.visible = false
 
 func _label(stack: VBoxContainer, caption: String, px: int, color: Color) -> void:
@@ -324,7 +393,7 @@ func _codex(mid: Vector2) -> void:
 		"E   Talk or board     X   Scan a vein     U   Pilot suit     F   Jetpack     V   Camera",
 		"F5   Save     F9   Load     F6   Creative / Survival     H   Weather     F3   Profiler",
 		"02     FABRICATION",
-		"Left / right mouse   Break / place     Q   Shape     Tab   Size     R T G   Rotate",
+		"Left / right mouse   Break / place     I   Library   MMB   Pick   P   Paint     R T G   Rotate",
 		"Ctrl + C / V   Copy nearby build / paste     Ctrl + Z / Y   History     C   Craft",
 		"03     HANGAR",
 		"B   Workshop     1–5   Starter     J   Module     Arrows + PgUp / PgDn   Move",
@@ -369,24 +438,7 @@ func _sample_frame() -> void:
 		print("BrickFrontier   ",report,"   ",get_viewport().get_window().size,"   ",RenderingServer.get_current_rendering_method())
 
 func _workshop(mid: Vector2) -> void:
-	const TYPES := ["Rover", "Bush plane", "Speedboat", "Star skiff", "Helicopter"]
-	_box(Rect2(mid.x-540,28,1080,110),PANEL,20)
-	for i in TYPES.size():
-		var x := mid.x-524+i*210
-		var active := i == workshop_id
-		if active:
-			_box(Rect2(x,40,198,41),ACCENT,11)
-		_text(x,68,"%d    %s" % [i+1,TYPES[i]],20,PANEL if active else PAPER,198,HORIZONTAL_ALIGNMENT_CENTER)
-	_text(mid.x-525,115,notice,20,PAPER,1050,HORIZONTAL_ALIGNMENT_CENTER)
-	_box(Rect2(32,180,316,574),PANEL,18)
-	_text(55,220,"VEHICLE WORKSHOP",20,ACCENT)
-	var rows := ["Arrows    Move", "PgUp / PgDn    Height", "A / D    Orbit", "J / Shift+J    Module", "Q / Tab    Shape / Size", "R / T / G    Rotate", "C    Paint", "M    Mirror modules", "P    Paste blueprint", "F    Fit next module", "V    Garage bay", "L    Chassis paint", "W / S    Zoom", "I    Balance", "X    Stack brick"]
-	if Pad.active:
-		rows = ["LS    Vehicle / Module", "D-pad    Move", "RT / LT    Height", "RS click    Garage bay", "LS click    Mirror", "Y    Fit next module", "View    Undo", "Hold LB + D-pad", "Orbit / Zoom", "LB + A / B    Shape / Size", "LB + X / Y    Turn / Color", "LB + RB    Chassis paint", "LB + View    Bare frame", "LB + LS click    Balance", "LB + RS click    Stack"]
-	for i in rows.size():
-		_text(55,260+i*33,rows[i],18,PAPER)
-	_box(Rect2(mid.x-540,size.y-169,1080,142),PANEL,20)
-	_text(mid.x-515,size.y-132,workshop_cursor,19,MUTED)
-	_text(mid.x-515,size.y-132,workshop_status,19,MINT if workshop_status.begins_with("Ready") else ACCENT,1030,HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(mid.x-515,size.y-91,"A   Attach       X   Remove       Y   Fit next module       View   Undo" if Pad.active else "Space   Attach     Del   Remove     Z / Y   Undo / Redo     Shift+Backspace   Bare frame     Backspace   Restore",18,PAPER,1030,HORIZONTAL_ALIGNMENT_CENTER)
-	_text(mid.x-515,size.y-51,"Start    Launch                  B    Leave garage" if Pad.active else "Enter    Launch                  B    Leave workshop",20,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)
+	_box(Rect2(mid.x-600,18,1200,67),PANEL,16)
+	_text(mid.x-580,46,notice,20,PAPER,1160,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(mid.x-550,72,workshop_cursor,17,MUTED)
+	_text(mid.x-550,72,workshop_status,17,MINT if workshop_status.begins_with("Ready") else ACCENT,1100,HORIZONTAL_ALIGNMENT_RIGHT)

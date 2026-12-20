@@ -16,7 +16,28 @@ const COAST := 4
 const NAMES := ["Terra Port","Luna Outpost","Pyros","Aurelia"]
 const GRAVITY := [1.0,0.25,0.45,0.6]
 const VEINS := [Ink.AZURE,Ink.BLUE,Ink.GOLD,Ink.VIOLET]
+const Foundations := preload("res://src/world/settlements/foundations.gd")
+const Biomes := preload("res://src/world/biome_defs/biomes.gd")
 var planet := 0
+var generation := 2
+var _pads: Array[Rect2i] = []
+
+func set_seed(value: int) -> void:
+	_noise.seed = value
+
+func _grade(x: int, z: int) -> float:
+	var distance := 16
+	for pad in _pads:
+		var dx := maxi(pad.position.x-x,x-pad.end.x+2)
+		var dz := maxi(pad.position.y-z,z-pad.end.y+2)
+		distance = mini(distance,maxi(dx,dz))
+	return smoothstep(0,16,distance)
+
+func _clearance(x: int, z: int) -> bool:
+	for pad in _pads:
+		if pad.grow(4).has_point(Vector2i(x,z)):
+			return true
+	return false
 
 # Each worker owns a padded page. The one-cell border is sampled in world
 # coordinates, including edits, so a worker never has to read a neighbor.
@@ -50,8 +71,9 @@ static func biome(x: int, z: int) -> int:
 	return WOOD if z>46 or x>39 or x < -40 else MEADOW
 
 func _height(x: int, z: int) -> int:
-	x = x & ~3
-	z = z & ~3
+	var mask := ~3 if generation==1 else ~1
+	x &= mask
+	z &= mask
 	var rim := smoothstep(39.0,74.0,Vector2(x,z).length())
 	var hills := _noise.get_noise_2d(x,z)
 	var level := 2.0+6.0*hills
@@ -65,6 +87,8 @@ func _height(x: int, z: int) -> int:
 			level = hills*3 + (3.0 if crater>=16 and crater<20 else ( -6.0 if crater<16 else 0.0))
 		2: level = 2+floorf(16*smoothstep(-0.1,0.2,hills))
 		3: level = 3+absf(hills)*17
+	if generation>=2:
+		level = Biomes.relief(planet,x,z,level,_noise)*_grade(x,z)
 	return GROUND+roundi(rim*level)
 
 func _write(x: int, y: int, z: int, color: int) -> void:
@@ -76,9 +100,12 @@ func _write(x: int, y: int, z: int, color: int) -> void:
 	top = maxi(top, y + 1)
 
 func generate(edits: Dictionary) -> void:
-	# Generate a column once per 4×4 block, clipping its padded halo.
-	for mz in range(start.y-4,start.y+Grid.PAGE+4,4):
-		for mx in range(start.x-4,start.x+Grid.PAGE+4,4):
+	# Keep legacy heights and material samples on the 4-stud lattice.
+	var span := 4 if generation==1 else 2
+	if generation>=2:
+		_pads = Foundations.pads(planet)
+	for mz in range(start.y-span,start.y+Grid.PAGE+span,span):
+		for mx in range(start.x-span,start.x+Grid.PAGE+span,span):
 			var height := clampi(_height(mx,mz),2,Grid.LAYERS-12)
 			top = maxi(top,height)
 			var region := biome(mx,mz)
@@ -92,6 +119,16 @@ func generate(edits: Dictionary) -> void:
 				1: turf = Ink.SLATE if shade<0.18 else Ink.STONE
 				2: turf = Ink.CLAY if shade<0.3 else Ink.CRIMSON
 				3: turf = Ink.PINE if shade<0.23 else Ink.VIOLET
+			if generation>=2:
+				var family := Biomes.family(planet,region,mx,mz)
+				if family==Biomes.LAVA and height<9:
+					turf = Ink.ORANGE if shade<0 else Ink.GOLD
+				elif family in [Biomes.SWAMP,Biomes.ARCHIPELAGO] and height<=10:
+					turf = Ink.AZURE if height==10 else Ink.BLUE
+				elif region==DUNES and height>20 and planet==0:
+					turf = Ink.CLAY
+				if planet==0 and absi(mx)<5 and absi(mz)<5:
+					turf = Ink.GRASS
 			var tunnel := absi(mz+100+roundi(sin(mx*0.046)*8))<6 or absf(_noise.get_noise_2d(mx*1.7+84,mz*1.7))<0.115
 			for y in height:
 				var value := turf if y==height-1 else (Ink.CLAY if region==DUNES else Ink.SOIL)
@@ -110,9 +147,9 @@ func generate(edits: Dictionary) -> void:
 						continue
 					if y==10 or y==15:
 						value = VEINS[planet] if shade>0.17 else Ink.SLATE
-				for dz in range(maxi(-1,mz-start.y),mini(Grid.PAGE+1,mz-start.y+4)):
+				for dz in range(maxi(-1,mz-start.y),mini(Grid.PAGE+1,mz-start.y+span)):
 					var row := index(0,y,dz)
-					for dx in range(maxi(-1,mx-start.x),mini(Grid.PAGE+1,mx-start.x+4)):
+					for dx in range(maxi(-1,mx-start.x),mini(Grid.PAGE+1,mx-start.x+span)):
 						cells[row+dx] = value
 	_grove()
 	if planet == 0:
@@ -143,10 +180,17 @@ func _grove() -> void:
 			var z := gz * 11 + 2 + ((bits >> 3) & 7)
 			if (absi(x) < 27 and absi(z) < 27) or (absi(x) < 10 and z > -78 and z < 38):
 				continue
+			if _clearance(x,z):
+				continue
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)
-			var region := biome(x & ~3,z & ~3)
+			var mask := ~3 if generation==1 else ~1
+			var region := biome(x & mask,z & mask)
 			if planet > 0:
-				if planet == 3 and bits % 8 == 0:
+				if generation>=2 and planet==3 and y<=10:
+					if bits%3==0:
+						_write(x,y,z,Ink.LIME)
+						_write(x,y+1,z,Ink.AZURE)
+				elif planet == 3 and bits % (8 if generation==1 else 3) == 0:
 					_mushroom(x,y,z)
 				elif bits % 4 == 0:
 					_crystal(x,y,z,bits)
@@ -155,7 +199,15 @@ func _grove() -> void:
 				continue
 			if region == DUNES:
 				if bits % 9 == 0:
-					_arch(x & ~3,y,z & ~3)
+					var ax := x & ~3
+					var az := z & ~3
+					if generation>=2:
+						y = maxi(_height(ax,az),_height(ax+2,az))
+						for dx: int in [0,3]:
+							for dz: int in [1,2]:
+								for level in range(_height(ax+dx,az+dz),y):
+									_write(ax+dx,level,az+dz,Ink.CLAY)
+					_arch(ax,y,az)
 				elif bits % 3 == 0:
 					_cactus(x,y,z,bits)
 			elif region == ALPINE:

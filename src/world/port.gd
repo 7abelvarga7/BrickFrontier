@@ -1,4 +1,11 @@
 extends Node3D
+const Layout := preload("res://src/ui/hud_layout.gd")
+const Foliage := preload("res://src/assets/bricks/foliage.gd")
+const Sites := preload("res://src/world/settlements/foundations.gd")
+const Districts := preload("res://data/blueprints/settlements.gd")
+var waypoints: Array[Label3D] = []
+var astronomy: Node3D
+var turntable: Node3D
 const K := preload("res://src/world/kit.gd")
 const Print := preload("res://src/world/prints.gd")
 const Pilot := preload("res://src/player/pilot.gd")
@@ -50,6 +57,15 @@ func shop(side: int, label: String, trim: Color) -> void:
 	props.box(p+Vector3(0,7.22,2.31),Vector3(8.55,1.83,0.49),K.INK)
 	Print.add(self,label,p+Vector3(0,7.22,2.57),Vector2(7.6,1.78))
 	lamp(p+Vector3(0,3,4),K.CYAN)
+	for j in 10:
+		var x := float(j)-4.5
+		props.box(p+Vector3(x,5.82,-0.5),Vector3(0.98,0.52,4.96),trim)
+		props.drum(p+Vector3(x,6.57,-1.5),0.29,0.2,K.WHITE)
+		props.drum(p+Vector3(x,6.57,-0.5),0.29,0.2,trim)
+	for sign_side: int in [-1,1]:
+		for level in 5:
+			props.box(p+Vector3(sign_side*4.65,0.6+level*1.2,3.04),Vector3(0.87,1.18,0.53),K.INK if level%2 else trim)
+	Print.add(self,"pad",p+Vector3(side*5.012,3.05,0),Vector2.ONE*4.6,Vector3(0,side*PI/2,0))
 
 func populate(stream: Stream, planet := 0) -> void:
 	world = stream
@@ -144,6 +160,7 @@ func populate(stream: Stream, planet := 0) -> void:
 					props.drum(tip,2.4,2.7,Color("f73fc7"),Vector3.ZERO,true,0.3,7)
 	if planet==0:
 		_coast()
+	_street_details(planet)
 	_orbit()
 	props.bake(self,finish)
 	_starters()
@@ -186,8 +203,14 @@ func animate(point: Vector3, dt: float) -> int:
 				coin.hide()
 	for i in signs.size():
 		var dist := people[i].global_position.distance_to(point)
-		signs[i].visible = dist < (28 if i==0 else 10)
+		signs[i].visible = dist < (28 if i==0 else 10) and Layout.label_visible(get_viewport().get_camera_3d(),signs[i].global_position)
 		signs[i].text = "%s  ·  %d m" % [["Nova","Pax","Sol"][i],roundi(dist)]
+	for label in waypoints:
+		label.visible = label.global_position.distance_to(point)<48.0 and Layout.label_visible(get_viewport().get_camera_3d(),label.global_position)
+	if turntable:
+		astronomy.visible = world.generation>=2
+		turntable.visible = world.occupied.has(Vector3i(-2,95,104))
+		turntable.rotate_y(dt*0.22)
 	return count
 
 const DOCKS := [Vector3(30,66,-23),Vector3(-37,68.4,-42),Vector3(7,63.6,-67)]
@@ -196,7 +219,7 @@ func foundation(cell: Vector3i) -> bool:
 	if cell.y!=Terrain.GROUND-1:
 		return false
 	var base := Grid.macro(cell)
-	var patch := Rect2i(base.x,base.z,4,4)
+	var patch := Rect2i(base.x,base.z,Grid.MACRO,Grid.MACRO)
 	return patch.intersects(Rect2i(-5,-21,10,44)) or patch.intersects(Rect2i(-16,-4,32,8)) or patch.intersects(Rect2i(-14,4,28,5))
 
 func _orbit() -> void:
@@ -222,6 +245,83 @@ func _coast() -> void:
 	for side: int in [-1,1]:
 		for i in 3:
 			var p := Vector3(side*(18+i*2),0,7-i*9)
-			props.drum(p+Vector3.UP*1.8,0.53,3.6,Color("734128"))
-			for n in 3:
-				props.drum(p+Vector3.UP*(4+n*1.84),3.1-n*0.62,3.98,Color("088250").lightened(n*0.11),Vector3.ZERO,false,0.62,8)
+			Foliage.pine(props,p,10.8 if i==1 else 8.4)
+
+func _label(parent: Node3D, text: String, p: Vector3, color: Color) -> void:
+	var label := Label3D.new()
+	label.position = p
+	label.text = text
+	label.font_size = 34
+	label.outline_size = 8
+	label.modulate = color
+	label.pixel_size = 0.013
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	parent.add_child(label)
+	waypoints.append(label)
+
+func _street_details(planet: int) -> void:
+	for i: int in (Sites.CENTERS[planet].size() if world.generation>=2 else 0):
+		var p: Vector2i = Sites.CENTERS[planet][i]
+		var guide := Pilot.new()
+		add_child(guide)
+		guide.position = Vector3(p.x-1,0.4,p.y)
+		guide.dress(K.GOLD,false,false,true,false)
+		_label(self,Districts.DISTRICTS[planet][i][0],guide.position+Vector3.UP*4.2,K.GOLD)
+	_label(self,"TERRA LINE" if planet==0 else "TRANSIT",Vector3(-16,7,18),K.CYAN)
+	_label(self,"WORKSHOP",Vector3(0,1.6,-19.5),K.GOLD)
+	for i in 6:
+		for side: int in [-1,1]:
+			var p := Vector3(side*4.87,0.16,-11.5-i)
+			props.box(p,Vector3(0.44,0.26,0.94),K.GOLD if i%2 else K.INK)
+	for side: int in [-1,1]:
+		for i in 4:
+			var p := Vector3(20+side*0.6,0.6+1.2*i,13)
+			props.box(p,Vector3(1.18,1.19,1.15),K.INK if i%2 else K.GOLD)
+			props.drum(p+Vector3.UP*0.65,0.3,0.1,K.INK)
+	props.box(Vector3(17,5.14,13),Vector3(8.7,0.72,1.1),K.GOLD)
+	for i in 8:
+		props.box(Vector3(13.5+i,5.91,13),Vector3(0.73,0.85,0.45),K.ORANGE,Vector3(0,0,0.6 if i%2 else -0.6))
+	props.box(Vector3(17,6.42,13),Vector3(8.7,0.24,1.1),K.INK)
+	props.box(Vector3(14,3.53,13),Vector3(0.19,2.52,0.19),K.INK)
+	props.box(Vector3(14.36,2.34,13),Vector3(0.93,0.19,0.19),K.GOLD)
+	if planet==0:
+		astronomy = Node3D.new()
+		turntable = Node3D.new()
+		astronomy.add_child(turntable)
+		add_child(astronomy)
+		_label(astronomy,"STARLIGHT    ·    Gardens ↑",Vector3(-8,3,32),K.GOLD)
+		_orrery()
+
+func _orrery() -> void:
+	# Dynamic pieces are batched separately from the editable rooftop drum.
+	turntable.position = Vector3(0,65*Grid.PLATE_HEIGHT,106)
+	var frame := K.new()
+	for layer in 4:
+		frame.box(Vector3(0,0.6+layer*1.2,0),Vector3(1.98,1.19,1.98),K.INK if layer%2 else K.GOLD)
+	for i in 36:
+		var theta := TAU*i/36
+		var point := Vector3(6*cos(theta),4.6,6*sin(theta))
+		frame.box(point,Vector3(0.82,0.4,1.07),K.CYAN if i%3==0 else K.GOLD,Vector3(0,-theta,0),i%3==0)
+		frame.drum(point+Vector3.UP*0.27,0.29,0.18,K.GOLD)
+	for side: int in [-1,1]:
+		frame.box(Vector3(side*3.0,4.6,0),Vector3(5.65,0.39,0.78),K.GOLD)
+		frame.box(Vector3(side*6,5.4,0),Vector3.ONE*1.15,K.RED if side>0 else K.BLUE)
+	var axis := Vector3(0.76,0.65,0)
+	for n in range(-4,6):
+		var pos := Vector3(0,7.3,0)+axis*n
+		var d := 2.45 if n>2 else 1.94
+		frame.box(pos,Vector3(0.994,d,d),K.GOLD if n%3==0 else K.WHITE,Vector3(0,0,0.707))
+		for side: int in [-1,1]:
+			frame.drum(pos+Vector3.BACK*side*(0.5*d+0.07),0.29,0.16,K.INK,K.X)
+	frame.box(Vector3(0,7.3,0)+axis*5.56,Vector3(0.1,2.1,2.1),K.CYAN,Vector3(0,0,0.707),true)
+	frame.box(Vector3(0,5.72,0),Vector3(1.9,1.9,1.9),K.INK)
+	frame.bake(turntable)
+	var sign_panel := Label3D.new()
+	sign_panel.text = "S T A R L I G H T"
+	sign_panel.font_size = 82
+	sign_panel.pixel_size = 0.021
+	sign_panel.modulate = K.GOLD
+	sign_panel.shaded = false
+	sign_panel.rotation.y = PI
+	sign_panel.position = Vector3(0,12.5,83.96)
+	astronomy.add_child(sign_panel)

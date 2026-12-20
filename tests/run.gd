@@ -124,9 +124,9 @@ func _seam_tests() -> void:
 	check(matches, "neighbor storage agrees on both sides of the seam")
 	var north := Terrain.new(Vector2i.UP)
 	north.generate({})
-	for x in 4:
-		for z in 4:
-			check(center.sample(Vector3i(x,Terrain.GROUND-1,z))==center.sample(Vector3i(0,Terrain.GROUND-1,0)),"uniform macro terrain")
+	for x in Grid.MACRO:
+		for z in Grid.MACRO:
+			check(center.sample(Vector3i(x,Terrain.GROUND-1,z))==center.sample(Vector3i(0,Terrain.GROUND-1,0)),"uniform 2×2 terrain")
 
 func _settle(world: Stream, point: Vector3) -> bool:
 	var deadline := Time.get_ticks_msec() + 15000
@@ -166,6 +166,21 @@ func _scene_tests() -> void:
 	await process_frame
 	var world := game.world
 	print("Balanced: %d chunks, %d page meshes, %d near stud batches" % [world.active_chunks(), world._pages.size(), world._near.size()])
+	check(game.builder.size_id==4 and game.builder.slots.size()==10,"2x2 default and ten hotbar slots")
+	var site: Dictionary = world.site_audit["Grand Starlight Observatory"]
+	check(site.ids>=40 and site.conflicts==0,"installed landmark variety and occupancy")
+	var anchor := Vector3i(-28,33,84)
+	check(world.is_landmark(anchor),"plinth indexed as landmark")
+	var part: Dictionary = world.parts[anchor]
+	game.survival = true
+	game._mode()
+	check(not game.builder._apply({"placed":false,"part":part},true),"protected survival removal")
+	game.survival = false
+	game._mode()
+	check(game.builder._apply({"placed":false,"part":part},true),"creative landmark removal")
+	var snapshot := world.snapshot()
+	check(snapshot.removed.has(part.source_uid),"saved site deletion")
+	check(game.builder._apply({"placed":false,"part":part},false),"restore generated piece")
 	check(world._near.size() > 0 and world._near.size() <= 49, "stud LOD bounded")
 	check(world.active_chunks() >= 800 and world._pages.size() < 100, "full view batching")
 	check(game._loaded and game.player.position.is_equal_approx(Terrain.SPAWN), "safe spawn")
@@ -326,7 +341,8 @@ func _rail_and_quests() -> void:
 	check(await _settle(game.world,game.player.position),"station loaded")
 	var train := game.rail
 	var start := train.START
-	check(train.links.size()==46 and train.vehicles.size()==3,"loop plus siding and starter train")
+	var route_count := 46+game.world.routes.size()
+	check(train.links.size()==route_count and train.vehicles.size()==3,"loop plus siding and starter train")
 	check(train.bogies.size()==6 and train.vehicles[0].transform.is_finite(),"coupled bogies")
 	press(game,KEY_N)
 	press(game,KEY_3)
@@ -339,7 +355,7 @@ func _rail_and_quests() -> void:
 	train.cursor = Vector3i(80,30,80)
 	press(game,KEY_SPACE)
 	press(game,KEY_Z)
-	check(train.links.size()==46 and train.consist.size()==3,"track and car removal")
+	check(train.links.size()==route_count and train.consist.size()==3,"track and car removal")
 	press(game,KEY_N)
 	var bend := train.spline(train.link(start,Vector3i.RIGHT,train.LEFT))
 	check(absf(bend.get_baked_length()-TAU)<0.02,"quarter-circle radius four")
@@ -399,15 +415,16 @@ func _polish() -> void:
 	await process_frame
 	var world := game.world
 	var parts := game.builder.Parts
-	var plate := Vector3i(6,40,17)
+	var plate := Vector3i(6,70,17)
 	for kind in parts.KINDS.size():
 		var turn := Basis.IDENTITY
 		for axis: Vector3 in [Vector3.UP,Vector3.RIGHT,Vector3.BACK]:
 			turn = turn.rotated(axis,PI/2)
 			var item := parts.make(plate,kind,6,turn,1)
-			check(world.insert(item) and world.plate(plate)>0,"place %s rotated"%parts.KINDS[kind])
+			var filled: Vector3i = parts.footprint_cells(item)[0]
+			check(world.insert(item) and world.plate(filled)>0,"place %s rotated"%parts.KINDS[kind])
 			world.upload_parts()
-			check(world.remove_part(plate) and world.plate(plate)==0,"remove rotated part")
+			check(world.remove_part(plate) and world.plate(filled)==0,"remove rotated part")
 	for i in parts.SIZES.size():
 		var shape := parts.make(plate,1,i,Basis.IDENTITY,1)
 		var span: Vector2i = parts.SIZES[i]

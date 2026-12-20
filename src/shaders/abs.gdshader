@@ -31,8 +31,8 @@ void fragment() {
 	float d = length(to_eye);
 	vec3 n = normalize(face);
 	float occlusion = 1.0 - 0.23 * foot;
-	// Assign each face and all sixteen caps to the same molded brick.
-	vec3 pitch = vec3(4.0, 1.0, 4.0);
+	// Assign each face and all four caps to the same molded brick.
+	vec3 pitch = vec3(2.0, 1.0, 2.0);
 	vec3 inside = stud_mesh ? grid - vec3(0.0, 0.25, 0.0) : grid - face * 0.001;
 	vec3 key = floor(inside / pitch);
 	float batch = fract(dot(key, vec3(0.413, 0.693, 0.317)));
@@ -42,7 +42,7 @@ void fragment() {
 		vec3 cell = fract(grid / pitch) - 0.5;
 		vec3 edge = (0.5 - abs(cell)) * pitch + abs(face);
 		float seam = min(edge.x, min(edge.y, edge.z));
-		// Filter narrow seams separately from studs so the four-stud
+		// Filter narrow seams separately from studs so the two-stud
 		// footprint remains legible even when the caps are subpixel.
 		float aa = max(length(dFdx(grid)), length(dFdy(grid)));
 		float detail = 1.0 - smoothstep(0.07, 0.39, aa);

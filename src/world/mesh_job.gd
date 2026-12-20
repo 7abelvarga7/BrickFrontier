@@ -4,6 +4,9 @@ const Grid := preload("res://src/core/grid.gd")
 const Terrain := preload("res://src/world/terrain.gd")
 const Ink := preload("res://src/world/palette.gd")
 
+const Collider := preload("res://src/world/chunk_collider.gd")
+const Generator := preload("res://src/world/planet_generator.gd")
+var boxes: Array[AABB] = []
 var page: Vector2i
 var task_id := -1
 var terrain: Terrain
@@ -18,11 +21,14 @@ func _init(key: Vector2i) -> void:
 	page = key
 
 # Called only by the owning worker. No nodes, rendering APIs or shared edits.
-func run(snapshot: Dictionary, planet := 0) -> void:
-	terrain = Terrain.new(page)
-	terrain.planet = planet
-	terrain.generate(snapshot)
+func run(snapshot: Dictionary, planet := 0, generation := 2) -> void:
+	terrain = Generator.generate(planet,page,91371,snapshot,generation).terrain
 	mesh_cells()
+	boxes = Collider.dense(terrain)
+
+func install_collision(parent: Node3D) -> void:
+	parent.set_meta("boxes",boxes.size())
+	Collider.install(parent,boxes)
 
 func mesh_cells() -> void:
 	var data := terrain.cells

@@ -1,7 +1,7 @@
 extends RefCounted
 
 const UNIT := Vector3(1, 0.4, 1)
-const MACRO := 4
+const MACRO := 2
 const PLATE_HEIGHT := 0.4
 const BRICK_PLATES := 3
 const HEIGHT := BRICK_PLATES * PLATE_HEIGHT
@@ -70,4 +70,4 @@ static func base(plate: Vector3i) -> Vector3i:
 	return Vector3i(plate.x, floori(plate.y / 3.0), plate.z)
 
 static func macro(cell: Vector3i) -> Vector3i:
-	return Vector3i(cell.x & ~3, cell.y, cell.z & ~3)
+	return Vector3i(cell.x & ~1, cell.y, cell.z & ~1)

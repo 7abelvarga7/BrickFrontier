@@ -1,0 +1,129 @@
+extends RefCounted
+
+const Grid := preload("res://src/core/grid.gd")
+const Catalog := preload("res://src/core/brick_catalog.gd")
+const Coords := preload("res://src/core/grid_coords.gd")
+const Parts := preload("res://src/building/parts.gd")
+const Ink := preload("res://src/world/palette.gd")
+const Collider := preload("res://src/world/chunk_collider.gd")
+const Library := preload("res://src/assets/bricks/brick_meshes.gd")
+const DIRS := [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]
+
+# One page-level test manages the three cached meshes of all batches in
+# that page. Hysteresis keeps geometric studs stable near a threshold.
+class LODPage extends Node3D:
+	var level := 0
+	var batches: Array[MultiMeshInstance3D] = []
+	var focus := Vector3(Grid.HALF,0,Grid.HALF)
+	var clock := 0.0
+
+	func _process(delta: float) -> void:
+		clock -= delta
+		if clock>0.0:
+			return
+		clock = 0.18
+		var camera := get_viewport().get_camera_3d()
+		if not camera:
+			return
+		var p := camera.global_position-global_position-focus
+		var dist := maxf(absf(p.x),absf(p.z))-Grid.HALF
+		var next := 2 if dist> (75 if level==2 else 83) else 1 if dist> (23 if level>0 else 28) else 0
+		if next==level:
+			return
+		level = next
+		for node in batches:
+			var id: int = node.get_meta("mesh_id")
+			node.multimesh.mesh = Library.mesh(absi(id),level,id<0)
+
+static func _vector(value: Variant) -> Vector3i:
+	if value is Vector3i:
+		return value
+	return Vector3i(value[0],value[1],value[2])
+
+static func _adapt(record: Dictionary, origin: Vector3i) -> Dictionary:
+	if record.has("kind"):
+		return record
+	var info := Catalog.get_part(record.part_id)
+	var part := Parts.make(origin+_vector(record.at),info.kind,info.size,Coords.basis(record.rotation),record.color_id)
+	var state: Dictionary = record.get("state",{})
+	if state.get("open",false):
+		part.open = true
+	return part
+
+static func _buried(cells: Array[Vector3i], opaque: Dictionary) -> bool:
+	for c in cells:
+		for direction: Vector3i in DIRS:
+			if not opaque.has(c+direction):
+				return false
+	return not cells.is_empty()
+
+# Data compilation is worker-safe on an immutable page snapshot. The
+# optional halo contains opaque cells only. Never infer opacity from mere
+# occupancy: glass and decorative parts do not hide adjacent geometry.
+static func compile(data: Dictionary) -> Dictionary:
+	var page: Vector2i = data.page
+	var offset := Grid.origin(page)
+	var base := Vector3i(offset.x,0,offset.y)
+	var origin := _vector(data.get("origin",Vector3i.ZERO))
+	var palette := Ink.linear()
+	var instances: Dictionary = {}
+	var solid: Dictionary = {}
+	var opaque: Dictionary = data.get("opaque",{}).duplicate()
+	var pieces: Array[Dictionary] = []
+	var masks: Array[Array] = []
+	var hidden := 0
+	for record: Dictionary in data.parts:
+		var part := _adapt(record,origin)
+		var cells := Parts.footprint_cells(part)
+		pieces.append(part)
+		masks.append(cells)
+		if part.get("open",false):
+			continue
+		var full: bool = part.kind in [0,1,2,14,18,32]
+		for cell in cells:
+			solid[cell-base] = true
+			if full:
+				opaque[cell] = true
+	for i in pieces.size():
+		var part := pieces[i]
+		var open: bool = part.get("open",false)
+		if not open and _buried(masks[i],opaque):
+			hidden += 1
+			continue
+		var id := Catalog.legacy_id(part.kind,part.size)
+		if open:
+			id = -id
+		if not instances.has(id):
+			instances[id] = []
+		var xf := Transform3D(part.turn,Parts.center(part)-Vector3(base)*Grid.UNIT)
+		instances[id].append([xf,palette[part.color]])
+	return {"page":page,"planet":data.get("planet",0),"revision":data.get("revision",0),
+		"boxes":Collider.merge(solid),"instances":instances,"hidden":hidden}
+
+static func install(data: Dictionary, parent: Node3D) -> Node3D:
+	var group := LODPage.new()
+	var offset := Grid.origin(data.page)
+	group.position = Vector3(offset.x,0,offset.y)
+	var instances: Dictionary = data.instances
+	group.set_meta("batches",instances.size())
+	group.set_meta("boxes",data.boxes.size())
+	group.set_meta("hidden",data.hidden)
+	for id: int in instances:
+		var records: Array = instances[id]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = Library.mesh(absi(id),0,id<0)
+		mm.instance_count = records.size()
+		for i in records.size():
+			mm.set_instance_transform(i,records[i][0])
+			mm.set_instance_color(i,records[i][1])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.material_override = Library.material(absi(id))
+		node.set_meta("mesh_id",id)
+		group.batches.append(node)
+		group.add_child(node)
+	Collider.install(group,data.boxes)
+	parent.add_child(group)
+	return group

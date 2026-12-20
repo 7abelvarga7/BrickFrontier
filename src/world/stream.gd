@@ -5,6 +5,22 @@ const Job := preload("res://src/world/mesh_job.gd")
 const Terrain := preload("res://src/world/terrain.gd")
 const Studs := preload("res://src/world/studs.gd")
 const Plastic := preload("res://src/shaders/abs.gdshader")
+const Catalog := preload("res://src/core/brick_catalog.gd")
+const Coords := preload("res://src/core/grid_coords.gd")
+const Generator := preload("res://src/world/settlements/generator.gd")
+const Mesher := preload("res://src/world/chunk_mesher.gd")
+const Bus := preload("res://src/core/event_bus.gd")
+var bus: Bus
+var generation := 2
+var landmark_protected := false
+var routes: Array = []
+var sites: Array[Dictionary] = []
+var _removed: Dictionary = {}
+var _revision := 0
+var _site_ready := false
+var site_audit: Dictionary = {}
+static var _cache: Dictionary = {}
+
 const MAX_WORKERS := 3
 
 class Page extends MeshInstance3D:
@@ -22,6 +38,15 @@ var _edits: Dictionary = {}
 var _wanted: Dictionary = {}
 var _pending: Array[Vector2i] = []
 var _running: Dictionary = {}
+var _assembly: Dictionary = {}
+var _audit_pending := false
+
+class Assembly extends RefCounted:
+	var task := -1
+	var payload: Dictionary
+	func compile(page: Vector2i, items: Array[Dictionary]) -> void:
+		payload = Mesher.compile({"page":page,"parts":items})
+
 var _dirty: Dictionary = {}
 var _near: Dictionary = {}
 var _update_studs := true
@@ -47,7 +72,7 @@ func active_chunks() -> int:
 	return _pages.size() * Grid.GROUP * Grid.GROUP
 
 func is_settled() -> bool:
-	return _pending.is_empty() and _running.is_empty() and _dirty.is_empty() and not _pages.is_empty() and rebuilt.is_empty()
+	return _pending.is_empty() and _running.is_empty() and _dirty.is_empty() and not _pages.is_empty() and rebuilt.is_empty() and _assembly.is_empty()
 
 func block(cell: Vector3i) -> int:
 	if cell.y < 0:
@@ -90,8 +115,11 @@ func advance(point: Vector3, camera := Vector3.INF) -> void:
 	_dispatch()
 	if _update_studs:
 		_refresh_studs()
-	if not rebuilt.is_empty():
+	if not rebuilt.is_empty() or not _assembly.is_empty():
 		upload_parts()
+	if _audit_pending and is_settled():
+		_audit_pending = false
+		report_site_budget()
 
 func _retarget(focus: Vector2i) -> void:
 	_focus = focus
@@ -108,11 +136,11 @@ func _retarget(focus: Vector2i) -> void:
 		if not _wanted.has(key) and not _running.has(key):
 			_dirty.erase(key)
 	for key: Vector2i in batches.keys():
-		if not _wanted.has(Grid.page_at(key*Grid.CHUNK)):
+		if not _wanted.has(key):
 			batches[key].queue_free()
 			batches.erase(key)
 	for key: Vector2i in _part_index:
-		if _wanted.has(Grid.page_at(key*Grid.CHUNK)) and not batches.has(key):
+		if _wanted.has(key) and not batches.has(key) and not _assembly.has(key):
 			rebuilt[key] = true
 	_update_studs = true
 
@@ -131,7 +159,7 @@ func _dispatch() -> void:
 func _start(key: Vector2i) -> void:
 	var job := Job.new(key)
 	var snapshot: Dictionary = _edits.get(key, {}).duplicate()
-	job.task_id = WorkerThreadPool.add_task(job.run.bind(snapshot,planet), false, "Brick terrain")
+	job.task_id = WorkerThreadPool.add_task(job.run.bind(snapshot,planet,generation), false, "Brick terrain")
 	_running[key] = job
 
 func _collect_one() -> void:
@@ -166,6 +194,10 @@ func _install(job: Job) -> void:
 	page.studs = job.studs
 	_pages[job.page] = page
 	add_child(page)
+	job.install_collision(page)
+	_revision += 1
+	if bus:
+		bus.page_ready.emit(planet,job.page,_revision)
 	if job.page==Vector2i.ZERO and not _port_fitted:
 		_port_fitted = true
 		_fit_port()
@@ -200,6 +232,9 @@ func _exit_tree() -> void:
 	_join_workers()
 
 func _join_workers() -> void:
+	for batch: Assembly in _assembly.values():
+		WorkerThreadPool.wait_for_task_completion(batch.task)
+	_assembly.clear()
 	for job: Job in _running.values():
 		WorkerThreadPool.wait_for_task_completion(job.task_id)
 	_running.clear()
@@ -244,18 +279,22 @@ func toggle_door(cell: Vector3i, player: Node3D) -> bool:
 	return true
 
 func insert(part: Dictionary) -> bool:
+	if parts.has(part.at):
+		return false
 	var cells := Parts.footprint_cells(part)
 	for cell in cells:
 		if cell.y >= Grid.LAYERS*3 or plate(cell)!=0:
 			return false
 	for cell in cells:
 		occupied[cell] = part.at
+	if part.has("source_uid"):
+		_removed.erase(part.source_uid)
 	parts[part.at] = part
 	_index_part(part.at)
 	return true
 
 func _index_part(at: Vector3i) -> void:
-	var key := Grid.chunk_at(Vector2i(at.x,at.z))
+	var key := Grid.page_at(Vector2i(at.x,at.z))
 	if not _part_index.has(key):
 		_part_index[key] = {}
 	_part_index[key][at] = true
@@ -266,8 +305,10 @@ func remove_part(at: Vector3i) -> bool:
 		return false
 	for cell in Parts.footprint_cells(parts[at]):
 		occupied.erase(cell)
+	if parts[at].has("source_uid"):
+		_removed[parts[at].source_uid] = true
 	parts.erase(at)
-	var key := Grid.chunk_at(Vector2i(at.x,at.z))
+	var key := Grid.page_at(Vector2i(at.x,at.z))
 	_part_index[key].erase(at)
 	if _part_index[key].is_empty():
 		_part_index.erase(key)
@@ -275,53 +316,61 @@ func remove_part(at: Vector3i) -> bool:
 	return true
 
 func upload_parts() -> void:
-	var budget := 2
-	for key: Vector2i in rebuilt.keys():
-		rebuilt.erase(key)
-		if batches.has(key):
-			batches[key].queue_free()
-			batches.erase(key)
-		if not _part_index.has(key) or not _wanted.has(Grid.page_at(key*Grid.CHUNK)):
+	# Keep the last complete page on screen until its replacement is ready.
+	for page: Vector2i in _assembly:
+		var job: Assembly = _assembly[page]
+		if not WorkerThreadPool.is_task_completed(job.task):
 			continue
-		var group := Node3D.new()
-		add_child(group)
-		batches[key] = group
-		var kit := Kit.new()
-		var glass := Kit.new()
-		var body := StaticBody3D.new()
-		group.add_child(body)
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		_assembly.erase(page)
+		if _wanted.has(page) and not rebuilt.has(page):
+			_replace_batch(page,job.payload)
+		break
+	for key: Vector2i in rebuilt.keys():
+		if _assembly.size()>=2:
+			break
+		if _assembly.has(key):
+			continue
+		rebuilt.erase(key)
+		if not _wanted.has(key) or not _part_index.has(key):
+			if batches.has(key):
+				batches[key].queue_free()
+				batches.erase(key)
+			continue
+		var items: Array[Dictionary] = []
 		for at: Vector3i in _part_index[key]:
-			var p: Dictionary = parts[at]
-			Parts.draw(glass if p.kind==12 else kit,p)
-			if p.get("open",false):
-				continue
-			if p.kind==6:
-				for cell in Parts.footprint_cells(p):
-					collider(body,AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT))
-			else:
-				collider(body,AABB(Vector3(at)*Grid.UNIT,Vector3(p.extent)*Grid.UNIT))
-			if p.kind == 10:
-				glass.pose = Transform3D(p.turn,Parts.center(p))
-				glass.box(Vector3.ZERO,Vector3(p.dims.x-0.4,p.dims.y-0.8,0.1),Kit.CYAN)
-			if p.kind in [11,13]:
-				var lamp := OmniLight3D.new()
-				lamp.position = Parts.center(p)+Vector3.UP
-				lamp.light_color = Job.Ink.COLORS[p.color]
-				lamp.omni_range = 5.0
-				lamp.distance_fade_enabled = true
-				group.add_child(lamp)
-		if kit.count:
-			kit.bake(group)
-		if glass.count:
-			var mat := StandardMaterial3D.new()
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.vertex_color_use_as_albedo = true
-			mat.albedo_color.a = 0.38
-			mat.roughness = 0.08
-			glass.bake(group,mat)
-		budget -= 1
-		if budget<=0:
-			return
+			items.append(parts[at].duplicate())
+		var job := Assembly.new()
+		job.task = WorkerThreadPool.add_task(job.compile.bind(key,items),false,"Build brick page")
+		_assembly[key] = job
+
+func _replace_batch(page: Vector2i, payload: Dictionary) -> void:
+	if batches.has(page):
+		batches[page].queue_free()
+	batches[page] = Mesher.install(payload,self)
+
+func report_site_budget() -> Dictionary:
+	var draws := 0
+	var boxes := 0
+	var peak := 0
+	var hidden := 0
+	var landmark_boxes := 0
+	for key: Vector2i in batches:
+		var node: Node3D = batches[key]
+		var count: int = node.get_meta("boxes",0)
+		if Rect2i(Grid.origin(key),Vector2i.ONE*Grid.PAGE).intersects(Rect2i(-48,48,96,96)):
+			landmark_boxes += count
+		draws += node.get_meta("batches",0)
+		hidden += node.get_meta("hidden",0)
+		boxes += count
+		peak = maxi(peak,count)
+	var stats := {"part_batches":draws,"merged_boxes":boxes,"peak_boxes":peak,"buried":hidden}
+	for site in sites:
+		if site.landmark_protected and bus:
+			var audit: Dictionary = site_audit[site.id]
+			bus.landmark_audited.emit(site.id,audit.ids,audit.placed,landmark_boxes)
+	print("Brick page budget ",stats)
+	return stats
 
 static func collider(body: StaticBody3D, bounds: AABB) -> void:
 	var shape := BoxShape3D.new()
@@ -340,7 +389,17 @@ func snapshot() -> Dictionary:
 		for c: Vector3i in _edits[key]:
 			if Grid.page_at(Vector2i(c.x,c.z))==key:
 				edits[c] = _edits[key][c]
-	return {"edits":edits,"parts":parts.duplicate(true),"port_fitted":_port_fitted}
+	# Store changes to deterministic settlements, never the entire skyline.
+	var authored: Dictionary = {}
+	var hidden := _removed.duplicate()
+	for anchor: Vector3i in parts:
+		var p: Dictionary = parts[anchor]
+		if p.has("source_uid"):
+			if p.color==p.source_color and not p.get("open",false):
+				continue
+			hidden[p.source_uid] = true
+		authored[anchor] = p.duplicate(true)
+	return {"generation":generation,"removed":hidden,"edits":edits,"parts":authored,"port_fitted":_port_fitted}
 
 func restore(data: Dictionary, id: int) -> void:
 	_join_workers()
@@ -356,6 +415,12 @@ func restore(data: Dictionary, id: int) -> void:
 	_edits.clear()
 	_focus = Vector2i.MAX
 	planet = id
+	generation = data.get("generation",2)
+	_removed = data.get("removed",{}).duplicate()
+	_site_ready = false
+	routes.clear()
+	sites = []
+	site_audit.clear()
 	_port_fitted = data.get("port_fitted",false)
 	var edits: Dictionary = data.get("edits",{})
 	for cell: Vector3i in edits:
@@ -421,3 +486,63 @@ func _fit_site(items: Array[Dictionary]) -> void:
 				return
 	for item in items:
 		insert(item)
+
+func is_landmark(cell: Vector3i) -> bool:
+	if occupied.has(cell):
+		return parts[occupied[cell]].get("landmark",false)
+	if planet!=0 or generation<2 or cell.y>=33:
+		return false
+	return Rect2i(-48,48,96,96).has_point(Vector2i(cell.x,cell.z)) or Rect2i(-12,18,16,30).has_point(Vector2i(cell.x,cell.z))
+
+static func _xyz(v: Array) -> Vector3i:
+	return Vector3i(v[0],v[1],v[2])
+
+func plan_sites() -> void:
+	if _site_ready or generation<2:
+		return
+	_site_ready = true
+	_audit_pending = true
+	if not _cache.has(planet):
+		_cache[planet] = Generator.plan(planet,91371)
+	sites = _cache[planet]
+	var records: Dictionary = {}
+	for site: Dictionary in sites:
+		var offset := _xyz(site.origin)
+		routes.append_array(site.tracks)
+		var histogram: Dictionary = {}
+		var total := 0
+		var conflicts := 0
+		for row: Dictionary in site.parts:
+			var uid := "%s/%d"%[site.id,row.uid]
+			if _removed.has(uid):
+				continue
+			var anchor := offset+_xyz(row.at)
+			if not records.has(row.part_id):
+				records[row.part_id] = Catalog.get_part(row.part_id)
+			var info: Dictionary = records[row.part_id]
+			var part := Parts.make(anchor,info.kind,info.size,Coords.basis(row.rotation),row.color_id)
+			var mask := Parts.footprint_cells(part)
+			var blocked := parts.has(anchor)
+			for cell: Vector3i in mask:
+				if occupied.has(cell):
+					blocked = true
+					break
+			if blocked:
+				conflicts += 1
+				continue
+			part.source_uid = uid
+			part.source_color = row.color_id
+			part.landmark = site.landmark_protected
+			parts[anchor] = part
+			for cell: Vector3i in mask:
+				occupied[cell] = anchor
+			_index_part(anchor)
+			var canonical: int = info.kind+22 if info.kind>=3 else info.id
+			histogram[canonical] = histogram.get(canonical,0)+1
+			total += 1
+		site_audit[site.id] = {"ids":histogram.size(),"placed":total,"conflicts":conflicts}
+		if site.landmark_protected:
+			histogram.sort()
+			print("Prestige installed ",site_audit[site.id]," catalog ",histogram)
+		if conflicts:
+			push_warning("%s skipped %d overlapping pieces"%[site.id,conflicts])

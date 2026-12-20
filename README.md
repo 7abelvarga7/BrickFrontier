@@ -2,6 +2,12 @@
 
 Explore Terra Port, assemble a vehicle one piece at a time, and link the beacons on four worlds. The project generates its models, decals, environments and sounds in Godot. The source tree contains no asset packs or compiled game binaries.
 
+## Starlight update
+
+Start at the station south of spawn. Follow the gold promenade across the straight track at X −8, Z 24 to the garden gate at Z 48. Pass either side of the fountain to enter the Grand Starlight Observatory at Z 84. The side stairs lead to the balcony. Survival protects the landmark. Creative lets you paint, remove and rebuild it.
+
+New worlds use two-stud terrain. Older saves keep their original terrain profile and constructions to avoid replacing player work. Start a fresh world to explore the new districts. Save with F5 and load with F9. Back up old saves before overwriting a slot.
+
 ## Launch
 
 Extract this branch's ZIP, import `project.godot` in standard Godot 4.8 and press **F5 in the editor**. From a terminal in the project root, run `godot --path .`. Play in a standalone window for full input capture. In the running game **F5 saves** and **F9 loads**. **M** opens the field guide. **Esc** brings up graphics options and a return-to-spawn button.
@@ -13,7 +19,7 @@ Use the Windows XInput layout. The first connected controller drives the game. S
 | Mode | Controls |
 | --- | --- |
 | Walking | Left stick moves, click to sprint. Right stick looks, click to toggle creative flight. A jumps or rises, B descends. Y interacts or boards. |
-| Building | RT places once, LT removes once. LB / RB change color. D-pad up changes shape, down changes size, left opens rails, right opens the garage. X rotates. B undoes a creative edit on foot. |
+| Building | RT places once, LT removes once. LB / RB select slots. D-pad up opens inventory, down toggles paint, left opens rails, right opens the garage. X rotates. B undoes a creative edit on foot. |
 | Shortcuts on foot | Hold View and press A to scan, B for camera, X to craft, Y for outfit, or D-pad up / down to save / load. View with right opens the guide, left changes a switch. |
 | Garage | Left stick horizontal selects a class, vertical cycles modules. D-pad moves the cursor. RT / LT raise or lower. A fits, X removes, Y auto-fits, View undoes, B leaves and Start launches. Click the right stick for another bay or the left for mirroring. |
 | Garage with LB held | D-pad orbits and zooms. A / B change shape / size. X rotates, Y colors, RB repaints the chassis. Click the left stick for balance, right for stacking. View starts a bare frame. |
@@ -49,21 +55,22 @@ There are three buildable orbital islands near **(30, −23)**, **(−37, −42)
 | F6, C | Toggle Creative / Survival, craft eight parts from two ore |
 | H | Cycle clear, rain and snow. The day lasts 15 minutes |
 | Left / right mouse | Mine or remove a piece / place the hologram |
-| Q / Shift+Q, Tab | Cycle part type forward / back, change footprint |
+| I, Q or Tab | Open inventory. Search or select a category, then drag a part to a slot |
 | R, T, G | Rotate around Y, X, Z |
-| Wheel or 1–0 | Select color |
+| Wheel or 1–0 | Select hotbar slot. Shift+wheel changes color |
+| Middle click / P | Sample a part / toggle painting |
 | Ctrl+C, Ctrl+V | Copy placed pieces within six studs and eighteen plates of the target, paste as one group |
 | Ctrl+Z, Ctrl+Y | Undo or redo in Creative |
 | F5 / F9 | Save or load a checkpoint |
 | F3, F8, F11 | Profiler, 15-second benchmark, fullscreen |
 
-Building starts with a 4×4 brick. Hold **Alt** to offset by individual studs and use **Tab** to change size. Terrain uses 4×4 blocks. Try the masonry, grille, fluted post, bloom, ribbed panel and axle brick at the station, planters and cargo stacks. A stud is one horizontal unit. A plate is 0.4 units high and a brick is three plates. A shaped piece reserves its snapped footprint, including the empty portion of a slope. Arches have a passable opening. Target a door and use E to open or close it. Port foundations and the lowest terrain layer are protected.
+Building starts with a 2×2 brick. Hold **Alt** for individual stud offsets. The catalog retains 4×4 pieces. Try the masonry, grille, fluted post, bloom, ribbed panel and axle brick at the station, planters and cargo stacks. A stud is one horizontal unit. A plate is 0.4 units high and a brick is three plates. A shaped piece reserves its snapped footprint, including the empty portion of a slope. Arches have a passable opening. Target a door and use E to open or close it. Port foundations and the lowest terrain layer are protected.
 
 Creative provides unlimited parts. Survival disables jetpack flight, blueprint duplication and undo. Mining yields ore, exposed veins also give crystals, and recovered parts return to inventory. The parked rover and skiff are free. A custom vehicle costs one crystal and one part per four attached components, rounded up. Falls can cost hearts. The checkpoint in `user://saves/frontier.sav` includes planet edits, the clipboard, vehicle plans, active vehicle, tracks, missions, outfit and inventory. A previous valid save is retained as `frontier.bak`. There is no autosave on ordinary exit.
 
 ## Vehicles
 
-The starter rover is behind Supply on the right. **B** opens the workshop anywhere. Select **1** rover, **2** bush plane, **3** speedboat, **4** skiff or **5** helicopter. The speedboat starts on the eastern river when it is streamed. Other plans launch from the pad when it is in range.
+The starter rover is behind Supply on the right. **B** opens the workshop anywhere. Choose a part from the tray, left-click a face to mount, right-click to remove or middle-click to sample. Delete while piloting dismantles the active vehicle into debris. Select **1** rover, **2** bush plane, **3** speedboat, **4** skiff or **5** helicopter. The speedboat starts on the eastern river when it is streamed. Other plans launch from the pad when it is in range.
 
 | Workshop input | Action |
 | --- | --- |

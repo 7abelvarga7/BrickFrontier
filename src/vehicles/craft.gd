@@ -1,4 +1,6 @@
 extends RigidBody3D
+const Assembler := preload("res://src/vehicles/vehicle_assembler.gd")
+const Debris := preload("res://src/workshop/debris_pool.gd")
 const Pad := preload("res://src/core/pad.gd")
 const K := preload("res://src/world/kit.gd")
 const Design := preload("res://src/vehicles/design.gd")
@@ -39,10 +41,10 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	gravity = g
 	kind = index
 	design = items.duplicate(true)
-	config = Design.stats(items)
-	mass = maxf(1,config.mass)
-	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = config.com
+	config = Assembler.compile({"parts":items})
+	Assembler.install(self,config)
+	for box: AABB in config.boxes:
+		clearance = maxf(clearance,-box.position.y)
 	gravity_scale = 0
 	lock_rotation = true
 	continuous_cd = true
@@ -77,19 +79,12 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 		wake.hide()
 	var lamps := K.new()
 	for item: Dictionary in items:
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(0.78,0.78,0.78)
 		if item.has("brick"):
-			shape.size = (item.brick.turn*item.brick.dims as Vector3).abs()
-		elif item.type=="Frame":
+			continue
+		if item.type=="Frame":
 			if road_drive:
 				for side: int in [-1,1]:
 					lamps.box(item.pos+Vector3(side*1.14,0.22,2.29),Vector3(0.47,0.21,0.13),K.RED,Vector3.ZERO,true)
-			shape.size = Vector3(2.9,1.02,4.6)
-		elif item.type in ["Drive","Steer"]:
-			shape.size = Vector3(0.72,1.72,1.72)
-		elif item.type=="Gear":
-			shape.size = Vector3(0.72,0.94,0.94)
 		elif item.type in ["Boost","Jet","Lift"]:
 			var exhaust := K.new()
 			exhaust.drum(Vector3.UP*0.52,0.33,1.04,K.CYAN,Vector3.ZERO,true,0.08,10)
@@ -100,18 +95,6 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 			plume.set_meta("engine",item.type)
 			plume.hide()
 			jets.append(plume)
-		elif item.type=="Wing":
-			shape.size = Vector3(4.37,0.23,1.79)
-		elif item.type=="Hull":
-			shape.size = Vector3(1.28,0.98,5.45)
-		elif item.type=="Leg":
-			shape.size = Vector3(0.51,1.12,1.1)
-		var hull := CollisionShape3D.new()
-		hull.shape = shape
-		hull.position = item.pos
-		add_child(hull)
-		clearance = maxf(clearance,shape.size.y/2-item.pos.y)
-
 	if lamps.count>0:
 		brake_lights = lamps.bake(chassis)
 		brake_lights.hide()
@@ -202,7 +185,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		last_safe = position
 	if water:
-		floor_y = Terrain.WATER - clearance*clampf(0.44+mass/(m.Hull*155.0),0.45,0.88)
+		floor_y = Terrain.WATER - clearance*clampf(0.44+mass/(config.displacement*22.68),0.45,0.88)
 	ride_height = floor_y+clearance
 	var throttle := axis(KEY_W,KEY_S)
 	var ascend := axis(KEY_SPACE,KEY_CTRL)
@@ -242,6 +225,7 @@ func _physics_process(dt: float) -> void:
 			yaw_target *= clampf(speed/16,-0.5,0.85)
 			throttle = maxf(throttle,0.0) if not contact else throttle
 	var response := 13.0 if road_drive else (5.0 if water else 7.0)
+	response *= clampf(sqrt(mass*3.0/inertia.y),0.55,1.25)
 	yaw_speed = lerpf(yaw_speed,yaw_target,1-exp(-response*dt))
 	rotate_y(yaw_speed*dt)
 	forward = -basis.z
@@ -335,10 +319,23 @@ func _animate(dt: float, speed: float, surge: float, contact: bool, water: bool,
 		if axle=="Steer":
 			var tangent := tan(steer_angle)
 			steer = atan(wheelbase*tangent/maxf(0.5,wheelbase+mounts[i].x*tangent))
-		wheel.rotation = Vector3(wheel_roll[i],steer,0.0)
+		wheel.basis = (wheel.get_meta("mount_turn") as Basis)*Basis.from_euler(Vector3(wheel_roll[i],steer,0.0))
 	var rpm_target := 0.0
 	if piloted:
 		rpm_target = 25.0 if config.modules.Rotor>0 else 6.0+24*absf(throttle)
 	rotor_speed = move_toward(rotor_speed,rpm_target,dt*(48 if piloted else 14))
 	for rotor in rotors:
 		rotor.rotate_object_local(Vector3.BACK,dt*rotor_speed)
+
+func destroy_vehicle() -> void:
+	if not is_instance_valid(world) or not visible:
+		return
+	var pool := world.get_node_or_null("VehicleDebris") as Debris
+	if pool==null:
+		pool = Debris.new()
+		pool.name = "VehicleDebris"
+		world.add_child(pool)
+	pool.eject(design,global_transform,linear_velocity)
+	piloted = false
+	freeze = true
+	hide()

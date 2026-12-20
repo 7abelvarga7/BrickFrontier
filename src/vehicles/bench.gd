@@ -6,6 +6,19 @@ const Grid := preload("res://src/core/grid.gd")
 const LIMIT := 128
 const BAYS := 3
 const K := preload("res://src/world/kit.gd")
+const Tray := preload("res://src/workshop/tray.gd")
+const Catalog := preload("res://src/core/brick_catalog.gd")
+const Coords := preload("res://src/core/grid_coords.gd")
+const Assembler := preload("res://src/vehicles/vehicle_assembler.gd")
+const Pick := preload("res://src/workshop/picking.gd")
+const Workshop := preload("res://src/workshop/workshop.gd")
+var overlay := preload("res://src/workshop/overlays.gd").new()
+var orbit := preload("res://src/workshop/orbit.gd").new()
+var tray := Tray.new()
+var builder_ref: Builder
+var spec: Dictionary = {}
+var mouse_snap := false
+var module_turn := Basis.IDENTITY
 var bays: Array = []
 var parked: Dictionary = {}
 var redo: Array = []
@@ -41,6 +54,11 @@ func _ready() -> void:
 		bays.append(0)
 	_setup_garage()
 	add_child(camera)
+	add_child(overlay)
+	add_child(tray)
+	tray.action.connect(_action)
+	tray.select.connect(_choose)
+	visibility_changed.connect(_visibility)
 	hide()
 
 func _setup_garage() -> void:
@@ -111,12 +129,17 @@ func candidates(builder: Builder) -> Array:
 	var pos := Vector3(cursor)*Grid.UNIT
 	var items: Array = []
 	if component>=0:
-		items.append(Design.module(Design.MODULES[component],pos))
-		if paired and cursor.x!=0:
-			items.append(Design.module(Design.MODULES[component],Vector3(-pos.x,pos.y,pos.z)))
+		var mod := Design.module(Design.MODULES[component],pos)
+		mod.turn = module_turn
+		mod.rotation = Coords.rotation(module_turn)
+		items.append(mod)
 	else:
 		var part := Parts.make(Vector3i.ZERO,builder.kind,builder.size_id,builder.turn,builder.slot)
 		items.append({"brick":part,"pos":pos})
+	if mouse_snap:
+		Workshop.mount(items[0],cursor)
+	if paired and absf(items[0].pos.x)>0.001:
+		items.append(Workshop.mirrored(items[0]))
 	return items
 
 func occupied(plan: Array, item: Dictionary) -> bool:
@@ -126,11 +149,12 @@ func occupied(plan: Array, item: Dictionary) -> bool:
 	return false
 
 func show_plan(builder: Builder) -> void:
+	builder_ref = builder
 	show()
 	camera.current = true
-	var focus := Vector3(cursor)*Grid.UNIT*clampf(1.0-0.64*zoom,0.08,0.8)
-	platform.position.y = minf(-1.85,cursor.y*Grid.UNIT.y-0.78)
-	camera.position = focus+Vector3(0,6,11).rotated(Vector3.UP,yaw)*zoom
+	var focus := Vector3.UP*0.65
+	platform.position.y = -2.85
+	camera.position = focus+orbit.arm(yaw)*zoom
 	camera.look_at(global_position+focus)
 	var plan: Array = plans[choice]
 	if not preview or cached!=plan:
@@ -140,6 +164,7 @@ func show_plan(builder: Builder) -> void:
 		add_child(preview)
 		Design.model(plan,preview)
 		cached = plan.duplicate()
+		spec = Assembler.compile({"parts":plan})
 	if ghost:
 		ghost.free()
 	ghost = Node3D.new()
@@ -159,7 +184,9 @@ func show_plan(builder: Builder) -> void:
 	for node: Node in ghost.find_children("*","Light3D",true,false):
 		node.hide()
 	var name_text: String = builder.label() if component<0 else Design.MODULES[component]+(" ±X" if paired else "")
-	var cfg := Design.stats(plan)
+	var cfg := spec
+	overlay.refresh(plan,cfg,paired,inspect)
+	tray.update_info(choice,bays[choice],Workshop.id_for(additions[0]),builder.slot,paired,inspect,cfg.loose.size())
 	balance.visible = inspect
 	balance.position = cfg.com
 	ghost.visible = not inspect
@@ -217,6 +244,7 @@ func fit_next() -> void:
 
 # Measure in model coordinates to preserve stud pitch even on half-plate mounts.
 func _stack(builder: Builder) -> void:
+	mouse_snap = false
 	component = -1
 	var item: Dictionary = candidates(builder)[0]
 	var half := (item.brick.turn*item.brick.dims as Vector3).abs()*0.5
@@ -253,6 +281,8 @@ func edit(event: InputEventKey, builder: Builder) -> void:
 	var pos := Vector3(cursor)*Grid.UNIT
 	var plan: Array = plans[choice]
 	message = ""
+	if event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_PAGEUP,KEY_PAGEDOWN,KEY_HOME]:
+		mouse_snap = false
 	if event.keycode not in [KEY_A,KEY_D,KEY_W,KEY_S,KEY_I]:
 		inspect = false
 	match event.keycode:
@@ -261,6 +291,7 @@ func edit(event: InputEventKey, builder: Builder) -> void:
 		KEY_W: zoom = maxf(0.42,zoom-0.1)
 		KEY_S: zoom = minf(1.72,zoom+0.1)
 		KEY_HOME:
+			orbit.pitch = 0.499
 			cursor = Vector3i(0,5,0)
 			yaw = 0.47
 			zoom = 1.0
@@ -298,7 +329,11 @@ func edit(event: InputEventKey, builder: Builder) -> void:
 			component = -1
 			builder.kind = (builder.kind+1)%Parts.KINDS.size()
 		KEY_TAB: builder.size_id = (builder.size_id+1)%Parts.SIZES.size()
-		KEY_R: builder.rotate_part(Vector3.UP)
+		KEY_R:
+			if component>=0:
+				module_turn = Coords.basis(Coords.rotation(module_turn.rotated(Vector3.UP,PI/2)))
+			else:
+				builder.rotate_part(Vector3.UP)
 		KEY_T: builder.rotate_part(Vector3.RIGHT)
 		KEY_G: builder.rotate_part(Vector3.BACK)
 		KEY_C: builder.select(builder.slot+1)
@@ -326,5 +361,109 @@ func edit(event: InputEventKey, builder: Builder) -> void:
 				additions.append({"brick":p,"pos":pos+Parts.center(p)})
 			install(additions)
 		KEY_SPACE: install(candidates(builder))
-	cursor = cursor.clamp(Vector3i(-8,-6,-8),Vector3i(8,18,8))
+	if not mouse_snap:
+		cursor = cursor.clamp(Vector3i(-8,-6,-8),Vector3i(8,18,8))
 	show_plan(builder)
+
+func _visibility() -> void:
+	tray.visible = visible
+	orbit.pressed = false
+	mouse_snap = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if visible else Input.MOUSE_MODE_CAPTURED
+
+func _action(key: int, shift: bool) -> void:
+	get_parent().call("_pad_key",key,shift)
+
+func _refresh() -> void:
+	show_plan(builder_ref)
+	if get_parent().has_method("_workshop_info"):
+		get_parent().call("_workshop_info")
+
+func _choose(id: int) -> void:
+	var record := Catalog.get_part(id)
+	if record.is_empty():
+		return
+	module_turn = Basis.IDENTITY
+	component = Design.MODULES.find(record.module)
+	if component<0:
+		builder_ref.kind = record.kind
+		builder_ref.size_id = record.size
+	message = ""
+	inspect = false
+	_refresh()
+
+func _pick(screen: Vector2) -> Dictionary:
+	var origin := to_local(camera.project_ray_origin(screen))
+	var direction := global_basis.inverse()*camera.project_ray_normal(screen)
+	var hit := Pick.cast(plans[choice],origin,direction)
+	if hit.is_empty() and direction.y < -0.001:
+		var floor_point := origin+direction*(-origin.y/direction.y)
+		if floor_point.length()<10:
+			hit = {"point":floor_point,"normal":Vector3.UP,"index":-1}
+	return hit
+
+func _snap(hit: Dictionary) -> bool:
+	if hit.is_empty():
+		return false
+	var at := Pick.snap(hit,candidates(builder_ref)[0])
+	if (absi(at.x)>12 or absi(at.z)>12 or at.y>24 or at.y< -8):
+		return false
+	if at!=cursor or not mouse_snap:
+		mouse_snap = true
+		cursor = at
+		_refresh()
+	return true
+
+func _click(button: int, hit: Dictionary) -> void:
+	if hit.is_empty():
+		return
+	var index: int = hit.index
+	var plan: Array = plans[choice]
+	message = ""
+	inspect = false
+	if button==MOUSE_BUTTON_LEFT and _snap(hit):
+		install(candidates(builder_ref))
+	elif index>=0 and button==MOUSE_BUTTON_RIGHT:
+		var next := plan.duplicate()
+		var item: Dictionary = next.pop_at(index)
+		if paired:
+			var partner := Workshop.mirrored(item)
+			for i in next.size():
+				if Workshop.id_for(next[i])==Workshop.id_for(partner) and partner.pos.is_equal_approx(next[i].pos):
+					next.remove_at(i)
+					break
+		apply_plan(next)
+	elif index>=0 and button==MOUSE_BUTTON_MIDDLE:
+		var item: Dictionary = plan[index]
+		if item.has("brick"):
+			builder_ref.turn = item.brick.turn
+			builder_ref.select(item.brick.color)
+		_choose(Workshop.id_for(item))
+		module_turn = item.get("turn",Basis.IDENTITY)
+	_refresh()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or not builder_ref:
+		return
+	if event is InputEventMouseMotion:
+		if orbit.pressed:
+			yaw += orbit.drag(event.position,event.relative)
+			_refresh()
+		elif not inspect:
+			_snap(_pick(event.position))
+	elif event is InputEventMouseButton:
+		if event.button_index==MOUSE_BUTTON_MIDDLE:
+			orbit.pressed = event.pressed
+			if event.pressed:
+				orbit.down = event.position
+				orbit.dragged = false
+			elif not orbit.dragged:
+				_click(event.button_index,_pick(event.position))
+		elif event.pressed:
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+				_action(KEY_W if event.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_S,false)
+			else:
+				_click(event.button_index,_pick(event.position))
+	else:
+		return
+	get_viewport().set_input_as_handled()

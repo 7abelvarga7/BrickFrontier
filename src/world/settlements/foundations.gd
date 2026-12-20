@@ -1,0 +1,24 @@
+extends RefCounted
+
+# Worker-safe shared survey. Each pad is cut and filled by terrain generation
+# to layer 11, including beneath station tracks and the connecting road.
+const CENTERS := [[Vector2i(-112,0), Vector2i(0,-112)], [Vector2i(-112,0)], [Vector2i(0,-112)], [Vector2i(112,0)]]
+const TERRACE := Rect2i(-48,48,96,96)
+const APPROACH := Rect2i(-12,18,16,30)
+const HALF := 24
+
+static func block(p: Vector2i) -> Rect2i:
+	return Rect2i(p.x-HALF,p.y-HALF,2*HALF,2*HALF)
+
+static func pads(planet: int) -> Array[Rect2i]:
+	var result: Array[Rect2i] = []
+	if planet==0:
+		result.append(TERRACE)
+		result.append(APPROACH)
+	for p: Vector2i in CENTERS[planet]:
+		result.append(block(p))
+		if p.x==0:
+			result.append(Rect2i(-4,-88,8,66))
+		else:
+			result.append(Rect2i(-88 if p.x<0 else 22,-4,66,8))
+	return result
