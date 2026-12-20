@@ -11,10 +11,25 @@ func _ready() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 32410
 	var k := K.new()
+	# One batch of stepped cloud banks, each assembled from horizontal pieces.
 	for i in 19:
-		var p := Vector3(135,random.randf_range(23,59),0).rotated(Vector3.UP,i*TAU/19)
-		for j in 7:
-			k.orb(p+Vector3(random.randf_range(-12,12),random.randf_range(-3,3),random.randf_range(-8,8)),Vector3(11,7,12),K.WHITE)
+		var yaw := i * TAU / 19
+		var anchor := Vector3(144, random.randf_range(24, 72), 0).rotated(Vector3.UP, yaw)
+		k.pose = Transform3D(Basis(Vector3.UP, yaw), anchor)
+		var width := random.randi_range(5, 9)
+		var offset := 0.0
+		var layers := random.randi_range(2, 4)
+		for layer in layers:
+			var shade := Color("c2d9f4") if layer == 0 else K.WHITE
+			var center := Vector3(0, layer * 3.2, offset)
+			k.box(center, Vector3(7.9, 3.13, width * 4.0 - 0.1), shade)
+			if width <= 3 or layer == layers - 1:
+				for stud in width:
+					var z := (stud - (width - 1) * 0.5) * 4.0
+					k.drum(center + Vector3(-2, 2.05, z), 1.2, 0.9, shade, Vector3.ZERO, false, -1.0, 8)
+				break
+			width -= 2
+			offset += random.randi_range(-1, 1) * 4.0
 	k.bake(clouds).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	k = K.new()
 	for i in 540:

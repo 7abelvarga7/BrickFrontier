@@ -95,6 +95,14 @@ func generate(edits: Dictionary) -> void:
 			var tunnel := absi(mz+100+roundi(sin(mx*0.046)*8))<6 or absf(_noise.get_noise_2d(mx*1.7+84,mz*1.7))<0.115
 			for y in height:
 				var value := turf if y==height-1 else (Ink.CLAY if region==DUNES else Ink.SOIL)
+				# Exposed cliffs show continuous courses across neighboring blocks.
+				if planet == 0 and y < height - 1:
+					if region == ALPINE:
+						value = Ink.SLATE if y % 6 < 4 else Ink.STONE
+					elif region == DUNES and y % 5 == 0:
+						value = Ink.SAND
+					elif region == COAST:
+						value = Ink.SAND if y >= height - 3 else Ink.SLATE
 				if planet!=0 and y<height-1:
 					value = [Ink.SOIL,Ink.SLATE,Ink.CRIMSON,Ink.BLUE][planet]
 				if height>15 and tunnel:
@@ -107,6 +115,11 @@ func generate(edits: Dictionary) -> void:
 					for dx in range(maxi(-1,mx-start.x),mini(Grid.PAGE+1,mx-start.x+4)):
 						cells[row+dx] = value
 	_grove()
+	if planet == 0:
+		# Two navigation beacons off the eastern shore, outside the river course.
+		for point: Vector2i in [Vector2i(154,-64), Vector2i(184,132)]:
+			if absi(point.x-start.x-Grid.HALF) <= Grid.HALF+5 and absi(point.y-start.y-Grid.HALF) <= Grid.HALF+5:
+				_lighthouse(point.x,point.y)
 	# Small ore-bearing islands above the atmosphere, on the same edit grid.
 	for center: Vector3i in [Vector3i(30,54,-23),Vector3i(-37,56,-42),Vector3i(7,52,-67)]:
 		if absf(center.x-start.x-24)>33 or absf(center.z-start.y-24)>33:
@@ -123,34 +136,115 @@ func generate(edits: Dictionary) -> void:
 
 func _grove() -> void:
 	# The same jittered lattice covers both sides of every page seam.
-	for gz in range(floori((start.y - 12) / 11.0), floori((start.y + Grid.PAGE + 3) / 11.0) + 1):
-		for gx in range(floori((start.x - 12) / 11.0), floori((start.x + Grid.PAGE + 3) / 11.0) + 1):
+	for gz in range(floori((start.y - 13) / 11.0), floori((start.y + Grid.PAGE + 4) / 11.0) + 1):
+		for gx in range(floori((start.x - 13) / 11.0), floori((start.x + Grid.PAGE + 4) / 11.0) + 1):
 			var bits := hash(Vector2i(gx, gz))
 			var x := gx * 11 + 2 + (bits & 7)
 			var z := gz * 11 + 2 + ((bits >> 3) & 7)
 			if (absi(x) < 27 and absi(z) < 27) or (absi(x) < 10 and z > -78 and z < 38):
 				continue
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)
-			if planet>0:
-				if bits%4==0:
-					for h in range(1+(bits%7)):
-						_write(x,y+h,z,VEINS[planet])
-					if planet==3:
-						_tree(x+2,y,z,4)
+			var region := biome(x & ~3,z & ~3)
+			if planet > 0:
+				if planet == 3 and bits % 8 == 0:
+					_mushroom(x,y,z)
+				elif bits % 4 == 0:
+					_crystal(x,y,z,bits)
 				continue
-			if y<=10 or biome(x & ~3,z & ~3) in [DUNES,ALPINE]:
+			if y <= 10:
 				continue
-			if bits % (2 if biome(x,z)==WOOD else 5) == 0:
-				_tree(x, y, z, 4 + ((bits >> 7) & 1))
+			if region == DUNES:
+				if bits % 9 == 0:
+					_arch(x & ~3,y,z & ~3)
+				elif bits % 3 == 0:
+					_cactus(x,y,z,bits)
+			elif region == ALPINE:
+				if bits % 3 == 0 and y < 36:
+					_fir(x,y,z,y > 25)
+			elif bits % (2 if region == WOOD else 5) == 0:
+				if (bits >> 8) % 4 == 0:
+					_fir(x,y,z,false)
+				else:
+					_tree(x,y,z,bits)
 			elif bits % 3 == 0:
-				_write(x, y, z, Ink.GOLD if (bits & 1) else Ink.RED)
+				var petal: int = [Ink.GOLD,Ink.WHITE,Ink.RED,Ink.VIOLET][(bits >> 6) & 3]
+				_write(x,y,z,Ink.GREEN)
+				_write(x,y+1,z,petal)
 
-func _tree(x: int, y: int, z: int, crown: int) -> void:
+# All details go into the ordinary editable page mesh. Keep the lattice
+# decorations within three cells of their seed so the page halos agree.
+func _disc(x: int, y: int, z: int, radius: int, color: int) -> void:
+	for dz in range(-radius,radius+1):
+		for dx in range(-radius,radius+1):
+			if absi(dx)+absi(dz) <= radius+1:
+				_write(x+dx,y,z+dz,color)
+
+func _tree(x: int, y: int, z: int, bits: int) -> void:
+	var trunk := 3 + ((bits >> 7) & 1)
+	var autumn := ((bits >> 10) & 7) == 0
+	var leaf := Ink.ORANGE if autumn else Ink.GREEN
+	for h in trunk:
+		_write(x,y+h,z,Ink.BARK)
+	_disc(x,y+trunk,z,2,Ink.CRIMSON if autumn else Ink.PINE)
+	_disc(x,y+trunk+1,z,2,leaf)
+	_disc(x,y+trunk+2,z,1,Ink.GOLD if autumn else Ink.MOSS)
+	if bits & 64:
+		_disc(x+2,y+trunk+1,z,1,leaf)
+		_write(x+2,y+trunk,z,Ink.RED)
+
+func _fir(x: int, y: int, z: int, snow: bool) -> void:
 	for h in 3:
-		_write(x, y + h, z, Ink.BARK)
-	for h in crown:
-		var r := mini(2, crown - h - 1) if (x & 1) else (2 if h in [0,2] else 1)
-		for dz in range(-r, r + 1):
-			for dx in range(-r, r + 1):
-				if absi(dx) + absi(dz) <= r + 1:
-					_write(x + dx, y + 3 + h, z + dz, Ink.PINE if h < 2 else Ink.GREEN)
+		_write(x,y+h,z,Ink.BARK)
+	for h in 7:
+		var radius: int = [2,1,2,1,1,0,0][h]
+		var color := Ink.PINE if h % 2 == 0 else Ink.FERN
+		_disc(x,y+3+h,z,radius,Ink.WHITE if snow and h in [1,4,6] else color)
+
+func _cactus(x: int, y: int, z: int, bits: int) -> void:
+	var height := 4 + ((bits >> 5) & 1)
+	for h in height:
+		_write(x,y+h,z,Ink.GREEN)
+	for side: int in [-1,1]:
+		var arm := y + (1 if side < 0 else 2)
+		_write(x+side,arm,z,Ink.GREEN)
+		_write(x+side*2,arm,z,Ink.GREEN)
+		_write(x+side*2,arm+1,z,Ink.MOSS)
+	_write(x,y+height,z,Ink.RED)
+
+func _arch(x: int, y: int, z: int) -> void:
+	# A four-stud span stays anchored on a single level block.
+	for h in 6:
+		for dz: int in [1,2]:
+			for dx in 4:
+				if dx in [0,3] or h >= 4:
+					_write(x+dx,y+h,z+dz,Ink.SAND if h in [2,5] else Ink.CLAY)
+	_write(x+1,y+6,z+1,Ink.GOLD)
+
+func _crystal(x: int, y: int, z: int, bits: int) -> void:
+	var height := 2 + bits % 6
+	for h in height:
+		_write(x,y+h,z,VEINS[planet])
+		if h < height - 1:
+			_write(x+1,y+h,z,Ink.SLATE if planet == 1 else Ink.CRIMSON if planet == 2 else Ink.BLUE)
+	_write(x,y+height,z,Ink.WHITE if planet == 1 else Ink.GOLD)
+
+func _mushroom(x: int, y: int, z: int) -> void:
+	for h in 5:
+		_write(x,y+h,z,Ink.CREAM)
+	_disc(x,y+5,z,2,Ink.VIOLET)
+	_disc(x,y+6,z,1,Ink.AZURE)
+	_write(x,y+7,z,Ink.WHITE)
+
+func _lighthouse(x: int, z: int) -> void:
+	for y in range(2,26):
+		var radius := 3 if y <= 10 else (2 if y <= 14 or y == 20 else 1)
+		var color := Ink.SLATE
+		if y > 10:
+			color = Ink.RED if y in [13,14,17,18,24,25] else Ink.WHITE
+		if y == 20:
+			color = Ink.BLACK
+		if y in [21,22,23]:
+			color = Ink.GOLD
+		_disc(x,y,z,0 if y == 25 else radius,color)
+	for y: int in [12,16,19]:
+		_write(x-(2 if y == 12 else 1),y,z,Ink.BLUE)

@@ -6,7 +6,7 @@ static func mesh() -> ArrayMesh:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SIDES := 12
 	const RADII := [0.30, 0.30, 0.29, 0.265]
-	const LEVELS := [0.0, 0.14, 0.166, 0.18]
+	const LEVELS := [0.0, 0.19, 0.215, 0.225]
 	const ANGLES := [0.0, 0.0, 0.785398, 1.570796]
 	for ring in 4:
 		for j in SIDES:
@@ -15,7 +15,7 @@ static func mesh() -> ArrayMesh:
 			surface.set_normal(outward * cos(ANGLES[ring]) + Vector3.UP * sin(ANGLES[ring]))
 			surface.add_vertex(outward * RADII[ring] + Vector3.UP * LEVELS[ring])
 	surface.set_normal(Vector3.UP)
-	surface.add_vertex(Vector3.UP * 0.18)
+	surface.add_vertex(Vector3.UP * LEVELS[3])
 	for j in SIDES:
 		var next := (j + 1) % SIDES
 		for ring in 3:

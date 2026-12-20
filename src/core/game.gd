@@ -220,6 +220,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode in [KEY_ESCAPE,KEY_B]:
 			workshop(false)
 		elif event.keycode==KEY_ENTER:
+			if not _workshop_info():
+				return
 			var pad := Vector3(0,Terrain.GROUND*Grid.HEIGHT+2,-14)
 			if bench.choice==2 and world.planet==0:
 				pad = Vector3(76,Terrain.WATER+2,-13)
@@ -229,6 +231,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			launch(bench.choice,pad)
 		else:
 			bench.edit(event,builder)
+			_workshop_info()
 			hud.notice = bench.caption
 			sound.play("ui")
 		return
@@ -319,7 +322,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					player.third = not player.third
 					player.view()
 			KEY_Q: builder.kind = wrapi(builder.kind+(-1 if event.shift_pressed else 1),0,builder.Parts.KINDS.size())
-			KEY_TAB: builder.size_id = (builder.size_id+1)%8
+			KEY_TAB: builder.size_id = (builder.size_id+1)%builder.Parts.SIZES.size()
 			KEY_R: builder.rotate_part(Vector3.UP)
 			KEY_T: builder.rotate_part(Vector3.RIGHT)
 			KEY_G: builder.rotate_part(Vector3.BACK)
@@ -489,14 +492,27 @@ var chase := Camera3D.new()
 var ship_pitch := -0.28
 var ship_yaw := 0.0
 
+func _workshop_info() -> bool:
+	var plan: Array = bench.plans[bench.choice]
+	hud.workshop_id = bench.choice
+	hud.workshop_cursor = "Anchor   %s      Mirror   %s" % [bench.cursor,"ON" if bench.paired else "OFF"]
+	var problem := Design.diagnosis(Design.stats(plan))
+	var price := ceili(plan.size()/4.0)
+	if survival and problem.is_empty() and (stock<price or gems<1):
+		problem = "Need %d parts and 1 crystal" % price
+	hud.workshop_status = problem if problem else "Ready to launch"
+	hud.notice = bench.caption
+	hud.queue_redraw()
+	return problem.is_empty()
+
 func workshop(open: bool) -> void:
 	if open:
 		bench.position = player.position+Vector3.UP*25
 		bench.show_plan(builder)
-		hud.context = "Arrows + PgUp / PgDn   Position     A D   Orbit     Q   Shape     Tab   Size     C   Color     Backspace   Reset"
-		hud.controls = "1–5  Hull    J  Module    Space  Add    Del  Remove    P  Paste    Enter  Launch    B  Exit"
+		_workshop_info()
 	else:
 		bench.hide()
+		hud.workshop_id = -1
 		hud.context = ""
 		player.camera.current = true
 		hud.controls = NORMAL
@@ -512,8 +528,8 @@ func _starter(index: int, at: Vector3) -> void:
 func launch(index: int, at: Vector3, free := false) -> bool:
 	var plan: Array = bench.plans[index]
 	var stats := Design.stats(plan)
-	if stats.modules.Seat<1 or stats.thrust==0:
-		tell("Install a seat and a motor first")
+	if not free and Design.diagnosis(stats):
+		tell(Design.diagnosis(stats))
 		return false
 	var price := ceili(plan.size()/4.0)
 	if survival and not free and (stock<price or gems<1):
@@ -544,7 +560,7 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 	return true
 
 func _vehicle_controls() -> void:
-	hud.controls = ["W S  Drive    A D  Steer    Shift  Boost","W  Accelerate    Space / Ctrl  Pitch    A D  Turn","W S  Propeller    A D  Rudder","Space / Ctrl  Rise / land    W S  Thrust    A D  Turn    Shift  Boost","Space / Ctrl  Collective    W S  Fly    A D  Turn"][craft.kind]+"    E  Exit"
+	hud.controls = ["W S  Drive    Space  Brake    A D  Steer    Shift  Boost","W  Accelerate    Space / Ctrl  Pitch    A D  Turn","W S  Propeller    A D  Rudder","Space / Ctrl  Rise / land    W S  Thrust    A D  Turn    Shift  Boost","Space / Ctrl  Collective    W S  Fly    A D  Turn"][craft.kind]+"    E  Exit"
 
 func dismount() -> void:
 	aboard = false

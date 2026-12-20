@@ -66,6 +66,16 @@ static func stats(items: Array) -> Dictionary:
 	var vertical: float = counts.Lift*1700+counts.Rotor*1960
 	return {"mass":weight,"com":moment/maxf(weight,0.01),"thrust":thrust,"vertical":vertical,"modules":counts}
 
+static func diagnosis(config: Dictionary) -> String:
+	var m: Dictionary = config.modules
+	if m.Seat==0:
+		return "Add seat"
+	if config.thrust==0:
+		return "Add propulsion"
+	if m.Steer+m.Tail+m.Gyro+m.Rudder==0:
+		return "Add steering"
+	return ""
+
 static func lift(config: Dictionary, speed: float) -> float:
 	return config.modules.Wing*speed*speed*1.45
 
@@ -83,12 +93,20 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 			"Frame":
 				k.box(p,Vector3(2.86,0.76,4.5),K.WHITE)
 				k.box(p+Vector3.DOWN*0.4,Vector3(2.95,0.23,4.62),K.INK)
-				for i in 4:
-					k.drum(p+Vector3(i*0.65-0.97,0.42,-1.84),0.21,0.11,K.ORANGE)
+				for end: int in [-1,1]:
+					for i in 3:
+						k.drum(p+Vector3(i-1,0.47,end*1.73),0.296,0.18,K.WHITE)
+					k.box(p+Vector3(0,-0.23,end*2.28),Vector3(2.61,0.23,0.17),K.SILVER)
+				for side: int in [-1,1]:
+					k.box(p+Vector3(side*1.434,0.1,0),Vector3(0.04,0.23,4.41),K.ORANGE)
 			"Seat":
 				k.box(p,Vector3(2.12,1.16,2.35),K.INK)
 				k.box(p+Vector3.UP*0.61,Vector3(2.26,0.17,2.46),K.ORANGE)
 				k.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
+				for side: int in [-1,1]:
+					k.box(p+Vector3(side*1.062,0.05,-0.23),Vector3(0.05,0.76,1.56),Color("138bc7"))
+					for end: int in [-1,1]:
+						k.drum(p+Vector3(0.5*side,0.78,0.5*end),0.296,0.18,K.ORANGE)
 				for i in 3:
 					k.box(p+Vector3((i-1)*0.38,0,1.18),Vector3(0.26,0.14,0.1),K.CYAN,Vector3.ZERO,true)
 			"Drive","Steer","Gear":
@@ -97,13 +115,19 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				rubber.drum(Vector3.ZERO,r,0.73,K.INK,K.Z)
 				rubber.drum(Vector3.ZERO,r*0.63,0.78,K.SILVER,K.Z)
 				rubber.drum(Vector3.ZERO,r*0.43,0.8,K.ORANGE,K.Z)
+				for tooth in 16:
+					var angle := tooth*TAU/16
+					rubber.box(Vector3.UP.rotated(Vector3.RIGHT,angle)*r,Vector3(0.69,0.067,r*0.23),Color("26344b"),Vector3(angle,0,0))
 				for lug in 6:
 					var hub := Vector3(0,r*0.49,0).rotated(Vector3.RIGHT,lug*PI/3)
 					rubber.drum(hub,r*0.065,0.82,K.INK,K.Z)
 				var wheel := rubber.bake(root)
 				wheel.position = p
 				wheel.set_meta("axle",part.type)
-			"Spring": k.drum(p,0.24,0.73,K.GOLD)
+			"Spring":
+				k.drum(p,0.15,0.75,K.SILVER)
+				for ring in 4:
+					k.drum(p+Vector3.UP*(ring-1.5)*0.18,0.24,0.1,K.GOLD)
 			"Lamp":
 				for side: int in [-1,1]:
 					k.drum(p+Vector3.RIGHT*side,0.27,0.23,K.CYAN,K.X,true)
@@ -119,6 +143,8 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				k.drum(p+axis*0.69,0.43,0.12,K.CYAN,rot,true)
 			"Wing":
 				k.box(p,Vector3(4.37,0.23,1.79),K.WHITE)
+				for i in 4:
+					k.drum(p+Vector3(i-1.5,0.2,0),0.296,0.18,K.WHITE)
 				k.box(p+Vector3(signf(p.x)*2.04,0,0),Vector3(0.31,0.34,1.81),K.ORANGE)
 			"Tail","Rudder": k.box(p,Vector3(0.26,1.76,1.1),K.ORANGE,Vector3(0.27,0,0))
 			"Hull":

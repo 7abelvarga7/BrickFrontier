@@ -14,17 +14,24 @@ const Toy := preload("res://src/shaders/toy.gdshader")
 var pose := Transform3D.IDENTITY
 var _surface := SurfaceTool.new()
 var count := 0
+var _arrays: Dictionary = {}
 var _box := BoxMesh.new()
 
 func _init() -> void:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-func shape(mesh: PrimitiveMesh, pos: Vector3, size: Vector3, color: Color, rot := Vector3.ZERO, glow := false) -> void:
+func shape(mesh: Mesh, pos: Vector3, size: Vector3, color: Color, rot := Vector3.ZERO, glow := false) -> void:
 	var xf := pose * Transform3D(Basis.from_euler(rot).scaled_local(size),pos)
-	var a := mesh.get_mesh_arrays()
+	var a: Array
+	if mesh is PrimitiveMesh:
+		a = mesh.get_mesh_arrays()
+	else:
+		if not _arrays.has(mesh):
+			_arrays[mesh] = mesh.surface_get_arrays(0)
+		a = _arrays[mesh]
 	var vertices: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	var indices: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var indices: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(vertices.size()))
 	var base := count
 	var normal := xf.basis.inverse().transposed()
 	var ink := color.srgb_to_linear()

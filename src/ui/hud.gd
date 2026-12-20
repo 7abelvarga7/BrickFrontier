@@ -16,6 +16,9 @@ signal reset_requested
 signal sync_requested(mode: int)
 signal reflections(enabled: bool)
 signal restart
+var workshop_id := -1
+var workshop_status := ""
+var workshop_cursor := ""
 var profiler := false
 var heading := 0.0
 var point := Vector2.ZERO
@@ -100,6 +103,9 @@ func _draw() -> void:
 	if menu:
 		return
 	var center := (size * 0.5).round()
+	if workshop_id >= 0:
+		_workshop(center)
+		return
 	_box(Rect2(32,30,420,128),PANEL,22)
 	_text(55,65,"◆   EXPEDITION     /     %02d" % (flags+1),18,ACCENT)
 	_text(55,105,mission,27)
@@ -359,3 +365,24 @@ func _sample_frame() -> void:
 		var p95 := frames[floori(frames.size()*0.95)]
 		report = "%.1f FPS   /   p95 %.1f ms   /   peak %d calls" % [frames.size()/elapsed,p95,peak_calls]
 		print("BrickFrontier   ",report,"   ",get_viewport().get_window().size,"   ",RenderingServer.get_current_rendering_method())
+
+func _workshop(mid: Vector2) -> void:
+	const TYPES := ["Rover", "Bush plane", "Speedboat", "Star skiff", "Helicopter"]
+	_box(Rect2(mid.x-540,28,1080,110),PANEL,20)
+	for i in TYPES.size():
+		var x := mid.x-524+i*210
+		var active := i == workshop_id
+		if active:
+			_box(Rect2(x,40,198,41),ACCENT,11)
+		_text(x,68,"%d    %s" % [i+1,TYPES[i]],20,PANEL if active else PAPER,198,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(mid.x-525,115,notice,20,PAPER,1050,HORIZONTAL_ALIGNMENT_CENTER)
+	_box(Rect2(32,180,302,407),PANEL,18)
+	_text(55,220,"VEHICLE WORKSHOP",20,ACCENT)
+	var rows := ["Arrows    Move", "PgUp / PgDn    Height", "A / D    Orbit", "J / Shift+J    Module", "Q / Tab    Shape / Size", "R / T / G    Rotate", "C    Paint", "M    Mirror modules", "P    Paste blueprint", "F    Fit next module"]
+	for i in rows.size():
+		_text(55,260+i*33,rows[i],18,PAPER)
+	_box(Rect2(mid.x-540,size.y-169,1080,142),PANEL,20)
+	_text(mid.x-515,size.y-132,workshop_cursor,19,MUTED)
+	_text(mid.x-515,size.y-132,workshop_status,19,MINT if workshop_status.begins_with("Ready") else ACCENT,1030,HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(mid.x-515,size.y-91,"Space   Attach       Delete   Remove       Z   Undo       Shift+Backspace   Bare frame       Backspace   Restore",18,PAPER,1030,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(mid.x-515,size.y-51,"Enter    Launch                  B    Leave workshop",20,ACCENT,1030,HORIZONTAL_ALIGNMENT_CENTER)

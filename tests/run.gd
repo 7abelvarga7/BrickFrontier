@@ -240,6 +240,26 @@ func _flight() -> void:
 	root.add_child(game)
 	game.world.configure(3,16)
 	check(await _settle(game.world,game.player.position),"flight deck loaded")
+	game.workshop(true)
+	var clear := InputEventKey.new()
+	clear.keycode = KEY_BACKSPACE
+	clear.shift_pressed = true
+	clear.pressed = true
+	for index in 5:
+		press(game,(KEY_1+index) as Key)
+		game._unhandled_input(clear)
+		press(game,KEY_ENTER)
+		check(game.bench.visible and not game.aboard and game.bench.plans[index].size()==1,"bare frame stays in workshop")
+		press(game,KEY_F)
+		press(game,KEY_Z)
+		check(game.bench.plans[index].size()==1,"undo module group")
+		var expected := game.Design.starter(index).size()
+		for step in expected:
+			press(game,KEY_F)
+			if game.bench.plans[index].size()==expected:
+				break
+		check(game.bench.plans[index].size()==expected and game._workshop_info(),"assemble working vehicle %d"%index)
+	game.workshop(false)
 	var design := game.Design.stats([game.Design.module("Seat",Vector3.ZERO),game.Design.module("Drive",Vector3(7,0,0))])
 	check(design.mass==7 and design.com==Vector3(4,0,0),"weighted mass and center")
 	for i in 5:

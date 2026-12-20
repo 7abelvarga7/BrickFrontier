@@ -2,6 +2,8 @@ extends RefCounted
 const Kit := preload("res://src/world/kit.gd")
 const Grid := preload("res://src/core/grid.gd")
 const Ink := preload("res://src/world/palette.gd")
+const Studs := preload("res://src/world/studs.gd")
+static var _stud: ArrayMesh
 const SIZES := [Vector2i(1,1),Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(2,2),Vector2i(2,3),Vector2i(2,4),Vector2i(4,4)]
 const KINDS := ["Brick","Plate","Tile","Slope","Inverted slope","Wedge","Arch","Pillar","Fence","Door","Window","Light","Glass","Crystal"]
 const HEIGHTS := [3,1,1,3,3,3,12,9,5,10,6,2,3,6]
@@ -67,10 +69,48 @@ static func draw(k: Kit, p: Dictionary) -> void:
 				k.orb(Vector3(d.x*0.25,0,0.24),Vector3.ONE*0.21,Kit.GOLD)
 		7: k.drum(Vector3.ZERO,minf(d.x,d.z)*0.48,d.y,c)
 		13: k.drum(Vector3.ZERO,minf(d.x,d.z)*0.5,d.y,c,Vector3.ZERO,true,0,5)
-		_:
-			k.box(Vector3.ZERO,d-Vector3.ONE*0.012,c,Vector3.ZERO,p.kind==11)
+		0,1,2:
+			_shell(k,d,c)
 			if p.kind < 2:
+				if not _stud:
+					_stud = Studs.mesh()
 				for x in int(d.x):
 					for z in int(d.z):
-						k.drum(Vector3(x+0.5-d.x/2,d.y/2+0.08,z+0.5-d.z/2),0.296,0.18,c)
+						k.shape(_stud,Vector3(x+0.5-d.x/2,d.y/2-0.006,z+0.5-d.z/2),Vector3.ONE,c)
+		_:
+			k.box(Vector3.ZERO,d-Vector3.ONE*0.012,c,Vector3.ZERO,p.kind==11)
 	k.pose = Transform3D.IDENTITY
+
+# An octagonal perimeter and a narrow chamfer catch the sun at every seam.
+# The recess and studs fit inside the next brick without changing grid pitch.
+static func _ring(x: float, y: float, z: float, r: float) -> PackedVector3Array:
+	return PackedVector3Array([
+		Vector3(-x+r,y,-z), Vector3(x-r,y,-z), Vector3(x,y,-z+r), Vector3(x,y,z-r),
+		Vector3(x-r,y,z), Vector3(-x+r,y,z), Vector3(-x,y,z-r), Vector3(-x,y,-z+r)
+	])
+
+static func _band(k: Kit, a: PackedVector3Array, b: PackedVector3Array, c: Color) -> void:
+	for i in 8:
+		var j := (i+1)%8
+		k.triangle(a[i],a[j],b[j],c)
+		k.triangle(a[i],b[j],b[i],c)
+
+static func _shell(k: Kit, dims: Vector3, c: Color) -> void:
+	var half := dims*0.5-Vector3(0.012,0.006,0.012)
+	var x := half.x
+	var z := half.z
+	var h := half.y
+	var top := _ring(x-0.025,h,z-0.025,0.022)
+	var high := _ring(x,h-0.025,z,0.04)
+	var low := _ring(x,-h+0.025,z,0.04)
+	var foot := _ring(x-0.025,-h,z-0.025,0.022)
+	var mouth := _ring(x-0.15,-h,z-0.15,0.04)
+	var inside := _ring(x-0.15,h-0.13,z-0.15,0.04)
+	_band(k,high,top,c)
+	_band(k,low,high,c)
+	_band(k,foot,low,c.darkened(0.1))
+	_band(k,mouth,foot,c)
+	_band(k,inside,mouth,c.darkened(0.22))
+	for i in range(1,7):
+		k.triangle(top[0],top[i],top[i+1],c)
+		k.triangle(inside[0],inside[i+1],inside[i],c.darkened(0.34))

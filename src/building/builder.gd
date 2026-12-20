@@ -15,7 +15,7 @@ var world: Stream
 var player: Player
 var slot := 1
 var kind := 0
-var size_id := 0
+var size_id := Parts.SIZES.size()-1
 var turn := Basis.IDENTITY
 var target: Ray.Hit
 var preview := MeshInstance3D.new()
@@ -45,13 +45,36 @@ func label() -> String:
 	var span: Vector2i = Parts.SIZES[size_id]
 	return "%s   %d × %d" % [Parts.KINDS[kind],span.x,span.y]
 
+# Align full-size pieces to the terrain or to a previously placed 4×4.
+# Alt keeps the original one-stud cursor for offsets and overhangs.
+func _anchor() -> Vector3i:
+	var cell := target.cell+target.normal
+	if kind>2 or Parts.SIZES[size_id]!=Vector2i(4,4) or absf(turn.y.y)<0.99 or Input.is_physical_key_pressed(KEY_ALT):
+		return cell
+	var snap := Grid.macro(target.cell)
+	if world.occupied.has(target.cell):
+		var origin: Vector3i = world.occupied[target.cell]
+		var extent: Vector3i = world.parts[origin].extent
+		if extent.x!=4 or extent.z!=4:
+			return cell
+		snap = origin
+	else:
+		snap.y = Grid.base(target.cell).y*3
+	if target.normal.x==0:
+		cell.x = snap.x
+	if target.normal.z==0:
+		cell.z = snap.z
+	if target.normal.y==0 and kind==0:
+		cell.y = snap.y
+	return cell
+
 func aim() -> void:
 	var view := player.camera.global_transform
 	target = Ray.cast(view.origin,-view.basis.z,REACH,world.plate,true)
 	preview.visible = false
 	if not target or target.normal == Vector3i.ZERO:
 		return
-	candidate = Parts.make(target.cell+target.normal,kind,size_id,turn,slot)
+	candidate = Parts.make(_anchor(),kind,size_id,turn,slot)
 	for axis in 3:
 		if target.normal[axis]<0:
 			candidate.at[axis] -= candidate.extent[axis]-1
@@ -181,7 +204,7 @@ func paste() -> bool:
 	var group: Array = []
 	for p: Dictionary in clipboard:
 		var item := p.duplicate()
-		item.at += target.cell+target.normal
+		item.at += _anchor()
 		group.append(item)
 	var change := {"group":group}
 	if not _apply(change,true):

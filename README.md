@@ -41,7 +41,7 @@ There are three buildable orbital islands near **(30, −23)**, **(−37, −42)
 | F5 / F9 | Save or load a checkpoint |
 | F3, F8, F11 | Profiler, 15-second benchmark, fullscreen |
 
-Terrain uses 4×4 blocks. A stud is one horizontal unit. A plate is 0.4 units high and a brick is three plates. A shaped piece reserves its snapped footprint, including the empty portion of a slope. Arches have a passable opening. Target a door and use E to open or close it. Port foundations and the lowest terrain layer are protected.
+Building starts with a 4×4 brick. Hold **Alt** to offset by individual studs and use **Tab** to change size. Terrain uses 4×4 blocks. A stud is one horizontal unit. A plate is 0.4 units high and a brick is three plates. A shaped piece reserves its snapped footprint, including the empty portion of a slope. Arches have a passable opening. Target a door and use E to open or close it. Port foundations and the lowest terrain layer are protected.
 
 Creative provides unlimited parts. Survival disables jetpack flight, blueprint duplication and undo. Mining yields ore, exposed veins also give crystals, and recovered parts return to inventory. The parked rover and skiff are free. A custom vehicle costs one crystal and one part per four attached components, rounded up. Falls can cost hearts. The checkpoint in `user://saves/frontier.sav` includes planet edits, the clipboard, vehicle plans, active vehicle, tracks, missions, outfit and inventory. A previous valid save is retained as `frontier.bak`. There is no autosave on ordinary exit.
 
@@ -57,10 +57,13 @@ The starter rover is behind Supply on the right. **B** opens the workshop anywhe
 | Q, Tab, C, R / T / G | Choose a building part, size, color and orientation |
 | Space / Delete | Attach at the cursor / remove the nearest part |
 | P | Attach the copied construction to the current plan |
+| Shift+Backspace | Start from a bare frame |
+| F | Fit the next group of factory modules |
+| M / Z | Mirror modules across the centerline / undo a workshop change |
 | Backspace | Restore the selected starter plan |
 | Enter / B | Launch / leave workshop |
 
-A plan supports 128 parts and needs a seat and propulsion. Use a Core, Lift and Jet for orbital travel. Place modules thoughtfully. The workbench allows overlapping or disconnected pieces on one rigid body. Mass and center of mass include each attachment. W/S applies thrust or reverse, A/D steers, Shift boosts equipped craft. Use Space/Ctrl for lift or descent. Planes need forward airspeed. The vehicles use assisted upright handling and terrain height sampling. One active vehicle is kept at a time.
+A plan supports 128 parts and needs a seat, propulsion and steering. For a first rover, select **1**, press **Shift+Backspace**, then tap **F** until all factory parts are fitted. Customize it with bricks and launch with **Enter**. Brake with **Space** or hold **S** to reverse. Use a Core, Lift and Jet for orbital travel. Place modules thoughtfully. The workbench allows overlapping or disconnected pieces on one rigid body. Mass and center of mass include each attachment. W/S applies thrust or reverse, A/D steers, Shift boosts equipped craft. Use Space/Ctrl for lift or descent. Planes need forward airspeed. The vehicles use assisted upright handling and terrain height sampling. One active vehicle is kept at a time.
 
 ## Rail
 
