@@ -167,17 +167,11 @@ func _scene_tests() -> void:
 	var world := game.world
 	print("Balanced: %d chunks, %d page meshes, %d near stud batches" % [world.active_chunks(), world._pages.size(), world._near.size()])
 	check(game.builder.size_id==4 and game.builder.slots.size()==10,"2x2 default and ten hotbar slots")
-	var site: Dictionary = world.site_audit["Grand Starlight Observatory"]
-	check(site.ids>=40 and site.conflicts==0,"installed landmark variety and occupancy")
-	var anchor := Vector3i(-28,33,84)
-	check(world.is_landmark(anchor),"plinth indexed as landmark")
+	check(not world.site_audit.has("Grand Starlight Observatory") and not world.site_audit.has("Meridian City"),"legacy sites retired")
+	var anchor := Vector3i(-126,33,-2)
 	var part: Dictionary = world.parts[anchor]
-	game.survival = true
-	game._mode()
-	check(not game.builder._apply({"placed":false,"part":part},true),"protected survival removal")
-	game.survival = false
-	game._mode()
-	check(game.builder._apply({"placed":false,"part":part},true),"creative landmark removal")
+	check(not world.is_landmark(anchor),"generated village road remains editable")
+	check(game.builder._apply({"placed":false,"part":part},true),"creative road removal")
 	var snapshot := world.snapshot()
 	check(snapshot.removed.has(part.source_uid),"saved site deletion")
 	check(game.builder._apply({"placed":false,"part":part},false),"restore generated piece")
@@ -435,7 +429,7 @@ func _polish() -> void:
 	check(world.toggle_door(door,game.player) and world.solid(door)==2,"close door")
 	check(world.remove_part(door),"remove door")
 	check(Engine.max_fps==60 and ProjectSettings.get_setting("display/window/vsync/vsync_mode")==1,"60 cap and VSync by default")
-	check(not game.sky_env.fog_enabled and game.sky_env.tonemap_mode==Environment.TONE_MAPPER_ACES,"no foreground fog and ACES")
+	check(game.sky_env.fog_density<0.002 and game.sky_env.tonemap_mode==Environment.TONE_MAPPER_ACES,"light distance haze and ACES")
 	check(preload("res://src/shaders/toy.gdshader").get_shader_uniform_list().size()>0,"prop shader interface")
 	var camera := game.player.camera
 	for p: Vector3 in [game.player.position,game.port.rocket.global_position+Vector3.UP*11.6,game.skyline.ring.global_position,game.port.position+Vector3(10.5,7.22,1.57),game.port.position+Vector3(-10.5,7.22,1.57)]:
@@ -493,7 +487,7 @@ func _handling() -> void:
 	root.add_child(game)
 	check(await _settle(game.world,game.player.position),"handling course streamed")
 	for index in 5:
-		var launch_at := Vector3(76,14,-13) if index==2 else Vector3(0,15,-14)
+		var launch_at := Vector3(-76,14,-44) if index==2 else Vector3(0,15,-14)
 		game.launch(index,launch_at)
 		var yaw := game.craft.rotation.y
 		hold(KEY_W,true)

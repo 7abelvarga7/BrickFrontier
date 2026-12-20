@@ -247,7 +247,10 @@ var protected: Array[AABB] = []
 var batches: Dictionary = {}
 var rebuilt: Dictionary = {}
 
+var city_blocked:Callable
 func plate(cell: Vector3i) -> int:
+	if cell.x>=48 and cell.y>=30 and city_blocked.is_valid() and city_blocked.call(cell):
+		return 255
 	if occupied.has(cell):
 		return parts[occupied[cell]].color
 	if absi(cell.x)>22 or absi(cell.z)>28 or cell.y<Terrain.GROUND*3 or cell.y>Terrain.GROUND*3+25:
@@ -490,9 +493,7 @@ func _fit_site(items: Array[Dictionary]) -> void:
 func is_landmark(cell: Vector3i) -> bool:
 	if occupied.has(cell):
 		return parts[occupied[cell]].get("landmark",false)
-	if planet!=0 or generation<2 or cell.y>=33:
-		return false
-	return Rect2i(-48,48,96,96).has_point(Vector2i(cell.x,cell.z)) or Rect2i(-12,18,16,30).has_point(Vector2i(cell.x,cell.z))
+	return false
 
 static func _xyz(v: Array) -> Vector3i:
 	return Vector3i(v[0],v[1],v[2])

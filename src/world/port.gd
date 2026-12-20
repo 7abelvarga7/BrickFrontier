@@ -4,8 +4,7 @@ const Foliage := preload("res://src/assets/bricks/foliage.gd")
 const Sites := preload("res://src/world/settlements/foundations.gd")
 const Districts := preload("res://data/blueprints/settlements.gd")
 var waypoints: Array[Label3D] = []
-var astronomy: Node3D
-var turntable: Node3D
+var glazing := K.new()
 const K := preload("res://src/world/kit.gd")
 const Print := preload("res://src/world/prints.gd")
 const Pilot := preload("res://src/player/pilot.gd")
@@ -13,7 +12,7 @@ const Terrain := preload("res://src/world/terrain.gd")
 const Grid := preload("res://src/core/grid.gd")
 const Stream := preload("res://src/world/stream.gd")
 var coins: Array[Node3D] = []
-var lamps: Array[OmniLight3D] = []
+var lamps: Array[Vector3] = []
 var people: Array[Node3D] = []
 var props := K.new()
 var rocket: Node3D
@@ -30,25 +29,30 @@ func _solid(p: Vector3, size: Vector3) -> void:
 	world.protected.append(AABB(p+position-size/2,size))
 	Stream.collider(walls,AABB(p-size/2,size))
 
-func lamp(p: Vector3, col: Color) -> void:
-	var bulb := OmniLight3D.new()
-	bulb.position = p
-	bulb.light_color = col
-	bulb.light_energy = 1.8
-	bulb.omni_range = 6.0
-	bulb.shadow_enabled = false
-	bulb.distance_fade_enabled = true
-	bulb.distance_fade_begin = 35
-	add_child(bulb)
-	lamps.append(bulb)
+func lamp(p: Vector3, _col: Color) -> void:
+	lamps.append(p+position)
 
 func shop(side: int, label: String, trim: Color) -> void:
 	var p := Vector3(side*10.5,0,-1)
-	props.box(p+Vector3.UP*3.1,Vector3(10,6.2,6),K.WHITE)
+	var cream := Color("ede3cd")
+	props.box(p+Vector3(0,3,-2.8),Vector3(10,6,0.4),cream)
+	for edge: int in [-1,1]:
+		props.box(p+Vector3(edge*4.8,3,0),Vector3(0.4,6,6),cream)
+		props.box(p+Vector3(edge*3.6,7,-1),Vector3(1.6,1.4,3),K.SILVER)
+		for vent in 4:
+			props.box(p+Vector3(edge*3.6,6.6+vent*0.25,0.54),Vector3(1.4,0.14,0.08),K.INK)
+	props.box(p+Vector3(0,5.25,0),Vector3(10,1.45,6),cream)
+	props.box(p+Vector3(0,0.53,0),Vector3(10,1.06,6),cream)
 	_solid(p+Vector3.UP*3,Vector3(10,6,6))
-	props.box(p+Vector3(0,2.9,3.04),Vector3(9,3.1,0.19),K.INK)
 	for i in 5:
-		Print.add(self,"screen",p+Vector3((i-2)*1.75,2.97,3.15),Vector2(1.35,1.19))
+		var x := float(i-2)*1.75
+		Print.add(self,"screen",p+Vector3(x,2.97,-2.54),Vector2(1.35,1.19))
+		glazing.box(p+Vector3(x,3,2.82),Vector3(1.7,3.2,0.06),Color("b8e3f0"))
+		props.box(p+Vector3(x+0.87,3,2.91),Vector3(0.1,3.2,0.2),K.INK)
+		props.drum(p+Vector3(x,1.55,0),0.7,1,K.INK)
+		props.box(p+Vector3(x,2.5,0),Vector3(1,1,1),trim)
+		props.drum(p+Vector3(x,3.1,0),0.3,0.2,K.WHITE)
+		props.box(p+Vector3(x,4.4,0),Vector3(1.5,0.15,0.5),Color("ffe3a2"),Vector3.ZERO,true)
 	props.box(p+Vector3(0,1.05,3.2),Vector3(10,1.17,0.78),trim)
 	props.box(p+Vector3(0,1.7,3.28),Vector3(10,0.18,1.04),K.INK)
 	props.box(p+Vector3.UP*6.26,Vector3(10.37,0.42,6.46),trim)
@@ -84,8 +88,11 @@ func populate(stream: Stream, planet := 0) -> void:
 	Print.add(self,"lane",Vector3(0,0.063,-5),Vector2(5,0.35),-K.X)
 	props.drum(Vector3(0,0.1,3.4),3.94,0.1,K.INK,Vector3.ZERO,false,-1,48)
 	Print.add(self,"pad",Vector3(0,0.18,3.4),Vector2.ONE*7.85,-K.X)
-	shop(-1,"REPAIRS",K.ORANGE)
-	shop(1,"SUPPLY",K.BLUE)
+	shop(-1,"REPAIRS",Color("b95c36"))
+	shop(1,"SUPPLY",Color("30657e"))
+	var glass := ShaderMaterial.new()
+	glass.shader = preload("res://src/world/glass.gdshader")
+	glazing.bake(self,glass)
 	for side: int in [-1,1]:
 		var flag := Vector3(side*6.1,0,12.4)
 		props.drum(flag+Vector3.UP*1.81,0.076,3.55,K.WHITE)
@@ -194,7 +201,6 @@ func _starters() -> void:
 	rover.position = Vector3(8,0.19,-7)
 
 func animate(point: Vector3, dt: float) -> int:
-	_avenue(point,dt)
 	var count := 0
 	for coin in coins:
 		if coin.visible:
@@ -208,10 +214,6 @@ func animate(point: Vector3, dt: float) -> int:
 		signs[i].text = "%s  ·  %d m" % [["Nova","Pax","Sol"][i],roundi(dist)]
 	for label in waypoints:
 		label.visible = label.global_position.distance_to(point)<48.0 and Layout.label_visible(get_viewport().get_camera_3d(),label.global_position)
-	if turntable:
-		astronomy.visible = world.generation>=2
-		turntable.visible = world.occupied.has(Vector3i(-2,95,104))
-		turntable.rotate_y(dt*0.22)
 	return count
 
 const DOCKS := [Vector3(30,66,-23),Vector3(-37,68.4,-42),Vector3(7,63.6,-67)]
@@ -286,75 +288,18 @@ func _street_details(planet: int) -> void:
 	props.box(Vector3(14,3.53,13),Vector3(0.19,2.52,0.19),K.INK)
 	props.box(Vector3(14.36,2.34,13),Vector3(0.93,0.19,0.19),K.GOLD)
 	if planet==0:
-		astronomy = Node3D.new()
-		turntable = Node3D.new()
-		astronomy.add_child(turntable)
-		add_child(astronomy)
-		if world.generation>=2:
-			_label(self,"MERIDIAN CITY   ·   F7",Vector3(5,5.6,10),K.GOLD)
-			_label(self,"MERIDIAN   ·   SOUTH ↓",Vector3(52,5,4),K.CYAN)
-			_label(self,"MERIDIAN CITY   ·   F7  Return",Vector3(0,7.5,166),K.GOLD)
-		_label(astronomy,"STARLIGHT    ·    Gardens ↑",Vector3(-8,3,32),K.GOLD)
-		_orrery()
-
-func _orrery() -> void:
-	# Dynamic pieces are batched separately from the editable rooftop drum.
-	turntable.position = Vector3(0,65*Grid.PLATE_HEIGHT,106)
-	var frame := K.new()
-	for layer in 4:
-		frame.box(Vector3(0,0.6+layer*1.2,0),Vector3(1.98,1.19,1.98),K.INK if layer%2 else K.GOLD)
-	for i in 36:
-		var theta := TAU*i/36
-		var point := Vector3(6*cos(theta),4.6,6*sin(theta))
-		frame.box(point,Vector3(0.82,0.4,1.07),K.CYAN if i%3==0 else K.GOLD,Vector3(0,-theta,0),i%3==0)
-		frame.drum(point+Vector3.UP*0.27,0.29,0.18,K.GOLD)
-	for side: int in [-1,1]:
-		frame.box(Vector3(side*3.0,4.6,0),Vector3(5.65,0.39,0.78),K.GOLD)
-		frame.box(Vector3(side*6,5.4,0),Vector3.ONE*1.15,K.RED if side>0 else K.BLUE)
-	var axis := Vector3(0.76,0.65,0)
-	for n in range(-4,6):
-		var pos := Vector3(0,7.3,0)+axis*n
-		var d := 2.45 if n>2 else 1.94
-		frame.box(pos,Vector3(0.994,d,d),K.GOLD if n%3==0 else K.WHITE,Vector3(0,0,0.707))
+		_label(self,"BRICKSBURG   ·   F7",Vector3(5,5.6,10),K.GOLD)
+		_label(self,"DOWNTOWN   →",Vector3(52,5,4),K.CYAN)
 		for side: int in [-1,1]:
-			frame.drum(pos+Vector3.BACK*side*(0.5*d+0.07),0.29,0.16,K.INK,K.X)
-	frame.box(Vector3(0,7.3,0)+axis*5.56,Vector3(0.1,2.1,2.1),K.CYAN,Vector3(0,0,0.707),true)
-	frame.box(Vector3(0,5.72,0),Vector3(1.9,1.9,1.9),K.INK)
-	frame.bake(turntable)
-	var sign_panel := Label3D.new()
-	sign_panel.text = "S T A R L I G H T"
-	sign_panel.font_size = 82
-	sign_panel.pixel_size = 0.021
-	sign_panel.modulate = K.GOLD
-	sign_panel.shaded = false
-	sign_panel.rotation.y = PI
-	sign_panel.position = Vector3(0,12.5,83.96)
-	astronomy.add_child(sign_panel)
-
-var walkers: Array[Pilot] = []
-var avenue_time := 0.0
-
-func _avenue(point: Vector3, dt: float) -> void:
-	if world.planet!=0 or world.generation<2:
-		return
-	avenue_time += dt
-	var nearby := absf(point.x)<68 and point.z>104 and point.z<376
-	if nearby and walkers.is_empty():
-		for i in 12:
-			var walker := Pilot.new()
-			add_child(walker)
-			walker.dress([K.ORANGE,K.BLUE,K.WHITE,K.RED,K.GOLD,K.CYAN][i%6],i%3==0,false,true,false)
-			walkers.append(walker)
-	for i in walkers.size():
-		var person := walkers[i]
-		var side := 1 if i%2==0 else -1
-		var speed := 1.65+0.12*(i%4)
-		var z := 156+fposmod(i*14.0+side*avenue_time*speed,168)
-		var street := Vector3(side*3.35,0.4,z)
-		person.visible = nearby and street.distance_squared_to(point-position)<2500
-		if person.visible:
-			var cell := Grid.plate_at(street+position+Vector3.UP*0.1)
-			person.visible = world.solid(cell)==0 and world.solid(cell+Vector3i.DOWN)>0
-			person.position = street
-			person.rotation.y = PI if side==1 else 0.0
-			person.walk(dt,speed,false)
+			var foot := Vector3(side*5.4,0,-19.5)
+			props.box(foot+Vector3.UP*4,Vector3(0.6,8,0.6),K.SILVER)
+			for bay in 5:
+				props.box(foot+Vector3.UP*(1+bay*1.4),Vector3(0.76,0.5,0.76),K.GOLD)
+		props.box(Vector3(0,8,-19.5),Vector3(11.6,1.4,0.66),K.INK)
+		var gate := Label3D.new()
+		gate.text = "CAPE SPACE   /   BAYS 01–05"
+		gate.position = Vector3(0,8,-19.15)
+		gate.pixel_size = 0.021
+		gate.font_size = 34
+		gate.modulate = K.GOLD
+		add_child(gate)

@@ -65,6 +65,7 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	_build_menu()
 	add_child(inventory)
+	inventory.visibility_changed.connect(queue_redraw)
 
 func _fit_viewport() -> void:
 	Layout.fit(self)
@@ -170,7 +171,7 @@ func update_stats(world: Stream, slot: int, fly: bool, loaded: bool, hit: bool) 
 	queue_redraw()
 
 func _draw() -> void:
-	if menu:
+	if menu or inventory.visible:
 		return
 	var center := (size * 0.5).round()
 	if workshop_id >= 0:

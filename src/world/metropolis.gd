@@ -1,0 +1,228 @@
+extends Node3D
+const C := preload("res://src/core/city_contract.gd")
+const Parcel := preload("res://src/world/parcel.gd")
+var pending:Dictionary={}
+var active:Dictionary={}
+var wanted:Dictionary={}
+var cache:Dictionary={}
+var queue:Array[Vector3i]=[]
+var focus:=Vector2(INF,INF)
+var stud_mesh:CylinderMesh
+var cube:=BoxMesh.new()
+var materials:Dictionary={}
+var lamps:=preload("res://src/world/city_lights.gd").new()
+var traffic:=preload("res://src/world/traffic.gd").new()
+var obstacles:Dictionary={}
+var tick:=0.0
+var ticker:Array[Label3D]=[]
+var sources:Array=[]
+var dirty:=true
+var sectors:Dictionary={}
+var updates:Dictionary={}
+
+func _refresh_sectors() -> void:
+	for sector:Vector2i in updates:
+		var data:Array=[]
+		for x in 4:
+			for z in 4:
+				var i:=sector*4+Vector2i(x,z)
+				if not active.has(i) or active[i].lod!=2: continue
+				var batch:Array=active[i].far
+				for j in range(0,batch.size(),2):
+					var t:Transform3D=batch[j]
+					t.origin+=C.origin(i)
+					data.append(t)
+					data.append(batch[j+1])
+		if sectors.has(sector):
+			sectors[sector].queue_free()
+			sectors.erase(sector)
+		if data.is_empty(): continue
+		var m:=MultiMeshInstance3D.new()
+		var mm:=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.use_colors=true
+		mm.mesh=cube
+		mm.instance_count=data.size()>>1
+		for j in mm.instance_count:
+			mm.set_instance_transform(j,data[2*j])
+			mm.set_instance_color(j,data[2*j+1])
+		m.multimesh=mm
+		m.material_override=materials.facade
+		m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(m)
+		sectors[sector]=m
+	updates.clear()
+
+
+func _ready() -> void:
+	add_child(lamps)
+	add_child(traffic)
+	var brick:=ShaderMaterial.new()
+	brick.shader=preload("res://src/world/masonry.gdshader")
+	var studs:=CylinderMesh.new()
+	studs.top_radius=0.29
+	studs.bottom_radius=0.30
+	studs.height=0.16
+	studs.radial_segments=10
+	studs.rings=0
+	stud_mesh=studs
+	materials.brick=brick
+	var glow:=ShaderMaterial.new()
+	glow.shader=Shader.new()
+	glow.shader.code="shader_type spatial; uniform float night; void fragment(){ ALBEDO=COLOR.rgb; EMISSION=COLOR.rgb*(0.1+night*2.1); }"
+	materials.glow=glow
+	for k:String in ["glass","facade"]:
+		var m:=ShaderMaterial.new()
+		m.shader=load("res://src/world/"+k+".gdshader")
+		materials[k]=m
+
+func _plan(at:Vector2) -> void:
+	focus=at
+	queue.clear()
+	wanted.clear()
+	var priorities:Dictionary={}
+	for x in C.COUNT.x:
+		for z in C.COUNT.y:
+			var i:=Vector2i(x,z)
+			var pos:=C.origin(i)
+			var d:=(at-Vector2(pos.x+60,pos.z+60)).length()
+			if d>1585: continue
+			var level:=0 if d<240 else (1 if d<510 else 2)
+			wanted[i]=level
+			if active.has(i) and active[i].lod==level: continue
+			var key:=Vector3i(x,z,level)
+			priorities[key]=d
+			queue.append(key)
+	queue.sort_custom(func(a:Vector3i,b:Vector3i)->bool:return priorities[a]<priorities[b])
+	for i:Vector2i in active.keys():
+		if not wanted.has(i): _drop(i)
+
+func _drop(i:Vector2i) -> void:
+	var entry:Dictionary=active[i]
+	for key:Vector2i in entry.keys_used:
+		obstacles[key].erase(i)
+		if obstacles[key].is_empty(): obstacles.erase(key)
+	for label:Label3D in entry.labels: ticker.erase(label)
+	if entry.lod==2: updates[i/4]=true
+	else: entry.node.queue_free()
+	active.erase(i)
+	dirty=true
+
+func blocked(cell:Vector3i) -> bool:
+	var key:=Vector2i(cell.x>>3,cell.z>>3)
+	if not obstacles.has(key): return false
+	var p:=(Vector3(cell)+Vector3.ONE*0.5)*C.Grid.UNIT
+	for list:Array in obstacles[key].values():
+		for b:AABB in list:
+			if b.has_point(p): return true
+	return false
+
+func _install(p:Parcel) -> void:
+	var i:=p.index
+	if wanted.get(i,-1)!=p.lod: return
+	if active.has(i): _drop(i)
+	var node:=StaticBody3D.new()
+	node.position=C.origin(i)
+	var entry:Dictionary={"node":node,"lod":p.lod,"lights":[],"keys_used":[],"labels":[]}
+	active[i]=entry
+	dirty=true
+	if p.lod==2:
+		node.free()
+		entry.far=p.batches.get("facade",[])
+		updates[i/4]=true
+		return
+	add_child(node)
+	for v:Vector3 in p.lights: entry.lights.append(node.position+v)
+	for kind:String in p.batches:
+		var data:Array=p.batches[kind]
+		var mm:=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.use_colors=true
+		mm.mesh=stud_mesh if kind=="stud" else cube
+		mm.instance_count=data.size()>>1
+		for j in mm.instance_count:
+			mm.set_instance_transform(j,data[2*j])
+			mm.set_instance_color(j,data[2*j+1])
+		var mesh:=MultiMeshInstance3D.new()
+		mesh.multimesh=mm
+		if kind=="stud": mesh.visibility_range_end=110
+		mesh.material_override=materials.get(kind,materials.brick)
+		if p.lod!=0 or kind=="glass": mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mesh)
+	for b:AABB in p.bounds:
+		var shape:=BoxShape3D.new()
+		shape.size=b.size
+		var collider:=CollisionShape3D.new()
+		collider.shape=shape
+		collider.position=b.get_center()
+		node.add_child(collider)
+		b.position+=node.position
+		for x in range(floori(b.position.x/8),floori(b.end.x/8)+1):
+			for z in range(floori(b.position.z/8),floori(b.end.z/8)+1):
+				var key:=Vector2i(x,z)
+				if not obstacles.has(key): obstacles[key]={}
+				if not obstacles[key].has(i):
+					obstacles[key][i]=[]
+					entry.keys_used.append(key)
+				obstacles[key][i].append(b)
+	for s:Array in p.signs:
+		var label:=Label3D.new()
+		label.position=s[0]
+		label.rotation.y=s[3]
+		label.text=s[1]
+		label.font_size=48
+		label.pixel_size=float(s[2])/(32*maxi(1,label.text.length()))
+		label.visibility_range_end=145
+		if label.text.begins_with("DAILY NEWS"):
+			label.modulate=Color("ff4822")
+			label.set_meta("line",label.text+"   •   ")
+			entry.labels.append(label)
+			ticker.append(label)
+		node.add_child(label)
+
+func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
+	var point:=Vector2(at.x,at.z)
+	if focus.distance_to(point)>24: _plan(point)
+	var budget:=Time.get_ticks_usec()+2400
+	for key:Vector3i in pending.keys():
+		var job:Dictionary=pending[key]
+		if not WorkerThreadPool.is_task_completed(job.id): continue
+		WorkerThreadPool.wait_for_task_completion(job.id)
+		pending.erase(key)
+		cache[key]=job.data
+		if cache.size()>36: cache.erase(cache.keys()[0])
+		_install(job.data)
+		if Time.get_ticks_usec()>budget: break
+	while pending.size()<4 and not queue.is_empty() and Time.get_ticks_usec()<budget:
+		var key:Vector3i=queue.pop_front()
+		if pending.has(key): continue
+		var i:=Vector2i(key.x,key.y)
+		if active.has(i) and active[i].lod==key.z: continue
+		if cache.has(key):
+			var saved:Parcel=cache[key]
+			cache.erase(key)
+			cache[key]=saved
+			_install(saved)
+		else:
+			var p:=Parcel.new(i,key.z)
+			pending[key]={"data":p,"id":WorkerThreadPool.add_task(p.build)}
+	if not updates.is_empty(): _refresh_sectors()
+	if dirty:
+		sources=port_lights.duplicate()
+		for entry:Dictionary in active.values(): sources.append_array(entry.lights)
+		dirty=false
+	tick+=dt
+	if tick>0.15:
+		tick=0
+		for label in ticker:
+			var line:String=label.get_meta("line")
+			line=line.substr(1)+line.left(1)
+			label.set_meta("line",line)
+			label.text=line
+	materials.glow.set_shader_parameter("night",night)
+	materials.facade.set_shader_parameter("night",night)
+	traffic.step(dt,at,night)
+	lamps.step(at,night,sources+traffic.lights)
+
+func _exit_tree() -> void:
+	for job:Dictionary in pending.values(): WorkerThreadPool.wait_for_task_completion(job.id)

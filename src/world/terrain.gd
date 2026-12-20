@@ -74,6 +74,10 @@ func _height(x: int, z: int) -> int:
 	var mask := ~3 if generation==1 else ~1
 	x &= mask
 	z &= mask
+	if generation>=2 and planet==0 and x>=48 and x<1872 and absi(z)<=852:
+		var width := 25.0+18.0*(1.0-smoothstep(70.0,126.0,absf(z-120.0)))
+		var bank := absf(x-1200.0-15.0*sin(z*PI/240.0))-width
+		return GROUND-roundi(5.0*(1.0-smoothstep(-6.0,0.0,bank)))
 	var rim := smoothstep(39.0,74.0,Vector2(x,z).length())
 	var hills := _noise.get_noise_2d(x,z)
 	var level := 2.0+6.0*hills
@@ -88,6 +92,15 @@ func _height(x: int, z: int) -> int:
 		2: level = 2+floorf(16*smoothstep(-0.1,0.2,hills))
 		3: level = 3+absf(hills)*17
 	if generation>=2:
+		if planet==0:
+			if x < -46 and (z < -25 or z>32 or x < -141):
+				level = -7.0 + hills*2
+				for center: Vector2 in [Vector2(-280,-230),Vector2(-410,-60),Vector2(-180,240),Vector2(-480,410)]:
+					level += 18.0*(1.0-smoothstep(26,80,center.distance_to(Vector2(x,z))))
+			elif z>840 and x>50:
+				level = 3+floorf(smoothstep(-0.2,0.2,hills)*5)*3
+			elif x>1860 or z< -840:
+				level = 6+12*hills
 		level = Biomes.relief(planet,x,z,level,_noise)*_grade(x,z)
 	return GROUND+roundi(rim*level)
 
@@ -109,6 +122,13 @@ func generate(edits: Dictionary) -> void:
 			var height := clampi(_height(mx,mz),2,Grid.LAYERS-12)
 			top = maxi(top,height)
 			var region := biome(mx,mz)
+			if generation>=2 and planet==0:
+				if mx>=48 and mx<1872 and absi(mz)<=852:
+					region = MEADOW
+				elif mz>840 and mx>50:
+					region = DUNES
+				elif mx>1860 or mz< -840:
+					region = WOOD
 			var shade := _noise.get_noise_2d(mx*5,mz*5)
 			var turf := Ink.FERN if shade < -0.19 else (Ink.MOSS if shade > 0.28 else Ink.GRASS)
 			if region==DUNES or height<=10:
@@ -152,7 +172,7 @@ func generate(edits: Dictionary) -> void:
 					for dx in range(maxi(-1,mx-start.x),mini(Grid.PAGE+1,mx-start.x+span)):
 						cells[row+dx] = value
 	_grove()
-	if planet == 0:
+	if planet == 0 and generation==1:
 		# Two navigation beacons off the eastern shore, outside the river course.
 		for point: Vector2i in [Vector2i(154,-64), Vector2i(184,132)]:
 			if absi(point.x-start.x-Grid.HALF) <= Grid.HALF+5 and absi(point.y-start.y-Grid.HALF) <= Grid.HALF+5:
@@ -185,6 +205,8 @@ func _grove() -> void:
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)
 			var mask := ~3 if generation==1 else ~1
 			var region := biome(x & mask,z & mask)
+			if planet==0 and generation>=2 and (x>1872 or z< -852):
+				region = WOOD
 			if planet > 0:
 				if generation>=2 and planet==3 and y<=10:
 					if bits%3==0:

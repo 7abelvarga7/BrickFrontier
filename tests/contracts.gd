@@ -90,7 +90,7 @@ func _site_contracts() -> void:
 				print("%s schema: %d parts, %d canonical IDs"%[site.id,site.parts.size(),ids.size()])
 			else:
 				towns += 1
-	check(landmarks==1 and towns>=5,"one flagship and at least five towns")
+	check(landmarks==0 and towns>=5,"legacy flagship retired, towns retained")
 
 func _full_archive() -> void:
 	var plans:Array = []

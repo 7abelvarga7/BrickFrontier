@@ -19,14 +19,15 @@ func _run() -> void:
 	assert(await _arrive(game))
 	game._pad_key(KEY_F7)
 	assert(await _arrive(game))
-	assert(game.hud.place=="MERIDIAN CITY" and game.player.position.y<15)
-	assert(game.world.site_audit["Meridian City"].conflicts==0)
-	assert(game.port.walkers.size()==12)
-	print("City at arrival ",game.world.site_audit["Meridian City"])
+	assert(game.hud.place=="BRICKSBURG" and game.player.position.y<15)
+	while not game.city.pending.is_empty() or not game.city.queue.is_empty():
+		await process_frame
+	assert(game.city.active.size()==210)
+	print("Streamed blocks ",game.city.active.size()," collision buckets ",game.city.obstacles.size())
 	game.world.report_site_budget()
 	game._pad_key(KEY_F7)
 	assert(await _arrive(game))
-	assert(game.hud.place=="TERRA PORT" and game.player.position.z<20)
+	assert(game.hud.place=="CAPE SPACE" and game.player.position.z<20)
 	game.free()
 	await process_frame
 	print("Shuttle round trip passed")

@@ -1,42 +1,26 @@
 extends SceneTree
-
-const City := preload("res://src/world/settlements/city.gd")
-const Schema := preload("res://src/core/blueprint_schema.gd")
-const Catalog := preload("res://src/core/brick_catalog.gd")
-const Coords := preload("res://src/core/grid_coords.gd")
-const Parts := preload("res://src/building/parts.gd")
+const C:=preload("res://src/core/city_contract.gd")
+const Parcel:=preload("res://src/world/parcel.gd")
 
 func _initialize() -> void:
-	var doc := City.build()
-	var issues := Schema.validate(doc)
-	assert(issues.is_empty(),str(issues))
-	var cells := {}
-	var bounds := Rect2i(-96,144,192,192)
-	for item: Dictionary in doc.parts:
-		var entry := Catalog.get_part(item.part_id)
-		var at := Vector3i(item.at[0],item.at[1],item.at[2])
-		var part := Parts.make(at,entry.kind,entry.size,Coords.basis(item.rotation),item.color_id)
-		for p in Parts.footprint_cells(part):
-			assert(not cells.has(p),str("overlap ",p))
-			assert(bounds.has_point(Vector2i(p.x,p.z)))
-			cells[p] = item.uid
-	for i in range(-3,4):
-		for n in range(-88,88):
-			assert(cells.has(Vector3i(i*22,0,240+n)),str("missing avenue ",i," ",n))
-			assert(cells.has(Vector3i(n,0,240+i*22)),str("missing road ",i," ",n))
-	var count := 0
-	var styles := {}
-	for m: Dictionary in doc.markers:
-		if m.id in ["Meridian Line","Pocket garden"]:
-			continue
-		count += 1
-		styles[m.id.get_slice(" ",0)] = true
-		for z in range(m.at[2],m.at[2]+6):
-			for y in range(1,10):
-				var point := Vector3i(m.at[0]+2,y,z)
-				assert(not cells.has(point),str("blocked entry ",m.id," ",point))
-	for track: Dictionary in doc.tracks:
-		assert(not cells.has(Vector3i(track.start.x,0,track.start.z)))
-	print("Meridian: ",doc.parts.size()," parts, ",cells.size()," occupied cells, ",count," buildings, ",styles.size()," distinct styles, ",doc.tracks.size()," tracks")
-	assert(count==58 and styles.size()>=12)
+	var districts:Dictionary={}
+	var peak:=0
+	var boxes:=0
+	var lights:=0
+	for x in C.COUNT.x:
+		for z in C.COUNT.y:
+			var i:=Vector2i(x,z)
+			districts[C.district(i)]=true
+			for level in 3:
+				var p:=Parcel.new(i,level)
+				p.build()
+				assert(not p.batches.is_empty())
+				assert(level==0 or p.bounds.is_empty())
+				if level==2: assert(p.batches.size()==1)
+				for b in p.bounds: assert(b.has_volume() and b.is_finite())
+				peak=maxi(peak,p.bounds.size())
+				for data:Array in p.batches.values(): boxes+=data.size()>>1
+				lights+=p.lights.size()
+	assert(districts.size()==8 and lights>100 and C.SIZE.x*C.SIZE.y==3024000)
+	print("210 blocks x 3 levels, ",boxes," boxes, peak near colliders ",peak,", sources ",lights)
 	quit()

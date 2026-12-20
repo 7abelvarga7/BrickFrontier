@@ -34,6 +34,9 @@ var bus := preload("res://src/core/event_bus.gd").new()
 var landmark_protected := true
 
 
+const Metro := preload("res://src/world/metropolis.gd")
+var city:Metro
+
 func _ready() -> void:
 	Input.joy_connection_changed.connect(_pad_connection)
 	for id in Input.get_connected_joypads():
@@ -54,7 +57,7 @@ func _ready() -> void:
 	add_child(climate)
 	add_child(bench)
 	add_child(chase)
-	chase.far = 245
+	chase.far = 1550
 	hud.controls = NORMAL
 	Engine.max_fps = 60
 	player.world = world
@@ -143,7 +146,7 @@ func _lighting() -> void:
 func apply_preset(index: int) -> void:
 	var distance := 10 if index == 0 else Grid.RADIUS
 	world.configure(distance, [12.0, 30.0, 36.0][index])
-	player.camera.far = 240.0
+	player.camera.far = 1550.0
 	sky_env.ssao_enabled = index != 0 and RenderingServer.get_current_rendering_method()=="forward_plus"
 	sky_env.glow_enabled = index != 0
 	world._material.set_shader_parameter("view_distance",float(distance*Grid.CHUNK))
@@ -196,9 +199,11 @@ func _process(delta: float) -> void:
 		restoring = false
 		_loaded = true
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
+	if is_instance_valid(city):
+		city.step(delta if not hud.menu else 0.0,skyline.position,climate.night,port.lamps)
 	if _loaded and not hud.menu and not hud.book and not hud.inventory.visible:
 		if world.planet==0 and world.generation>=2:
-			hud.place = "MERIDIAN CITY" if player.position.z>=144 and player.position.z<336 and absf(player.position.x)<96 else "TERRA PORT"
+			hud.place = "BRICKSBURG" if Rect2(60,-840,1800,1680).has_point(Vector2(player.position.x,player.position.z)) else "CAPE SPACE"
 		_pad_step(delta)
 		_activities(delta)
 		if aboard:
@@ -252,7 +257,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			var pad := Vector3(0,Terrain.GROUND*Grid.HEIGHT+2,-14)
 			if bench.choice==2 and world.planet==0:
-				pad = Vector3(76,Terrain.WATER+2,-13)
+				pad = Vector3(-76,Terrain.WATER+2,-44)
 			if world.block(Grid.brick_at(pad))==Grid.UNKNOWN:
 				pad = player.position+Vector3.UP*3
 			workshop(false)
@@ -450,6 +455,13 @@ func save_world(slot := "frontier") -> bool:
 	return ok
 
 func _install_routes() -> void:
+	if is_instance_valid(city):
+		city.free()
+	world.city_blocked = Callable()
+	if world.planet==0 and world.generation>=2:
+		city=Metro.new()
+		add_child(city)
+		world.city_blocked=city.blocked
 	world.plan_sites()
 	rail.install_routes(world.routes)
 
@@ -996,15 +1008,15 @@ func _pad_step(dt: float) -> void:
 
 func _city_shuttle() -> void:
 	if world.planet!=0 or world.generation<2:
-		tell("Meridian shuttle runs on new Terra Port worlds")
+		tell("Bricksburg shuttle runs on new Terra Port worlds")
 		return
-	var inbound := player.position.z<144
+	var inbound := player.position.x<60
 	player.reset()
 	if inbound:
-		player.position = Vector3(0,14,154)
+		player.position = Vector3(906,14,7)
 		player.rotation.y = PI
 		player.camera.rotation.x = -0.08
 	player.view()
 	_loaded = false
 	world.advance(player.position,player.camera.global_position)
-	tell("Meridian City   ·   F7 to return" if inbound else "Terra Port   ·   F7 to visit Meridian City")
+	tell("Bricksburg   ·   F7 to return" if inbound else "Cape Space   ·   F7 to visit Bricksburg")

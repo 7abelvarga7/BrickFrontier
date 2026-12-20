@@ -1,18 +1,11 @@
 # BrickFrontier
 
 
-## Meridian City
+## Bricksburg
 
-Press **F7** on foot on Terra or hold **View + right stick click** to travel to Meridian City and back. The east road runs south past the observatory to the perimeter railway. Explore 58 buildings across 16 architectural styles, six parks, four stations and 14 streets. For old saves using the legacy terrain generator, start a new world to see the city.
+Start on Terra at Cape Space. Walk east or press **F7** on foot (GameSir View + right stick click) to visit downtown and return. The expressway follows Z −60, the elevated train loops between Z 0 and 240, and the river runs near X 1200. The city spans X 60–1860, Z −840–840. Traffic and elevated trains are scenery. The port rail and workshop remain playable.
 
-The workshop and inventory now center their controls when the window size changes. Middle-drag orbits the service platform and the wheel zooms.
-Explore Terra Port, assemble a vehicle one piece at a time, and link the beacons on four worlds. The project generates its models, decals, environments and sounds in Godot. The source tree contains no asset packs or compiled game binaries.
-
-## Starlight update
-
-Start at the station south of spawn. Follow the gold promenade across the straight track at X −8, Z 24 to the garden gate at Z 48. Pass either side of the fountain to enter the Grand Starlight Observatory at Z 84. The side stairs lead to the balcony. Survival protects the landmark. Creative lets you paint, remove and rebuild it.
-
-New worlds use two-stud terrain. Older saves keep their original terrain profile and constructions to avoid replacing player work. Start a fresh world to explore the new districts. Save with F5 and load with F9. Back up old saves before overwriting a slot.
+The project loads the city through game.gd on generation 2 Terra only. Parcel workers create data, then metropolis.gd installs visuals and nearby collision on the main thread. City scenery is separate from removable player builds. Use a fresh world for the updated geography. Older terrain profiles do not load the city. Back up saves before overwriting.
 
 ## Launch
 

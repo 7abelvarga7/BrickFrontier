@@ -48,7 +48,7 @@ func _run() -> void:
 	var fresh := _sample(0,Vector2i(0,2))
 	_check(legacy.cells!=fresh.cells,"legacy generator retains original hill")
 	var varied := false
-	var plain := _sample(0,Vector2i(-2,-2))
+	var plain := _sample(0,Vector2i(0,2))
 	for row in range(0,Grid.PAGE-4,4):
 		if plain.cells[Terrain.index(0,Terrain.GROUND,row)]!=plain.cells[Terrain.index(2,Terrain.GROUND,row)]:
 			varied = true

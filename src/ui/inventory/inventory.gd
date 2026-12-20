@@ -28,6 +28,7 @@ var old_mouse := Input.MOUSE_MODE_CAPTURED
 class Card extends Button:
 	var entry: Dictionary
 	var socket := -1
+	var catalog_id := -1
 	signal dropped(index: int, data: Dictionary)
 
 	func _get_drag_data(_at: Vector2) -> Variant:
@@ -136,6 +137,7 @@ func _ready() -> void:
 	panel.add_child(empty)
 	for id in Catalog.ids():
 		var card := _card(grid,Vector2(136,144))
+		card.catalog_id = id
 		card.text = Catalog.get_part(id).label
 		card.pressed.connect(_choose.bind(id))
 		cards.append(card)
@@ -212,13 +214,14 @@ func _filter() -> void:
 		tabs[i].add_theme_stylebox_override("normal",_style(Color("125968") if i==category+1 else Color("23395a")))
 	for i in cards.size():
 		var card := cards[i] as Card
-		var part := Catalog.get_part(i+1)
-		card.visible = (category==-1 or category==part.category) and (query in card.text.to_lower().replace("x","×") or query==str(i+1))
+		var id := card.catalog_id
+		var part := Catalog.get_part(id)
+		card.visible = (category==-1 or category==part.category) and (query.is_empty() or query in card.text.to_lower().replace("x","×") or query==str(id))
 		if card.visible:
 			count += 1
-			card.entry = {"part_id":i+1,"color_id":builder.slot,"rotation":0}
-			card.tooltip_text = "%s   ·   %s   ·   #%d" % [card.text,part.extent,i+1]
-			card.icon = baker.request(i+1,builder.slot)
+			card.entry = {"part_id":id,"color_id":builder.slot,"rotation":0}
+			card.tooltip_text = "%s   ·   %s   ·   #%d" % [card.text,part.extent,id]
+			card.icon = baker.request(id,builder.slot)
 	empty.visible = count==0
 	var focus := get_viewport().gui_get_focus_owner()
 	if not focus or not scroll.is_ancestor_of(focus):
