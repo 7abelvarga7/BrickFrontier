@@ -17,6 +17,11 @@ var lights: Array = []
 var batches: Array[MultiMesh] = []
 var counts := PackedInt32Array()
 var player_vehicle:Node3D
+var walker:Node3D
+var curb_stops:Array[Dictionary]=[]
+var dwell:Dictionary={}
+var speeds:Dictionary={}
+var stalled:Dictionary={}
 var nav:=preload("res://foundry/contracts/nav_clearance.gd").new()
 var nearby:Array[AABB]=[]
 var build_cells:Dictionary={}
@@ -106,6 +111,9 @@ func _vehicle(id: int) -> void:
 		k.box(Vector3(0,y+h/2+0.09,(low+high)/2),Vector3(w*1.97,0.21,high-low+0.18),tint)
 	k.box(Vector3(0,y-0.25,low+1.35),Vector3(w*1.45,0.62,0.37),BLACK)
 	k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
+	for eye:int in [-1,1]:
+		k.box(Vector3(-0.4+eye*0.093,y+0.045,low+0.705),Vector3(0.05,0.062,0.038),BLACK)
+	k.drum(Vector3(-0.4,y+0.246,low+0.95),0.275,0.092,BLACK,Vector3.ZERO,false,-1,8)
 	if id==12:
 		k.drum(Vector3(0,2.25,1.31),1.01,4.32,WHITE,Kit.X+Vector3(0.12,0,0),false,0.69,12)
 		# Helical paint follows the tapered barrel and its inclined axle.
@@ -170,8 +178,10 @@ func _put(id: int, pos: Vector3, dir: Vector3) -> void:
 	batches[id].set_instance_transform(counts[id],Transform3D(Basis.looking_at(dir),pos))
 	counts[id]+=1
 
-func _phase(horizontal: bool) -> int:
-	var t := fposmod(elapsed+(0.0 if horizontal else 10.0),20.0)
+func _phase(horizontal: bool,junction:Vector3) -> int:
+	# Both approaches share the same junction clock. Stagger adjacent blocks.
+	var offset:=roundi((junction.x-60)/120)*2+roundi(junction.z/120)*3
+	var t := fposmod(elapsed+offset+(0.0 if horizontal else 10.0),20.0)
 	return 0 if t<7.5 else (1 if t<9.0 else 2)
 
 func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
@@ -189,30 +199,63 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		var fwd: Vector3 = [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][side]
 		var inward := fwd.cross(Vector3.UP)
 		var corner := origin+Vector3(60,0,60)-60*(fwd+inward)
-		var pos := corner+fwd*(8+t*104/110)+inward*3
+		var junction:=corner+fwd*120
+		var uid:=1000+key.x*100+key.y*5+i
+		var id:int=FLEET[(seed_id+i)%12]
+		var pickup:=id in [7,8,11] and key.x!=9 and not (key.y in [6,7,8,9] and key.x in [2,6,8,11])
+		var pull:=0.85*(1.0-smoothstep(3,18,absf(t-36))) if pickup else 0.0
+		var pos := corner+fwd*(8+t*104/110)+inward*(3+pull)
 		if t>110:
 			var a := (t-110)*PI/20
 			pos = corner+fwd*(112+5*sin(a))+inward*(8-5*cos(a))
 			fwd = fwd*cos(a)+inward*sin(a)
-		var id:int = FLEET[(seed_id+i)%12]
 		var ahead:=pos+fwd*2
 		var behind:=pos-fwd*2
 		pos.y+=Elevation.offset(pos.x,pos.z)
 		fwd.y=(Elevation.offset(ahead.x,ahead.z)-Elevation.offset(behind.x,behind.z))/4
-		var gap := fposmod(cars[(i+1)%5]-u,480.0)
-		var move := minf(dt*10,maxf(0,gap-13.5))
-		if t<100 and _phase(side%2==0)!=0:
-			move=minf(move,100-t)
-		if (pos+fwd*6).distance_squared_to(camera)<=36: move=0
-		if not _car(id,pos,fwd,camera,1000+key.x*100+key.y*5+i,move<dt*5): move=0
+		var next:=(i+1)%5
+		var leader:int=FLEET[(seed_id+next)%12]
+		var gap:=fposmod(cars[next]-u,480.0)
+		var spacing:float=(LENGTH[id]+LENGTH[leader])*0.62+3.6
+		var clear:=maxf(0,gap-spacing)
+		var target:=9.4+float(uid%7)*0.63
+		if t>95:target=lerpf(target,7.0,smoothstep(95,110,t))
+		# Use an inclusive stop line. A car already beyond it clears the turn.
+		var line:float=104.0-LENGTH[id]*0.55
+		if t<=line+0.001 and _phase(side%2==0,junction)!=0:
+			clear=minf(clear,maxf(0,line-t))
+		var waiting:=false
+		if pickup and t<36.01 and taken.get(uid,-1.0)<=elapsed:
+			if t<35.99:
+				clear=minf(clear,36-t)
+			else:
+				var age:float=dwell.get(uid,0.0)+dt
+				dwell[uid]=age
+				waiting=age<4.0
+				if waiting:clear=0
+		else:dwell.erase(uid)
+		var speed:float=speeds.get(uid,target)
+		var wish:=minf(target,sqrt(10.0*clear))
+		var v:=move_toward(speed,wish,dt*(3.1 if wish>speed else 6.0))
+		var move:=minf(dt*v,clear)
+		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2)
+		if waiting and permitted:
+			var door:=pos+inward*3.5
+			door.y=LEVEL+0.16+Elevation.offset(door.x,door.z)
+			curb_stops.append({"serial":uid,"door":door,"facing":-inward,"progress":dwell[uid]/4.0,"reach":2.15})
+		if not permitted:
+			move=0
+			v=0
+		speeds[uid]=v
 		cars[i]=fmod(u+move,480)
+	circuits[key]=cars
 	for s in 4:
 		var fwd: Vector3 = [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][s]
 		var inward := fwd.cross(Vector3.UP)
 		var start := origin+Vector3(60,0.16,60)-60*(fwd+inward)
 		var pole:=start+fwd*110+inward*7.55
 		pole.y+=Elevation.offset(pole.x,pole.z)
-		_put(14+_phase(s%2==0),pole,-fwd)
+		_put(14+_phase(s%2==0,start+fwd*120),pole,-fwd)
 
 func _express(camera: Vector3, night: float,dt:float) -> void:
 	for lane in 6:
@@ -282,6 +325,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	accumulator=0
 	elapsed+=dt
 	lights.clear()
+	curb_stops.clear()
 	candidates.clear()
 	nearby.clear()
 	previous=lanes
@@ -316,8 +360,10 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 	var nose:=batches[id].mesh.get_aabb().size.z*0.5+3.0
 	var stop:=nav.blocked(pos+fwd*nose)
 	if not build_cells.is_empty() and pos.distance_squared_to(camera)<10000:
-		if _built_obstacle(box): return false
+		if _built_obstacle(box): return _blocked(uid,pos,camera)
 		stop=stop or _built_obstacle(probe)
+	if is_instance_valid(walker) and probe.intersects(AABB(walker.global_position-Vector3(0.35,0,0.35),Vector3(0.7,2.25,0.7))):
+		stop=true
 	if is_instance_valid(player_vehicle) and player_vehicle.visible:
 		var vehicle_box:AABB=player_vehicle.global_transform*player_vehicle.envelope
 		stop=stop or probe.intersects(vehicle_box.grow(0.35))
@@ -326,12 +372,21 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 		for z in range(bin.y-1,bin.y+2):
 			var key:=Vector2i(x,z)
 			for other:Array in previous.get(key,[]):
-				if other[0]!=uid and probe.intersects(other[1]) and fwd.dot(other[1].get_center()-pos)>0:
+				if other[0]==uid or not probe.intersects(other[1]):continue
+				var ahead:float=fwd.dot(other[1].get_center()-pos)
+				if ahead<=0:continue
+				# In a crossing conflict, admit the car already nearer the crossing.
+				# Stable IDs resolve ties without two cars yielding to each other.
+				var toward:float=other[2].dot(pos-other[1].get_center())
+				if toward<=0 or ahead>toward+0.2 or (absf(ahead-toward)<=0.2 and uid>other[0]):
 					stop=true
 			for other:Array in lanes.get(key,[]):
-				if box.intersects(other[1]): return false
+				if box.intersects(other[1]): return _blocked(uid,pos,camera)
 	if not lanes.has(bin): lanes[bin]=[]
-	lanes[bin].append([uid,box])
+	lanes[bin].append([uid,box,fwd])
+	if stop:
+		if _blocked(uid,pos,camera):return true
+	else:stalled.erase(uid)
 	brake=brake or stop
 	var slot:=counts[id]
 	_put(id,pos,fwd)
@@ -343,6 +398,15 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 		lights.append(Vector4(spot.x,spot.y+1,spot.z,spot.y))
 		candidates.append({"id":id,"slot":slot,"uid":uid,"transform":pose,"box":box})
 	return not stop
+
+# Retire distant blocked traffic after sustained obstruction. Its scheduling
+# slot advances off-screen while the blockade remains physically respected.
+func _blocked(uid:int,pos:Vector3,camera:Vector3)->bool:
+	if not stalled.has(uid):stalled[uid]=elapsed
+	if elapsed-stalled[uid]<7 or pos.distance_squared_to(camera)<8100:return false
+	taken[uid]=elapsed+13.0
+	stalled.erase(uid)
+	return true
 
 func model(id:int) -> Mesh:
 	return batches[id].mesh if id in FLEET else null
@@ -377,9 +441,10 @@ func _local_routes(camera:Vector3,dt:float) -> void:
 		var center:=Vector3(x,13.47,420)
 		if camera.distance_squared_to(center)>160000: continue
 		for j in 3:
-			var a:=elapsed*0.49+j*TAU/3
+			var a:float=(elapsed-delayed.get(4000+x+j,0.0))*0.49+j*TAU/3
 			var pos:=center+Vector3(cos(a),0,sin(a))*15
-			_car([0,3,11][j],pos,Vector3(-sin(a),0,cos(a)),camera,4000+x+j,false)
+			if not _car([0,3,11][j],pos,Vector3(-sin(a),0,cos(a)),camera,4000+x+j,false):
+				delayed[4000+x+j]=delayed.get(4000+x+j,0.0)+dt
 	for j in 9:
 		var u:=fposmod(elapsed*10+j*144-delayed.get(5000+j,0.0),1296)
 		var pos:=_ramp_point(u)

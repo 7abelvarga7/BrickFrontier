@@ -54,6 +54,9 @@ var _chunks := 0
 var _settled := false
 var _sample_start := Time.get_ticks_usec()
 var _frames := 0
+var _reset_btn:Button
+var _resume_btn:Button
+var _restart_btn:Button
 var _overlay: Control
 var _buttons: Array[Button] = []
 var _font: Font
@@ -129,16 +132,18 @@ func build_input(event: InputEvent) -> bool:
 	return false
 
 func _panel(color: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	return style
+	return preload("res://src/ui/launchpad.gd").plate(color,radius)
 
 func _box(rect: Rect2, color: Color, radius: int = 12) -> void:
 	var key := Vector2i(color.to_rgba32(),radius)
 	if not panel_cache.has(key):
 		panel_cache[key] = _panel(color,radius)
 	draw_style_box(panel_cache[key],rect)
+	if rect.size.x>230 and rect.size.y>=44:
+		for i in 3:
+			var at:=rect.position+Vector2(rect.size.x-14-i*12,6)
+			draw_circle(at+Vector2.DOWN,4,Color("00000055"))
+			draw_circle(at,3.8,color.lightened(0.24))
 
 func _text(x: float, baseline: float, text: String, px: int, color: Color = PAPER,
 		width: float = -1.0, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -306,6 +311,12 @@ func _draw_bar(mid: float) -> void:
 		_text(x,y+32,pair[1],17)
 		x += _font.get_string_size(pair[1],HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+20
 
+func title_settings(open:bool)->void:
+	_overlay.visible=open
+	_reset_btn.visible=not open
+	_restart_btn.visible=not open
+	_resume_btn.text="Back to main menu" if open else "Resume     ·     Esc"
+
 func set_menu(open: bool) -> void:
 	menu = open
 	_overlay.visible = open
@@ -356,11 +367,14 @@ func _build_menu() -> void:
 	ssr.toggled.connect(func(on: bool) -> void:
 		ssr.text = "Screen space reflections   ·   "+("On" if on else "Off")
 		reflections.emit(on))
-	_button(stack,"Restart with "+("Mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Forward+")).pressed.connect(restart.emit)
+	_restart_btn=_button(stack,"Restart with "+("Mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Forward+"))
+	_restart_btn.pressed.connect(restart.emit)
 	_label(stack, "Controls", 27, PAPER)
 	_label(stack, "WASD   Move      Shift   Sprint      Space   Jump\nF   Toggle flight      Space / Ctrl   Rise / descend\nLeft click   Break      Right click   Place      Wheel / 1–0   Slot\nCtrl+Z / Ctrl+Y   Undo / redo      F3   Profiler      F11   Fullscreen", 20, MUTED)
-	_button(stack, "Return to spawn").pressed.connect(reset_requested.emit)
-	_button(stack, "Resume     ·     Esc").pressed.connect(resume_requested.emit)
+	_reset_btn=_button(stack, "Return to spawn")
+	_reset_btn.pressed.connect(reset_requested.emit)
+	_resume_btn=_button(stack, "Resume     ·     Esc")
+	_resume_btn.pressed.connect(resume_requested.emit)
 	_label(stack, "I   Inventory      P   Paint      R / T / G   Rotate      V   Camera", 17, MUTED)
 	shade.visible = false
 

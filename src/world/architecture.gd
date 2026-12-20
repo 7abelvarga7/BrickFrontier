@@ -122,14 +122,14 @@ static func _street(p:RefCounted,seed_id:int)->void:
 			p.box(stop+Vector3(side*4.85,2,0),Vector3(0.3,4,3),STEEL,"trim")
 		p.box(stop+Vector3.UP*4,Vector3(11,0.5,4),STEEL,"trim")
 		_bench(p,stop)
-		p.sign(stop+Vector3(0,3.8,-2.1),"CITY BUS",5,PI)
+		p.sign(stop+Vector3(0,4,-2.01),"CITY BUS",5,PI)
 	for x:int in [22,97]:
 		var kiosk:=Vector3(x,0.04,104)
 		if not _reserve(p,"kiosk",kiosk,Vector3(6,4.6,4)): continue
 		p.box(kiosk+Vector3.UP*1.7,Vector3(5,3.4,3),GREEN)
 		p.box(kiosk+Vector3(0,2.1,-1.55),Vector3(4,1.85,0.2),GLASS,"glass")
 		p.box(kiosk+Vector3.UP*3.65,Vector3(6,0.6,4),STEEL,"trim")
-		p.sign(kiosk+Vector3(0,3.62,-2.1),"NEWS",3.6,PI)
+		p.sign(kiosk+Vector3(0,3.65,-2.01),"NEWS",3.6,PI)
 		for j in 6:
 			p.box(kiosk+Vector3(j*0.68-1.7,1.4,-1.78),Vector3(0.61,0.81,0.22),"ffbf44" if j%2 else "ffe8bd","trim")
 

@@ -13,6 +13,8 @@ var builder: Builder
 var slots: Array[Dictionary]
 var category := -1
 var _last_filter := ""
+var feature:=OptionButton.new()
+var results:=Label.new()
 var search := LineEdit.new()
 var grid := GridContainer.new()
 var tabs: Array[Button] = []
@@ -52,11 +54,10 @@ func bind(records: Array[Dictionary]) -> void:
 	_refresh(builder.active_slot,slots[builder.active_slot])
 
 func _style(bg: Color, outline := Color.TRANSPARENT) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg
-	style.set_corner_radius_all(10)
-	style.set_border_width_all(3)
-	style.border_color = outline
+	var style:=preload("res://src/ui/launchpad.gd").plate(bg)
+	if outline.a>0:
+		style.set_border_width_all(3)
+		style.border_color=outline
 	return style
 
 func _skin(button: Button, shade := Color("23395a")) -> void:
@@ -107,16 +108,26 @@ func _ready() -> void:
 	Layout.center_box(panel,Vector2(1400,948))
 	var header := _row(panel,30,18)
 	var title := Label.new()
-	title.text = "Part library"
+	title.text = "PART LIBRARY"
 	title.add_theme_font_size_override("font_size",31)
 	title.custom_minimum_size.x = 275
 	header.add_child(title)
-	search.placeholder_text = "Search all parts by name or number"
+	search.placeholder_text = "Name or part number"
 	search.clear_button_enabled = true
-	search.custom_minimum_size = Vector2(580,50)
+	search.custom_minimum_size = Vector2(345,50)
 	search.add_theme_font_size_override("font_size",19)
 	header.add_child(search)
 	search.text_changed.connect(_query)
+	for item:String in ["Any feature","Studded","Clear","Light source","Moving"]:
+		feature.add_item(item)
+	feature.custom_minimum_size.x=197
+	feature.add_theme_stylebox_override("normal",_style(Color("195489")))
+	feature.item_selected.connect(func(_index:int)->void:_filter())
+	header.add_child(feature)
+	results.position=Vector2(1164,720)
+	results.add_theme_font_size_override("font_size",19)
+	results.add_theme_color_override("font_color",GOLD)
+	panel.add_child(results)
 	paint = _button(header,"Paint mode",205,_toggle)
 	_button(header,"Done    Esc",184,close)
 	var tab_row := _row(panel,100)
@@ -140,6 +151,8 @@ func _ready() -> void:
 		card.catalog_id = id
 		card.text = Catalog.get_part(id).label
 		card.pressed.connect(_choose.bind(id))
+		card.mouse_entered.connect(_inspect.bind(id))
+		card.focus_entered.connect(_inspect.bind(id))
 		cards.append(card)
 	var palette := _row(panel,651,10)
 	for id in range(1,Ink.COLORS.size()):
@@ -203,12 +216,18 @@ func _category(id: int) -> void:
 	category = id
 	_filter()
 
+func _inspect(id:int)->void:
+	var part:=Catalog.get_part(id)
+	var span:Vector3i=part.extent
+	status.text="Slot %d    /    %s    ·    %d × %d studs    ·    %d plates high    ·    %.1f kg" % [(builder.active_slot+1)%10,part.label,span.x,span.z,span.y,part.mass]
+
 func _filter() -> void:
-	var signature := "%d:%d:%s" % [category,builder.slot,search.text]
+	var signature := "%d:%d:%d:%s" % [category,builder.slot,feature.selected,search.text]
 	if signature==_last_filter:
 		return
 	_last_filter = signature
 	var query := search.text.strip_edges().to_lower().replace("x","×")
+	var flag:int=[0,Catalog.STUDS,Catalog.CLEAR,Catalog.EMISSIVE,Catalog.MOVING][feature.selected]
 	var count := 0
 	for i in tabs.size():
 		tabs[i].add_theme_stylebox_override("normal",_style(Color("125968") if i==category+1 else Color("23395a")))
@@ -216,12 +235,13 @@ func _filter() -> void:
 		var card := cards[i] as Card
 		var id := card.catalog_id
 		var part := Catalog.get_part(id)
-		card.visible = (category==-1 or category==part.category) and (query.is_empty() or query in card.text.to_lower().replace("x","×") or query==str(id))
+		card.visible = (flag==0 or (int(part.flags)&flag)!=0) and (category==-1 or category==part.category) and (query.is_empty() or query in card.text.to_lower().replace("x","×") or query==str(id))
 		if card.visible:
 			count += 1
 			card.entry = {"part_id":id,"color_id":builder.slot,"rotation":0}
 			card.tooltip_text = "%s   ·   %s   ·   #%d" % [card.text,part.extent,id]
 			card.icon = baker.request(id,builder.slot)
+	results.text="%d / %d parts" % [count,cards.size()]
 	empty.visible = count==0
 	var focus := get_viewport().gui_get_focus_owner()
 	if not focus or not scroll.is_ancestor_of(focus):
@@ -239,6 +259,8 @@ func _refresh(index: int, entry: Dictionary) -> void:
 		return
 	status.text = "Slot %d   ·   %s      /      Click a part to equip or drag to a slot.     LB / RB   Change slot" % [(index+1)%10,Catalog.get_part(entry.part_id).label]
 	paint.text = "Paint   ON" if builder.painting else "Paint   OFF"
+	for card:Card in cards:
+		card.add_theme_stylebox_override("normal",_style(Color("195489"),GOLD) if card.catalog_id==entry.part_id else _style(Color("23395a")))
 	for i in swatches.size():
 		swatches[i].add_theme_stylebox_override("normal",_style(Ink.COLORS[i+1],GOLD if i+1==entry.color_id else Color.TRANSPARENT))
 	_filter()

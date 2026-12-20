@@ -5,9 +5,41 @@ uniform vec3 ground : source_color = vec3(0.35,0.36,0.4);
 global uniform float u_atmosphere;
 global uniform float u_sun_strength;
 uniform float planet_scale = 1.0;
+// Ground atmosphere, daylight, sunset and weather coverage.
+uniform vec4 air=vec4(1.,1.,0.,0.);
+uniform float drift=0.;
+uniform vec3 moon_dir=vec3(0.,-1.,0.);
+
+float spark(vec2 p) {
+	vec3 v=fract(p.xyx*vec3(0.1031,0.1030,0.0973));
+	v+=dot(v,v.yzx+33.33);
+	return fract((v.x+v.y)*v.z);
+}
+float field(vec2 p) {
+	vec2 cell=floor(p);
+	vec2 t=fract(p);
+	t=t*t*(3.-2.*t);
+	return mix(mix(spark(cell),spark(cell+vec2(1.,0.)),t.x),
+		mix(spark(cell+vec2(0.,1.)),spark(cell+vec2(1.)),t.x),t.y);
+}
 void sky() {
 	vec3 d=EYEDIR;
 	vec3 sky_color=mix(horizon,d.y>0.0?zenith:ground,pow(abs(d.y),0.52));
+	float air_depth=air.x;
+	float night=(1.-air.y*air_depth);
+	if(d.y>0. && night>0.01 && !AT_CUBEMAP_PASS) {
+		vec2 chart=346.*d.xz/(1.+d.y);
+		vec2 cell=floor(chart);
+		float rank=spark(cell);
+		float star=(1.-smoothstep(0.025,0.21,length(fract(chart)-0.5)));
+		float glitter=0.8+0.2*sin(2.4*drift+rank*3700.);
+		sky_color+=mix(vec3(0.68,0.83,1.),vec3(1.,0.85,0.68),spark(cell+12.))
+			*star*smoothstep(0.973,1.,rank)*glitter*night*smoothstep(0.,0.2,d.y)*2.1;
+		float silver=max(dot(d,moon_dir),0.);
+		float disk_light=smoothstep(0.99932,0.99945,silver);
+		float maria=field(d.xz*123.);
+		sky_color+=air_depth*vec3(0.59,0.75,1.)*(0.14*pow(silver,220.)+disk_light*(0.82+maria*0.52));
+	}
 	vec3 center=normalize(vec3(0.51,1.48,-0.69));
 	float facing=dot(center,d);
 	if(facing>0.91) {
@@ -35,6 +67,24 @@ void sky() {
 		float aureole = pow(a,64.)*0.14 + pow(a,740.)*0.31;
 		sky_color+=LIGHT0_COLOR*LIGHT0_ENERGY*(aureole + 0.19*haze*pow(a,8.) + 1.4*disc);
 		sky_color += vec3(0.07,0.038,0.016)*haze*max(d.y,0.)*u_sun_strength;
+	}
+	if(d.y>0. && air_depth>0.001) {
+		// Two wind speeds shear the bright top layer across a darker base.
+		vec2 uv=d.xz*2.35/(d.y+0.13);
+		vec2 wind=vec2(drift*0.013,drift*0.005);
+		vec2 q=uv+wind;
+		float bank=field(q)*0.58+field(q*2.13-wind*0.33)*0.29+field(q*5.2)*0.13;
+		float high=field(uv*vec2(1.5,6.)+wind*2.);
+		float floor_level=0.55-air.w*0.34;
+		float cloud=smoothstep(floor_level,floor_level+0.19,bank);
+		float veil=0.32*smoothstep(0.54,0.89,high);
+		float rim=1.-smoothstep(floor_level+0.07,floor_level+0.24,bank);
+		vec3 shade=mix(vec3(0.019,0.027,0.066),vec3(0.44,0.61,0.84),air.y);
+		vec3 lit=mix(vec3(0.064,0.091,0.15),vec3(1.13,1.15,1.2),air.y);
+		lit=mix(lit,vec3(1.1,0.43,0.19),air.z);
+		vec3 vapor=mix(shade,lit,clamp(rim*0.66+high*0.32,0.,1.));
+		vapor*=1.-air.w*0.63;
+		sky_color=mix(sky_color,vapor,clamp(veil+cloud,0.,1.)*smoothstep(0.,0.16,d.y)*air_depth);
 	}
 	COLOR=sky_color;
 }

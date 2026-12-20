@@ -4,6 +4,8 @@ const Slots := preload("res://foundry/socket_system.gd")
 const Frame := preload("res://data/hero_blueprints/downtown/frame.gd")
 const STEEL := "25374c"
 const BRASS := "ffb626"
+const REVERSE:={"BRIXCORP":"BRICK SPA","STAY IN LINE":"TOE TAX","STUD FM":"SOUP FM",
+	"MEGA COFFEE":"STUD BUD","PANTS?":"GLUE CLUB","ONE CAR":"FREE AIR"}
 const TICKER := "DAILY NEWS    +    NIGHT LINE OPEN    +    FARES 2 STUDS"
 
 static func entries() -> Array:
@@ -90,6 +92,17 @@ static func detail(p:RefCounted,hero:Dictionary,center:Vector3,size:Vector3) -> 
 	if not hero.ad.is_empty():
 		p.tag(prefix+"billboard","steel")
 		_board(p,front,hero.ad,size.y,hero.style=="garden")
+		p.tag(prefix+"backboard","steel")
+		var at:=center+Vector3(0,floorf(size.y*0.49),size.z*0.5+2.5)
+		var span:=Vector3(24,13,0.4)
+		p.sockets.append(Slots.socket(Slots.Kind.BILLBOARD_SLOT,Transform3D(Basis.IDENTITY,at),span))
+		p.nav.reserve("billboard",AABB(at-span*0.5,span))
+		p.box(at+Vector3.FORWARD*1.25,span+Vector3(1,1,2.1),STEEL,"trim")
+		p.sign(at,REVERSE.get(hero.ad,"FLAT PACK"),22.4,0)
+		if hero.ad==TICKER:
+			var ribbon:=at+Vector3.UP*18
+			p.box(ribbon+Vector3.FORWARD*1.25,Vector3(39,4,2.5),STEEL,"trim")
+			p.sign(ribbon,TICKER,36.4,0)
 	p.tag("","")
 
 static func _entrance(p:RefCounted,prefix:String,front:Vector3,accent:String,flip:int)->void:

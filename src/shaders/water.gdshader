@@ -3,11 +3,18 @@ render_mode cull_disabled, depth_prepass_alpha;
 varying vec2 ocean;
 varying float swell;
 #include "res://src/shaders/weather.gdshaderinc"
+uniform bool open_sea=false;
 uniform bool river=false;
 uniform bool city_terrain=false;
 uniform float wind : hint_range(0.0, 1.0) = 0.0;
 
 void vertex() {
+	// Preserve a four-stud grid near the player. Fan the outer rings beyond
+	// the camera clip sphere without increasing vertex count.
+	if (open_sea) {
+		vec2 r=max(abs(VERTEX.xz)-128.0,vec2(0.0))/128.0;
+		VERTEX.xz+=sign(VERTEX.xz)*r*r*1440.0;
+	}
 	ocean = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	// World-space swells stay fixed when the camera recentres the ocean mesh.
 	swell = sin(dot(ocean, vec2(0.13,0.09)) + TIME * 0.79)
@@ -48,5 +55,5 @@ void fragment() {
 	CLEARCOAT_ROUGHNESS=0.21+wind*0.07;
 	SPECULAR=0.43;
 	ALBEDO+=vec3(0.025,0.107,0.12)*rim;
-	ALPHA=0.79+0.18*rim;
+	ALPHA=(0.79+0.18*rim)*(1.0-smoothstep(840.0,1480.0,length(VERTEX)));
 }

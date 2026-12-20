@@ -39,7 +39,11 @@ var city:Metro
 var foundation_restore:Dictionary={}
 signal quest_warning(text:String)
 
+const Launchpad:=preload("res://src/ui/launchpad.gd")
+var launchpad:Launchpad
+
 func _ready() -> void:
+	preload("res://src/ui/stud_font.gd").install()
 	Input.joy_connection_changed.connect(_pad_connection)
 	for id in Input.get_connected_joypads():
 		Pad.connect_device(id,true)
@@ -82,6 +86,12 @@ func _ready() -> void:
 	if "--resume-renderer" in OS.get_cmdline_user_args():
 		load_world("renderer_resume")
 	_menu(false)
+	if get_tree().current_scene==self and scene_file_path=="res://main.tscn" and "--resume-renderer" not in OS.get_cmdline_user_args():
+		launchpad=Launchpad.new()
+		hud.add_child(launchpad)
+		launchpad.embark.connect(_embark)
+		launchpad.options.connect(_menu.bind(true))
+		_menu(false)
 	world.advance(player.position,player.camera.global_position if not aboard else chase.position)
 
 func _pad_connection(id: int, connected: bool) -> void:
@@ -167,7 +177,23 @@ func _reset() -> void:
 	_loaded = false
 	_menu(false)
 
+func _embark(resume:bool)->void:
+	if resume and not load_world():
+		launchpad.hint.text="Save unavailable. Start a new expedition."
+		return
+	launchpad.hide()
+	launchpad.queue_free()
+	launchpad=null
+	_menu(false)
+
 func _menu(open: bool) -> void:
+	if launchpad:
+		hud.set_menu(true)
+		builder.visible=false
+		launchpad.visible=not open
+		hud.title_settings(open)
+		if not open:launchpad.first.grab_focus()
+		return
 	if open and hud.inventory.visible:
 		hud.inventory.close()
 	if hud.menu!=open:
@@ -179,7 +205,7 @@ func _menu(open: bool) -> void:
 	sound.loop.stream_paused = open
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not launchpad:
 		Pad.triggers=[false,false]
 		_menu(true)
 
@@ -201,6 +227,7 @@ func _process(delta: float) -> void:
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
 	if is_instance_valid(city):
 		city.traffic.player_vehicle=craft
+		city.traffic.walker=player if not aboard else null
 		city.step(delta if not hud.menu else 0.0,skyline.position,climate.night,port.lamps)
 	if _loaded and not hud.menu and not hud.book and not hud.inventory.visible:
 		if world.planet==0 and world.generation>=2:
@@ -1023,7 +1050,10 @@ func _input(event: InputEvent) -> void:
 	Pad.active = true
 	var button: int = event.button_index
 	if hud.menu:
-		if button in [JOY_BUTTON_START,JOY_BUTTON_B]:
+		if button==JOY_BUTTON_START and launchpad and launchpad.visible:
+			launchpad.first.pressed.emit()
+			get_viewport().set_input_as_handled()
+		elif button in [JOY_BUTTON_START,JOY_BUTTON_B]:
 			_menu(false)
 			get_viewport().set_input_as_handled()
 		return

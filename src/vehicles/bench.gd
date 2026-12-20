@@ -58,6 +58,11 @@ func _ready() -> void:
 	add_child(tray)
 	tray.action.connect(_action)
 	tray.select.connect(_choose)
+	tray.bay_selected.connect(func(index:int)->void:
+		if index==bays[choice]:return
+		message=""
+		_switch_bay(index-bays[choice])
+		_refresh())
 	visibility_changed.connect(_visibility)
 	hide()
 
@@ -203,6 +208,7 @@ func show_plan(builder: Builder) -> void:
 	var name_text: String = builder.label() if component<0 else Design.MODULES[component]+(" ±X" if paired else "")
 	var cfg := spec
 	overlay.refresh(plan,cfg,paired,inspect)
+	tray.bay_info(bays[choice],plan.size(),not history[_index()].is_empty(),not redo[_index()].is_empty())
 	tray.update_info(choice,bays[choice],Workshop.id_for(additions[0]),builder.slot,paired,inspect,cfg.loose.size())
 	balance.visible = inspect
 	balance.position = cfg.com

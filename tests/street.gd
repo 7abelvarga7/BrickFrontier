@@ -15,7 +15,7 @@ func run() -> void:
 		if game._loaded and game.city.active.size()==210 and game.world.is_settled(): break
 	var traffic:=game.city.traffic
 	print("City audit ",Audit.sample(game.city.crowds)," cars ",traffic.car_count()," billboard materials ",game.city.Boards.cache.size())
-	assert(game.city.active.size()==210 and game.city.posters.size()==7)
+	assert(game.city.active.size()==210 and game.city.posters.size()==14)
 	assert(game.city.lamps.pools.visible_instance_count>0)
 	assert(traffic.candidates.size()>0)
 	var car:Dictionary=traffic.candidates.front()

@@ -93,6 +93,8 @@ func _ready() -> void:
 	traffic.nav=editor.nav
 	add_child(lamps)
 	add_child(traffic)
+	crowds.traffic=traffic
+	crowds.parcels=active
 	add_child(crowds)
 	var brick:=ShaderMaterial.new()
 	brick.shader=preload("res://src/world/masonry.gdshader")
@@ -304,12 +306,9 @@ func _install(p:Parcel) -> void:
 				obstacles[key][i].append(item)
 	for s:Array in p.signs:
 		if s[2]>=20 or s[1].begins_with("DAILY NEWS"): continue
-		var label:=Label3D.new()
+		var label:=Boards.plate(s[1],s[2],0.49 if s[1] in ["NEWS","CITY BUS"] else 1.18)
 		label.position=s[0]+Basis(Vector3.UP,s[3]).z*0.18
 		label.rotation.y=s[3]
-		label.text=s[1]
-		label.font_size=48
-		label.pixel_size=float(s[2])/(32*maxi(1,label.text.length()))
 		label.visibility_range_end=145
 		node.add_child(label)
 	editor.events.chunk_loaded.emit(i)

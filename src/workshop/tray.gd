@@ -7,6 +7,9 @@ signal action(key: int, shift: bool)
 signal select(id: int)
 var baker := Baker.new()
 var grid := GridContainer.new()
+signal bay_selected(index:int)
+var bays:Array[Button]=[]
+var capacity:=ProgressBar.new()
 var models: Array[Button] = []
 var status := Label.new()
 var buttons: Dictionary = {}
@@ -19,9 +22,7 @@ const PAPER := Color("f5faff")
 const NIGHT := Color("10213afa")
 
 func skin(tint: Color, r := 13) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = tint
-	style.set_corner_radius_all(r)
+	var style:=preload("res://src/ui/launchpad.gd").plate(tint,r)
 	style.content_margin_left = 10
 	style.content_margin_right = 10
 	style.content_margin_top = 7
@@ -63,6 +64,23 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	dock.add_child(column)
 	column.add_child(title)
+	var row:=HBoxContainer.new()
+	column.add_child(row)
+	for i in 3:
+		var b:=Button.new()
+		b.text="Bay %d"%(i+1)
+		b.custom_minimum_size=Vector2(90,40)
+		b.focus_mode=Control.FOCUS_NONE
+		b.pressed.connect(bay_selected.emit.bind(i))
+		b.add_theme_stylebox_override("hover",skin(Color("2476af")))
+		row.add_child(b)
+		bays.append(b)
+	capacity.max_value=128
+	capacity.custom_minimum_size.y=12
+	capacity.show_percentage=false
+	capacity.add_theme_stylebox_override("background",preload("res://src/ui/launchpad.gd").plate(Color("061938")))
+	capacity.add_theme_stylebox_override("fill",preload("res://src/ui/launchpad.gd").plate(Color("38deb8")))
+	column.add_child(capacity)
 	title.clip_text = true
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.add_theme_color_override("font_color",ACTIVE)
@@ -132,7 +150,7 @@ func category(index: int) -> void:
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.custom_minimum_size = Vector2(90,102)
 		btn.text = entry.label
-		btn.tooltip_text = entry.label
+		btn.tooltip_text = "%s   /   %.1f kg   /   %s"%[entry.label,entry.mass,entry.extent]
 		btn.add_theme_font_size_override("font_size",13)
 		btn.clip_text = true
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -150,6 +168,15 @@ func refresh_icons() -> void:
 		(child as Button).icon = baker.request(id,color)
 		child.add_theme_stylebox_override("normal",skin(Color("176298") if id==selected else Color("203957")))
 
+func bay_info(active:int,used:int,undo_ok:bool,redo_ok:bool)->void:
+	for i in bays.size():
+		bays[i].add_theme_stylebox_override("normal",skin(Color("1667ad") if active==i else Color("273952")))
+	buttons[KEY_Z].disabled=not undo_ok
+	buttons[KEY_Y].disabled=not redo_ok
+	capacity.value=used
+	capacity.tooltip_text="%d / 128 pieces"%used
+	capacity.modulate=Color("ff8257") if used>112 else PAPER
+
 func update_info(index: int, bay: int, id: int, tint: int, mirror: bool, inspect: bool, loose: int) -> void:
 	if color!=tint or id!=selected:
 		selected = id
@@ -157,6 +184,7 @@ func update_info(index: int, bay: int, id: int, tint: int, mirror: bool, inspect
 		refresh_icons()
 	title.text = "  BAY %d   /   %s" % [bay+1,Catalog.get_part(selected).get("label","Brick")]
 	for i in models.size():
+		models[i].add_theme_stylebox_override("normal",skin(Color("0e6f80") if i==index else NIGHT))
 		models[i].add_theme_color_override("font_color",ACTIVE if i==index else PAPER)
 	buttons[KEY_M].add_theme_color_override("font_color",ACTIVE if mirror else PAPER)
 	buttons[KEY_I].add_theme_color_override("font_color",ACTIVE if inspect else PAPER)

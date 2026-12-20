@@ -96,7 +96,7 @@ func is_paint_strip(t:Transform3D,id:String)->bool:
 
 # Lane dashes and crosswalks have independent IDs. Project the same hole
 # into each thin strip so an edit cannot leave an unpickable floating line.
-func _clip_markings(p:RefCounted,d:Dictionary,slab:Transform3D,center:Vector2)->void:
+func _clip_markings(p:RefCounted,d:Dictionary,slab:Transform3D,center:Vector2,radius:=2.0)->void:
 	var span:=Vector2(slab.basis.x.length(),slab.basis.z.length())
 	var top:=slab*Vector3(center.x/span.x-0.5,0.5,center.y/span.y-0.5)
 	var tags:Array=p.tags.get("brick",[])
@@ -105,19 +105,32 @@ func _clip_markings(p:RefCounted,d:Dictionary,slab:Transform3D,center:Vector2)->
 		var t:Transform3D=p.batches.brick[2*j]
 		if not is_paint_strip(t,id) or absf(t.origin.y-top.y)>3.0: continue
 		var b:=t*UNIT_BOX
-		if b.end.x<=top.x-2 or b.position.x>=top.x+2 or b.end.z<=top.z-2 or b.position.z>=top.z+2: continue
+		if b.end.x<=top.x-radius or b.position.x>=top.x+radius or b.end.z<=top.z-radius or b.position.z>=top.z+radius: continue
 		var local:=t.affine_inverse()*top
 		if absf(local.y*t.basis.y.length())>0.08: continue
 		var uv:=[(local.x+0.5)*t.basis.x.length(),(local.z+0.5)*t.basis.z.length()]
+		if radius==1.0: uv.append_array(_tile_size(t))
 		var cuts:Array=d.broken_props.get("cut/"+id,[])
 		if not cuts.has(uv): cuts.append(uv)
 		d.broken_props["cut/"+id]=cuts
+
+# Slopes stretch local X, but masonry seams stay on the world XZ lattice.
+func _tile_size(t:Transform3D)->Array:
+	var result:Array=[]
+	for axis:Vector3 in [t.basis.x,t.basis.z]:
+		result.append(2.0*axis.length()/maxf(Vector2(axis.x,axis.z).length(),0.001))
+	return result
+
+func _hole(xy:Array)->Rect2:
+	# Two-value records are legacy four-stud craters.
+	var size:=Vector2(xy[2],xy[3]) if xy.size()>=4 else Vector2(4,4)
+	return Rect2(Vector2(xy[0],xy[1])-size*0.5,size)
 
 func _fragments(t:Transform3D,cuts:Array)->Array[Transform3D]:
 	var span:=Vector2(t.basis.x.length(),t.basis.z.length())
 	var rects:Array[Rect2]=[Rect2(Vector2.ZERO,span)]
 	for xy:Array in cuts:
-		var hole:=Rect2(Vector2(xy[0],xy[1])-Vector2.ONE*2,Vector2.ONE*4)
+		var hole:=_hole(xy)
 		var next:Array[Rect2]=[]
 		for r:Rect2 in rects:
 			var cut:=r.intersection(hole)
@@ -274,7 +287,7 @@ func sample_at(hit:Dictionary)->Color:
 				var local:=slab.affine_inverse()*point+Vector3.ONE*0.5
 				var uv:=Vector2(local.x*slab.basis.x.length(),local.z*slab.basis.z.length())
 				for xy:Array in cuts:
-					if absf(uv.x-xy[0])<1.999 and absf(uv.y-xy[1])<1.999: return Color.TRANSPARENT
+					if _hole(xy).grow(-0.001).has_point(uv): return Color.TRANSPARENT
 	elif d.get("removed_cells",{}).has(id): return Color.TRANSPARENT
 	if d.get("painted_cells",{}).has(id): return Color.from_string(str(d.painted_cells[id]),Color.TRANSPARENT)
 	if d.get("settled_rubble",{}).has(id): return Color("857e75")
@@ -373,7 +386,7 @@ func _carve(hit:Dictionary,d:Dictionary)->bool:
 			if tags[k][0]!=id: continue
 			var t:Transform3D=p.batches[key][2*k]
 			var span:=Vector2(t.basis.x.length(),t.basis.z.length())
-			if maxf(span.x,span.y)<=6 or t.basis.y.length()>2.4: continue
+			if maxf(span.x,span.y)<=2.001 or t.basis.y.length()>2.4: continue
 			if absf(t.basis.y.normalized().y)<0.95: continue
 			var road:=key=="road" or id.begins_with("road/road_") or id.begins_with("bridge/bridge_")
 			var curb:=id.begins_with("road/curb_")
@@ -381,14 +394,17 @@ func _carve(hit:Dictionary,d:Dictionary)->bool:
 			if not (road or curb or ground or id.get_slice("/",0) in ["grass","pad","sidewalk","curb"]): continue
 			var local:=t.affine_inverse()*pos
 			if not UNIT_BOX.grow(0.002).has_point(local): continue
-			var center:=_cut_center(t,local)
+			var tile:Vector3=(pos/2.0).floor()*2.0+Vector3.ONE
+			var uv:=t.affine_inverse()*tile
+			var center:=(Vector2(uv.x,uv.z)+Vector2.ONE*0.5)*span
+			var record:=[center.x,center.y]+_tile_size(t)
 			var cuts:Array=d.broken_props.get("cut/"+id,[])
-			if cuts.has([center.x,center.y]): return false
+			if cuts.has(record): return false
 			_remember(i)
-			cuts.append([center.x,center.y])
+			cuts.append(record)
 			d.broken_props["cut/"+id]=cuts
 			_dirty[i]=true
-			if road or ground: _clip_markings(p,d,t,center)
+			_clip_markings(p,d,t,center,1.0)
 			if road:
 				var at:=C.origin(i)+t*Vector3(center.x/span.x-0.5,0.5,center.y/span.y-0.5)
 				d.broken_props[id+"#"+str(cuts.size())]=[at.x,at.y,at.z]
@@ -442,7 +458,7 @@ func _detach_fixtures(i:Vector2i,box:AABB,d:Dictionary)->void:
 				break
 		if entry.lod!=2:
 			for child:Node in entry.node.get_children():
-				if child is Label3D and child.position.distance_squared_to(point)<0.05: child.hide()
+				if child is Sprite3D and child.position.distance_squared_to(point)<0.05: child.hide()
 
 func _damage(i:Vector2i,id:String,n:Dictionary,at:Vector3)->void:
 	var d:=delta.chunk(i)

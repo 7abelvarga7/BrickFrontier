@@ -1,9 +1,10 @@
 extends Node3D
+const Letters:=preload("res://src/world/signage/boards.gd")
 const Layout := preload("res://src/ui/hud_layout.gd")
 const Foliage := preload("res://src/assets/bricks/foliage.gd")
 const Sites := preload("res://src/world/settlements/foundations.gd")
 const Districts := preload("res://data/blueprints/settlements.gd")
-var waypoints: Array[Label3D] = []
+var waypoints: Array[Sprite3D] = []
 var glazing := K.new()
 const K := preload("res://src/world/kit.gd")
 const Print := preload("res://src/world/prints.gd")
@@ -22,7 +23,7 @@ var world: Stream
 var walls := StaticBody3D.new()
 var skiff := Node3D.new()
 var beacon := Vector3(9,0,-16)
-var signs: Array[Label3D] = []
+var signs: Array[Sprite3D] = []
 var finish := ShaderMaterial.new()
 
 func _solid(p: Vector3, size: Vector3) -> void:
@@ -145,11 +146,8 @@ func populate(stream: Stream, planet := 0) -> void:
 		npc.dress([K.ORANGE,K.BLUE,K.CYAN][i],false,false,false,false)
 		npc.scale = Vector3.ONE * 0.62
 		people.append(npc)
-		var nameplate := Label3D.new()
-		nameplate.font_size = 33
-		nameplate.outline_size = 12
+		var nameplate := Letters.plate("NOVA",3.3,0.44)
 		nameplate.modulate = K.GOLD
-		nameplate.pixel_size = 0.012
 		nameplate.position = npc.position+Vector3.UP*2.7
 		nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		add_child(nameplate)
@@ -229,7 +227,7 @@ func animate(point: Vector3, dt: float) -> int:
 	for i in signs.size():
 		var dist := people[i].global_position.distance_to(point)
 		signs[i].visible = dist < (28 if i==0 else 10) and Layout.label_visible(get_viewport().get_camera_3d(),signs[i].global_position)
-		signs[i].text = "%s  ·  %d m" % [["Nova","Pax","Sol"][i],roundi(dist)]
+		if signs[i].visible: Letters.set_plate(signs[i],"%s  ·  %d m" % [["Nova","Pax","Sol"][i],roundi(dist)],3.3,0.44)
 	for label in waypoints:
 		label.visible = label.global_position.distance_to(point)<48.0 and Layout.label_visible(get_viewport().get_camera_3d(),label.global_position)
 	return count
@@ -269,13 +267,9 @@ func _coast() -> void:
 			Foliage.pine(props,p,10.8 if i==1 else 8.4)
 
 func _label(parent: Node3D, text: String, p: Vector3, color: Color) -> void:
-	var label := Label3D.new()
+	var label := Letters.plate(text,7.8,0.52)
 	label.position = p
-	label.text = text
-	label.font_size = 34
-	label.outline_size = 8
 	label.modulate = color
-	label.pixel_size = 0.013
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	parent.add_child(label)
 	waypoints.append(label)
@@ -317,10 +311,7 @@ func _street_details(planet: int) -> void:
 			for bay in 5:
 				props.box(foot+Vector3.UP*(1+bay*1.4),Vector3(0.76,0.5,0.76),K.GOLD)
 		props.box(Vector3(0,8,-19.5),Vector3(11.6,1.4,0.66),K.INK)
-		var gate := Label3D.new()
-		gate.text = "CAPE SPACE   /   BAYS 01–05"
+		var gate := Letters.plate("CAPE SPACE   /   BAYS 01–05",10.2,0.94)
 		gate.position = Vector3(0,8,-19.15)
-		gate.pixel_size = 0.021
-		gate.font_size = 34
 		gate.modulate = K.GOLD
 		add_child(gate)
