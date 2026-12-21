@@ -15,6 +15,7 @@ var piloted := false
 var gravity := 1.0
 const Altitude := preload("res://src/core/day_night.gd")
 var orbit := false
+var orbit_dismissed:=false
 var clearance := 0.55
 var landing := false
 var boost := false
@@ -386,6 +387,7 @@ func _physics_process(dt: float) -> void:
 	accel -= basis.x*lateral
 	var g := 25.0*gravity
 	orbit = spaceworthy() and position.y>=Altitude.ORBIT
+	if not orbit:orbit_dismissed=false
 	var dy := ride_height-position.y
 	var vertical := -g
 	if config.vertical>0 and piloted:
