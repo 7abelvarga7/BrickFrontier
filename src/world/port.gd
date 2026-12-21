@@ -326,10 +326,10 @@ func _vesper()->void:
 	var jade:=Color("62ffba")
 	var shell:=Color("342852")
 	_label(self,"VESPER",Vector3(32,10,0),K.CYAN)
-	for row:int in [-3,-2,-1,1,2,3]:
+	for row:int in [-7,-6,-5,-4,-3,-2,-1,1,2,3,4,5,6,7]:
 		var district:=K.new()
 		var z:=signi(row)*(absi(row)*18-7)
-		var hue:Color=[K.CYAN,pink,jade][absi(row)-1]
+		var hue:Color=[K.CYAN,pink,jade][(absi(row)-1)%3]
 		for col in 4:
 			var x:=34+col*15
 			var p:=Vector3(x,0,z)
@@ -370,6 +370,12 @@ func _vesper()->void:
 			for side:int in [-1,1]:
 				district.drum(crown+Vector3(side*2,3,0),0.19,6,trim,Vector3.ZERO,true)
 			district.orb(crown+Vector3.UP*5,Vector3.ONE*1.9,hue,true)
+			var mast:=p+front*5.45+Vector3(4,7,0)
+			district.box(mast,Vector3(1.7,5,0.42),K.INK)
+			for k in 6:
+				district.box(mast+front*0.25+Vector3(0,k*0.68-1.7,0),Vector3(1.15,0.19,0.12),hue,Vector3(0,0,sin(n+k)*0.7),true)
+			for k in 3:
+				district.drum(crown+Vector3.UP*(6+k),2.5+k*0.55,0.16,trim,Vector3.ZERO,true,-1,8)
 			if col<3 and (col+row)%2==0:
 				var span:=p+Vector3(7.5,9,0)
 				district.box(span,Vector3(9,1,3),K.INK)
@@ -388,9 +394,9 @@ func _moth()->void:
 	_label(self,"MOTH VALE",Vector3(-42,8,0),K.GOLD)
 	for side:int in [-1,1]:
 		var kit:=K.new()
-		for i in 8:
+		for i in 20:
 			var p:=Vector3(-34-14*(i%4),0,side*(15+17*(i/4)))
-			var n:=i+8*int(side>0)
+			var n:=i+20*int(side>0)
 			var hue:Color=[Color("ff836d"),Color("67edc8"),Color("c399ff"),K.GOLD,Color("53cbff")][n%5]
 			var h:=4.5+float(n*7%6)
 			var cap:=p+Vector3.UP*h
@@ -417,6 +423,15 @@ func _moth()->void:
 			kit.orb(door+front*0.86,Vector3.ONE*0.56,K.GOLD,true)
 			for j in 5:
 				kit.drum(p+front*(5.6+j*1.32)+Vector3.UP*0.05,0.62,0.1,hue,Vector3.ZERO,false,-1,6)
+			for k in 10:
+				var a:=TAU*k/10
+				var bud:=cap+Vector3(3.6*cos(a),1.6,3.2*sin(a))
+				kit.orb(bud,Vector3(1,1.8,1),K.WHITE)
+				kit.orb(bud+Vector3.UP*0.84,Vector3.ONE*0.55,hue,true)
+			for k in 5:
+				var arch:=p+front*6+Vector3(k-2,2.7+sin(k*PI/4),0)
+				kit.orb(arch,Vector3.ONE*1.1,hue,true)
+				if k==0 or k==4: kit.drum(arch-Vector3.UP*1.35,0.22,2.7,K.INK)
 			for j in 7:
 				var root_pos:=p+Vector3(5.4,0,j-3)
 				var length:=1.4+sin(n+j)*0.9
