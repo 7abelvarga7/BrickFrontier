@@ -218,7 +218,7 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		var fwd: Vector3 = DIRECTIONS[s]
 		var inward := fwd.cross(Vector3.UP)
 		var start := origin+Vector3(60,0.16,60)-60*(fwd+inward)
-		var pole:=start+fwd*110+inward*7.55
+		var pole:=start+fwd*110+inward*6.38
 		pole.y+=heights[(s+1)%4]
 		_put(14+_phase(s%2==0,start+fwd*120),pole,-fwd)
 

@@ -143,7 +143,7 @@ func populate(stream: Stream, planet := 0) -> void:
 		add_child(npc)
 		npc.position = [Vector3(-5,0.18,4.2),Vector3(6.8,0.18,4.6),Vector3(-6.5,0.18,-7)][i]
 		npc.rotation.y = PI + (0.3 if i==0 else -0.3)
-		npc.dress([K.ORANGE,K.BLUE,K.CYAN][i],false,false,false,false)
+		npc.dress([K.ORANGE,K.BLUE,K.CYAN][i],false,false,false,false,true,[K.ORANGE,K.BLUE,K.CYAN][i],[Color("713521"),Color("211d2b"),Color("db8736")][i])
 		npc.scale = Vector3.ONE * 0.62
 		people.append(npc)
 		var nameplate := Letters.plate("NOVA",3.3,0.44)
@@ -284,7 +284,7 @@ func _street_details(planet: int) -> void:
 		var guide := Pilot.new()
 		add_child(guide)
 		guide.position = Vector3(p.x-1,0.4,p.y)
-		guide.dress(K.GOLD,false,false,true,false)
+		guide.dress(K.GOLD,false,false,true,false,true,K.GOLD,Color("584037"))
 		_label(self,Districts.DISTRICTS[planet][i][0],guide.position+Vector3.UP*4.2,K.GOLD)
 	_label(self,"TERRA LINE" if planet==0 else "TRANSIT",Vector3(-16,7,18),K.CYAN)
 	_label(self,"WORKSHOP",Vector3(0,1.6,-19.5),K.GOLD)

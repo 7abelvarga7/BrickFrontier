@@ -60,7 +60,7 @@ static func _road(p:RefCounted,vertical:bool,d:float) -> void:
 				continue
 			if vertical and t==60 and (p.index.y==6 or (s>0 and Elevation.flights(p.index)>0)):
 				continue
-			var base := axis*t+side*(d+s*7.35)+Vector3.UP*(lerpf(low,high,(t-12.0)/96.0)+0.38)
+			var base := axis*t+side*(d+s*6.32)+Vector3.UP*(lerpf(low,high,(t-12.0)/96.0)+0.38)
 			p.nav.reserve("lamp",AABB(base-Vector3(0.21,0,0.21),Vector3(0.42,6,0.42)))
 			p.box(base+Vector3.UP*3,Vector3(0.18,6,0.18),STEEL,"solid")
 			p.box(base+Vector3.UP*0.85,Vector3(0.42,1,0.42),STEEL,"trim")

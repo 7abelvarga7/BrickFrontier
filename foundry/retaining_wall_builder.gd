@@ -14,7 +14,7 @@ static func build(p:RefCounted)->void:
 		for vertical:bool in [false,true]:
 			var normal:Vector3=(Vector3.RIGHT if vertical else Vector3.BACK)*side
 			var axis:=Vector3.BACK if vertical else Vector3.RIGHT
-			var origin:=Vector3(60,0,60)+normal*51.80
+			var origin:=Vector3(60,0,60)+normal*51.60
 			for j in range(-48,48,8):
 				if vertical and side==-1 and stairs>0 and absi(j+4)<=4: continue
 				if vertical and i.y==6 and i.x in [0,4,10,14] and absi(j+4)<=20: continue

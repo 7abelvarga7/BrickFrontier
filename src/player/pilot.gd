@@ -35,7 +35,7 @@ func touch_down(speed:float)->void:
 	_impact=smoothstep(4.0,23.0,speed)
 
 
-func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := false, backpack := false) -> void:
+func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := false, backpack := false, force_outfit := false, accent := Color.TRANSPARENT, hair_tint := Color.TRANSPARENT) -> void:
 	scale = Vector3.ONE * 0.62
 	# Preserve authored world positions when dressing a newly spawned guide.
 	if not limbs.is_empty():reset_pose()
@@ -45,12 +45,12 @@ func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := 
 	limbs.clear()
 	wear_pack = backpack
 	var worker := tint == Color.TRANSPARENT
-	var construction := worker and _load_outfit()
+	var construction := (worker or force_outfit) and _load_outfit()
 	_hip_height=11.2*0.084 if construction else 1.08
 	if worker: tint=Color("147f83")
 	var k := K.new()
 	if construction:
-		_construction_worker(helmet)
+		_construction_worker(helmet,accent if force_outfit else Color.TRANSPARENT,hair_tint if force_outfit else Color.TRANSPARENT)
 	else:
 		k.box(Vector3(0,1.58,0),Vector3(1.27,1.06,0.82),tint)
 		k.box(Vector3(0,1.12,0),Vector3(1.3,0.21,0.85),K.INK)
@@ -130,9 +130,15 @@ func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := 
 
 # The source parts share a common origin. Offset each mesh beneath its
 # anatomical hinge to preserve the assembled pose while rotating the limb.
-func _part(parent: Node3D, surface: ArrayMesh) -> void:
+func _part(parent: Node3D, surface: ArrayMesh, tint:=Color.TRANSPARENT) -> void:
 	var model := MeshInstance3D.new()
 	model.mesh = surface
+	if tint.a>0:
+		for i in surface.get_surface_count():
+			var source:=surface.surface_get_material(i) as BaseMaterial3D
+			var mat:=source.duplicate() as BaseMaterial3D if source else StandardMaterial3D.new()
+			mat.albedo_color=tint
+			model.set_surface_override_material(i,mat)
 	parent.add_child(model)
 	if parent != self:
 		model.position = -parent.position
@@ -158,15 +164,15 @@ func _read_outfit(folder:String)->bool:
 	outfit=loaded
 	return true
 
-func _construction_worker(helmet: bool) -> void:
-	_part(self,outfit.torso)
-	_part(self,outfit.hips)
+func _construction_worker(helmet: bool,accent:Color,hair_tint:Color) -> void:
+	_part(self,outfit.torso,accent)
+	_part(self,outfit.hips,accent)
 	neck=Node3D.new()
 	neck.position=Vector3.UP*2.43
 	add_child(neck)
 	_part(neck,outfit.head)
 	if not helmet:
-		_part(neck,outfit.hair)
+		_part(neck,outfit.hair,hair_tint)
 	for side: int in [-1,1]:
 		var leg := Node3D.new()
 		leg.position = Vector3(side*4*0.084,_hip_height,0)
@@ -178,12 +184,12 @@ func _construction_worker(helmet: bool) -> void:
 		limbs.append(arm)
 		# Source X and Z were reversed to face Godot's -Z.
 		if side < 0:
-			_part(leg,outfit.leg_r)
-			_part(arm,outfit.arm_r)
+			_part(leg,outfit.leg_r,accent)
+			_part(arm,outfit.arm_r,accent)
 			_part(arm,outfit.hand_r)
 		else:
-			_part(leg,outfit.leg_l)
-			_part(arm,outfit.arm_l)
+			_part(leg,outfit.leg_l,accent)
+			_part(arm,outfit.arm_l,accent)
 			_part(arm,outfit.hand_l)
 
 # Rigid miniature hinges. Keep a planted foot under the weight-bearing hip
