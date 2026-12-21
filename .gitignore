@@ -12,7 +12,8 @@ export_presets.cfg
 /build/
 /builds/
 /export/
-/exports/
+/exports/*
+!/exports/BrickFrontier_full_source_latest.txt
 /.local/
 /dist/
 *.zip
