@@ -1,6 +1,7 @@
 class_name BuildingKit
 extends RefCounted
 
+const Panels:=preload("res://foundry/shop_modules.gd")
 const Sockets:=preload("res://foundry/socket_system.gd")
 const HLOD:=preload("res://foundry/hlod_baker.gd")
 const STEEL:="243649"
@@ -128,10 +129,22 @@ static func _shop(p:RefCounted,front:Vector3,w:float,h:Dictionary)->void:
 	var accent:String=h.get("enamel",h.get("accent",h.palette[2]))
 	var caption:String=h.get("sign",h.title)
 	proud_sign_frame(p,front,caption,width,accent)
-	if w>=18 and not h.has("ad") and p.lod==0:
+	# A baker's counter, bookshelf, patio or shutter already owns these bays.
+	var trade:String=h.get("style","")
+	var seed_id:int=h.get("window_seed",0)
+	if w>=18 and not h.has("ad") and trade not in ["books","bakery","cafe","sports","arcade"]:
 		for side:int in SIDES:
-			var style:int=h.get("palette_id",0)+int(side>0)+h.get("mullions",1)
-			preload("res://foundry/shop_modules.gd").display(p,front+Vector3(side*5.45,0,-0.98),style,side)
+			if side<0 and h.id=="corner_laundry":continue
+			var style:int=Panels.TRADES.get(trade,seed_id) if side<0 else posmod(seed_id+5,Panels.DISPLAYS.size())
+			Panels.display(p,front+Vector3(side*5.45,0,-0.98),style,side,h.palette)
+	# Give the old arch a recessed pair of doors with glass, rails and kick plates.
+	var entry:=front+Vector3(0,1.58,-0.49)
+	p.box(entry,Vector3(2.84,2.4,0.28),STEEL,"trim")
+	for side:int in SIDES:
+		var leaf:=entry+Vector3(0.65*side,0,-0.18)
+		p.box(leaf,Vector3(1.17,2.12,0.09),"36637a","trim")
+		p.box(leaf+Vector3(0,-0.83,-0.06),Vector3(1.16,0.31,0.09),accent,"trim")
+		p.box(leaf+Vector3(-0.43*side,0.08,-0.11),Vector3(0.11,0.81,0.14),"f8bb3d","trim")
 	var at:=front+Vector3(0,4.05,-1.15)
 	_slot(p,Sockets.Kind.AWNING_SLOT,at,Vector3(width,0.86,2.3),"awning")
 	if h.has("ad"):
@@ -139,7 +152,7 @@ static func _shop(p:RefCounted,front:Vector3,w:float,h:Dictionary)->void:
 		p.box(at+Vector3.UP*0.19,Vector3(width,0.31,2.3),STEEL,"trim")
 		p.box(at+Vector3.FORWARD*1.08,Vector3(width,0.12,0.2),accent,"glow")
 	else:
-		var panels:=11 if h.get("flip",1)==1 else 15
+		var panels:int=[7,9,11,13,15][posmod(seed_id,5)]
 		for j in panels:
 			var stripe:=at+Vector3(((j+0.5)/panels-0.5)*width,0,0)
 			var color:=accent if j%2==0 else CREAM
@@ -202,6 +215,13 @@ static func build(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3)->void:
 		if h.get("wing",false):
 			p.tag(id+"wing","brick",true,true)
 			p.box(center+Vector3(size.x*0.28*h.get("flip",1),4,size.z*0.5+1),Vector3(size.x*0.36,8,2),tint)
+	elif p.lod==1 and h.get("storefront",true):
+		# Keep the projecting street profile when individual tiles drop away.
+		p.tag(id+"shop","steel")
+		var enamel:String=h.get("enamel",h.get("accent",h.palette[2]))
+		var span:=minf(size.x-2,16)
+		p.box(front+Vector3(0,4.05,-1.08),Vector3(span,0.62,2.44),enamel,"trim")
+		p.box(front+Vector3(0,5.6,-0.28),Vector3(span,1.76,0.88),STEEL,"trim")
 	if not podium:
 		p.tag(id+"roof","steel",false,true)
 		_roof(p,h,top,size)
@@ -232,6 +252,14 @@ static func _street_wall(p:RefCounted,h:Dictionary,c:Vector3,s:Vector3)->void:
 			p.box(blade,Vector3(1.14,rise,1.08),stone,"trim")
 			p.box(blade+Vector3.FORWARD*0.59,Vector3(0.39,rise,0.18),tile,"trim")
 	if p.lod>0:return
+	if not highrise and h.get("corner",0)!=0 and s.z>=20:
+		var side:int=h.corner
+		var yaw:=side*PI/2
+		var pattern:String=["shutter","deco","window","crest"][posmod(h.get("window_seed",0),4)]
+		for j:int in SIDES:
+			var panel:=c+Vector3(side*(s.x*0.5+0.22),7.04,j*s.z*0.252)
+			p.tag(h.id+":"+str(c)+"/side_inlay_%d"%j,"stone")
+			Panels.stamp(p,panel,Panels.patterns[pattern],Vector3(0.39,0.43,0.30),h.palette,yaw,j)
 	p.tag(h.id+":"+str(c)+"/transoms","glass")
 	# Transoms in the former blank band above the shops. Leave space for marquees.
 	if not h.get("marquee",false):
@@ -323,10 +351,21 @@ static func _bays(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3,id:Strin
 				p.box(at+Vector3(-bay.size.x/2+0.25,0,-0.13),Vector3(0.5,thick,0.45),edge,"trim")
 				p.tag(name_id+"/glass","glass")
 				if level<=2:
-					if level==1: continue
+					if level==1:
+						if not h.has("corner") and not h.get("custom_crown",false):
+							var band:="louvre" if h.get("storefront",true) else "window"
+							Panels.stamp(p,at+Vector3(0,-0.72,-0.14),Panels.patterns[band],Vector3((bay.size.x-1.6)/8,0.49,0.39),h.palette)
+						continue
 					if level==0: at.y=center.y+1.79
 					var lit:=(seed_id+i+int(level>0)*nx)%2==0
 					recess_window_bay(p,at,bay.size.x-1.75,2.95,h,lit,level>0)
+					if level==2 and not h.has("ad") and not h.get("custom_crown",false) and (seed_id+i)%2==0:
+						var ornament:String=["flowers","louvre","deco","crest","shutter","signal"][posmod((seed_id>>2)+i,6)]
+						if h.get("style","") in ["apartment","shop","rowhouse","chalet","weaver"]:ornament="flowers"
+						var mount:=at+Vector3(0,-1.93,-0.32)
+						var span:=Vector3(bay.size.x-2.1,0.7,0.68)
+						_slot(p,Sockets.Kind.FLOWERBOX_SLOT if ornament=="flowers" else Sockets.Kind.BANNER_SLOT,mount+Vector3.UP*0.35,span)
+						Panels.stamp(p,mount,Panels.patterns[ornament],Vector3(span.x/8,0.14,span.z),h.palette)
 				else:
 					p.box(at+Vector3.FORWARD*0.08,Vector3(bay.size.x-0.8,thick-0.5,0.16),edge,"window")
 			elif j==nz-1:

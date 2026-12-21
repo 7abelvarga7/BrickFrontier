@@ -37,6 +37,7 @@ func _ready() -> void:
 func reset() -> void:
 	position = Terrain.SPAWN
 	rotation = Vector3.ZERO
+	pilot.reset_pose()
 	camera.rotation.x = -0.27
 	view()
 	velocity = Vector3.ZERO
@@ -103,10 +104,15 @@ func step(delta: float) -> void:
 	# Accelerate on a disk so diagonal changes of direction don't grant extra thrust.
 	var horizontal := Vector2(velocity.x,velocity.z)
 	var target := Vector2(wish.x,wish.z)
-	var swimming := not flying and world.planet == 0 and position.y < world.water_level(position)
+	var depth:=world.water_level(position)-position.y if world.planet==0 else 0.0
+	var swimming:=not flying and depth>0.42
+	var wading:=not flying and depth>0.05 and not swimming
 	var acceleration := 85.0 if grounded or flying else 38.0
 	if swimming:
 		target *= 0.58
+		acceleration = 22.0
+	elif wading:
+		target*=0.83
 	elif grounded and target.is_zero_approx():
 		acceleration = 110.0
 	horizontal = horizontal.move_toward(target,acceleration*delta)
@@ -117,7 +123,13 @@ func step(delta: float) -> void:
 	if grounded and not flying and _jump_buffer <= 0.0 and wish.length_squared()>0:
 		position.y += _low_step(velocity*delta)
 	if swimming:
-		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A) else maxf(-3,velocity.y-8*delta)
+		# Damped buoyancy floats the shoulders at the surface. Diving is explicit.
+		var up:=Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A)
+		var down:=Input.is_physical_key_pressed(KEY_CTRL) or Pad.held(JOY_BUTTON_B)
+		var buoyancy:=clampf(15.0*(depth-1.23)-6.0*velocity.y,-24.0,45.0)
+		velocity.y=clampf(velocity.y+buoyancy*delta,-4.0,6.0)
+		if up:velocity.y=6.0
+		elif down:velocity.y=-4.0
 	elif flying:
 		velocity.y = wish.y
 	elif _jump_buffer > 0.0 and _ledge_grace > 0.0:
@@ -131,14 +143,22 @@ func step(delta: float) -> void:
 		_ledge_grace = 0.0
 	_jump_buffer = maxf(0.0,_jump_buffer-delta)
 	_ledge_grace = maxf(0.0,_ledge_grace-delta)
+	var before:=position
+	var descent:=-velocity.y
 	move_body(velocity * delta)
+	if grounded and not (swimming or flying) and descent>4.0:pilot.touch_down(descent)
 	view()
 	clock += delta
 	drone.position = Vector3(-1.55,1.1+sin(clock*3)*0.12,0.4)
-	var local := basis.inverse()*Vector3(velocity.x,0,velocity.z)
-	if local.length_squared() > 0.04:
-		pilot.rotation.y = lerp_angle(pilot.rotation.y,atan2(-local.x,-local.z),1.0-exp(-17.0*delta))
-	pilot.walk(delta,local.length(),flying,grounded,velocity.y)
+	# Drive stride from actual travel so contact with walls stops foot motion.
+	var travel:=(position-before)/maxf(delta,0.00001)
+	var local:=basis.transposed()*Vector3(travel.x,0,travel.z)
+	var turn:=0.0
+	if local.length_squared()>0.04:
+		var heading:=atan2(-local.x,-local.z)
+		turn=angle_difference(pilot.rotation.y,heading)
+		pilot.rotation.y=lerp_angle(pilot.rotation.y,heading,1.0-exp(-17.0*delta))
+	pilot.walk(delta,minf(speed,local.length()),flying,grounded,velocity.y,swimming,turn,camera.rotation.x)
 
 func _obstacle(cell:Vector3i,body:AABB)->AABB:
 	var box:=AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT)

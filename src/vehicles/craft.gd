@@ -36,6 +36,16 @@ var clock := 0.0
 var road_pitch := 0.0
 var road_roll := 0.0
 var surface_grip := 1.0
+const Ink:=preload("res://src/world/palette.gd")
+const Spray:=preload("res://src/vehicles/tyre_spray.gd")
+var spray:Spray
+var ground_points:=PackedVector3Array()
+var loose_surface:=0.0
+var contact_fraction:=1.0
+var tyre_slip:=0.0
+var weather:=0
+var last_surface:=0
+var rear_axle:=0.0
 var envelope:=AABB()
 var wheel_roll: Array[float] = []
 
@@ -71,6 +81,10 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 			rear = maxf(rear,item.position.z)
 	if not wheels.is_empty():
 		wheelbase = maxf(1.6,rear-front)
+		rear_axle=rear
+	if road_drive:
+		spray=Spray.new()
+		add_child(spray)
 	if m.Hull>0:
 		var foam := K.new()
 		for side: int in [-1,1]:
@@ -83,6 +97,13 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 		wake.hide()
 	var lamps := K.new()
 	for item: Dictionary in items:
+		if item.has("mould"):
+			# Fleet bodies vary in length and width. Follow the actual red lenses.
+			var mould:Dictionary=item.mould
+			if mould.glow and item.pos.z>0 and mould.color==K.RED:
+				var dims:Vector3=mould.dims
+				lamps.box(item.pos+Vector3.BACK*(dims.z*0.5+0.016),Vector3(dims.x,dims.y,0.03),K.RED,Vector3.ZERO,true)
+			continue
 		if item.has("brick"):
 			if item.get("detail","")=="stop":
 				lamps.box(item.pos+Vector3.BACK*0.52,Vector3(0.86,0.26,0.06),Color("ff513a"),Vector3.ZERO,true)
@@ -118,6 +139,7 @@ func axis(plus: Key, minus: Key) -> float:
 	return 0.0
 
 func _floor_at(p: Vector3) -> float:
+	last_surface=0
 	# Check custom roads plate-by-plate only near the vehicle. Terrain
 	# below is block-aligned and can be searched three plates at a time.
 	var city := p.x>=48 and world.city_blocked.is_valid()
@@ -146,6 +168,7 @@ func _floor_at(p: Vector3) -> float:
 		if id==Grid.UNKNOWN:
 			return INF
 		if id>0:
+			last_surface=id
 			var top := (y+1)*Grid.HEIGHT
 			if absf(p.x)<5 and absf(p.z+14)<5 and absf(top-Terrain.SPAWN.y)<0.1:
 				top += 0.31
@@ -156,23 +179,46 @@ func _floor_at(p: Vector3) -> float:
 # the chassis centre crosses the edge. Keep the centre probe for cliffs.
 func _wheel_floor(ground: float, dt: float) -> float:
 	var support := ground
-	var travel := minf(0.88,0.11+0.18*config.modules.Spring)
+	var travel := minf(0.88,0.23+0.15*config.modules.Spring)
+	var touching:=0
+	var dirt:=0.0
+	ground_points.clear()
 	var slope := Vector2.ZERO
+	var centroid:=Vector2.ZERO
+	var mean_height:=0.0
 	var offsets := Vector2.ZERO
 	for i in wheels.size():
 		var wheel := wheels[i]
 		var mount := mounts[i]
-		var floor_y := _floor_at(transform*mount)
+		var patch:=transform*mount
+		var floor_y := _floor_at(patch)
 		if not is_finite(floor_y):
 			return INF
 		var radius:float=wheel.get_meta("radius",0.86)
 		support = maxf(support,floor_y+radius-mount.y-clearance)
 		var error := floor_y+radius-position.y-mount.y
+		if error>=-travel and error<1.4:
+			touching+=1
+			if last_surface in [Ink.SAND,Ink.SOIL,Ink.CLAY]:dirt+=1.0
+			elif last_surface in [Ink.GRASS,Ink.FERN,Ink.MOSS,Ink.PINE]:dirt+=0.62
+			if mount.z>=rear_axle-0.1:
+				patch.y=floor_y
+				ground_points.append(patch)
 		var distance := Vector2(mount.x,-mount.z)
-		slope += distance*clampf(error,-travel,travel)
+		var compression:=clampf(error,-travel,travel)
+		centroid+=distance
+		mean_height+=compression
+		slope += distance*compression
 		offsets += distance*distance
 		var offset := clampf(error-chassis.rotation.z*mount.x+chassis.rotation.x*mount.z,-travel,travel*0.5)
 		wheel.position.y = move_toward(wheel.position.y,mount.y+offset,dt*7)
+	# Centre the wheel plane before fitting pitch and bank. The double-decker
+	# has two rear axles, so even vertical heave used to tilt the body.
+	var count:=maxi(1,wheels.size())
+	slope-=centroid*(mean_height/count)
+	offsets-=centroid*centroid/count
+	contact_fraction=float(touching)/count
+	if touching>0:loose_surface=move_toward(loose_surface,dirt/touching,dt*5.0)
 	road_pitch = clampf(slope.y/maxf(1,offsets.y),-0.18,0.18)
 	road_roll = clampf(slope.x/maxf(1,offsets.x),-0.14,0.14)
 	return support
@@ -241,13 +287,15 @@ func _physics_process(dt: float) -> void:
 	var turn := axis(KEY_A,KEY_D)
 	var contact := position.y-ride_height < 0.25
 	var braking := road_drive and piloted and (Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A))
-	var opposing := speed*throttle < -0.5
+	var pedal:=absf(throttle)
+	var opposing := speed*throttle<0.0 and absf(speed)>0.42
 	var yaw_target := 0.0
 	clock += dt
 	if road_drive:
-		var weather:=0
-		if world.planet==0: weather=int(world.get_meta("road_weather",0))
-		surface_grip=move_toward(surface_grip,0.72 if weather==2 else 0.88 if weather==1 else 1.0,dt*0.5)
+		weather=int(world.get_meta("road_weather",0)) if world.planet==0 else 0
+		var compound:=0.72 if weather==2 else 0.88 if weather==1 else 1.0
+		surface_grip=move_toward(surface_grip,compound*(1.0-0.23*loose_surface),dt*1.6)
+		contact=contact and contact_fraction>0.0
 		# Shorter wheels can turn sharply at parking speed. Limit yaw
 		# progressively at cruise and unwind steering faster on release.
 		var lock := lerpf(0.65,0.235,smoothstep(1,36,absf(speed)))
@@ -257,7 +305,10 @@ func _physics_process(dt: float) -> void:
 		steer_angle = move_toward(steer_angle,turn*lock,dt*(3.45 if returning else 2.45))
 		var yaw_rate := speed*tan(steer_angle)*steering/wheelbase
 		if contact:
-			var limit := minf(1.95,39.0*surface_grip/maxf(1,absf(speed)))
+			# Long, heavy vehicles respond more slowly. Ease off yaw as tyres saturate.
+			var load_factor:=clampf(1.0-0.07*(wheelbase-3.0),0.73,1.04)
+			var limit := minf(1.95,39.0*load_factor*surface_grip/maxf(1,absf(speed)))
+			limit*=lerpf(0.55,1.0,contact_fraction)
 			yaw_target = clampf(yaw_rate,-limit,limit)
 		if braking or not contact or opposing:
 			throttle = 0.0
@@ -293,13 +344,16 @@ func _physics_process(dt: float) -> void:
 	if road_drive and contact:
 		# Air resistance grows with speed. Rolling drag brings a released
 		# car gently to rest instead of braking hard at highway speed.
-		drag=0.095+absf(speed)*0.016
+		drag=0.095+absf(speed)*0.016+loose_surface*0.16
 		if not piloted: drag=2.2
 		if is_zero_approx(throttle) and not braking and not opposing:
 			accel-=forward*clampf(speed*(1.0/dt-drag),-1.95,1.95)
 		if throttle!=0:
 			var traction:float=(38.0 if boost else 28.0)*surface_grip
-			accel=accel.limit_length(traction)
+			accel=accel.limit_length(traction*lerpf(0.42,1.0,contact_fraction))
+		# Project gravity onto graded decks but hold the parking brake at rest.
+		if piloted and not braking:
+			accel-=forward*road_pitch*gravity*19.0*smoothstep(0.35,2.4,absf(speed))
 	accel -= Vector3(linear_velocity.x,0,linear_velocity.z)*drag
 	if not contact and road_drive:
 		accel = -Vector3(linear_velocity.x,0,linear_velocity.z)*0.08
@@ -311,12 +365,24 @@ func _physics_process(dt: float) -> void:
 	if road_drive:
 		grip = 0.0 if not contact else (5.0 if braking else 13.0)*surface_grip
 		if contact and (braking or opposing):
-			var brake_force := (37.0 if braking else 31.0*absf(axis(KEY_W,KEY_S)))*surface_grip
+			var brake_force := (37.0 if braking else 35.0*pedal)*surface_grip
 			accel -= forward*clampf(speed*(1.0/dt-drag),-brake_force,brake_force)
-	var lateral:=linear_velocity.dot(basis.x)*grip
+	var slip_speed:=linear_velocity.dot(basis.x)
+	var lateral:=slip_speed*grip
 	if road_drive:
-		var corner_limit:float=(23.0 if braking else 45.0)*surface_grip
+		# A friction ellipse shares available traction between drive and cornering.
+		var capacity:=45.0*surface_grip*lerpf(0.55,1.0,contact_fraction)
+		var effort:=clampf(absf(accel.dot(forward))/capacity,0,0.95)
+		var corner_limit:=capacity*sqrt(1.0-effort*effort)
+		if braking:corner_limit*=0.76
 		lateral=clampf(lateral,-corner_limit,corner_limit)
+		var scrub:=smoothstep(1.7,5.8,absf(slip_speed))
+		if braking:scrub=maxf(scrub,smoothstep(6,23,absf(speed)))
+		tyre_slip=move_toward(tyre_slip,scrub if contact else 0.0,dt*7)
+		var spray_mix:=maxf(tyre_slip,(loose_surface if weather==0 else 1.0)*smoothstep(4,29,absf(speed)))
+		var ink:=Color("d5bd8d") if loose_surface>0.3 else Color("9396a4")
+		if weather!=0:ink=Color("acd7ef") if weather==1 else K.WHITE
+		spray.step(dt,ground_points,linear_velocity,spray_mix if contact else 0.0,ink)
 	accel -= basis.x*lateral
 	var g := 25.0*gravity
 	orbit = spaceworthy() and position.y>=Altitude.ORBIT
@@ -338,6 +404,10 @@ func _physics_process(dt: float) -> void:
 		if water:
 			springs = 62.0
 		var damping := 1.65*sqrt(springs)
+		if road_drive:
+			# Allow the wheel carriers to compress on a bump, then resist
+			# rebound more strongly so successive road seams cannot ring.
+			damping=(1.42 if linear_velocity.y<0 else 1.94)*sqrt(springs)
 		vertical = minf(8.0,dy*springs)-linear_velocity.y*damping
 		if absf(dy)<0.04 and absf(linear_velocity.y)<0.25:
 			landing = false

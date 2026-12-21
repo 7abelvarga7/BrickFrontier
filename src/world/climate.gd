@@ -74,6 +74,8 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	space = preload("res://src/core/day_night.gd").space_mix(point.y)
 	var sky_weather := weather if port.world.planet == 0 and space<0.25 else 0
 	rain.visible = sky_weather != 0
+	if rain.emitting!=rain.visible:
+		rain.emitting=rain.visible
 	sky.flight(wind_clock,port.world.planet==0 and space<0.6,night<0.8 and sky_weather==0)
 	# Rotate continuously so thin edges do not jump at the weather update rate.
 	var angle := (time-0.25)*TAU

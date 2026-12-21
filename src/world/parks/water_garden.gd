@@ -107,7 +107,21 @@ static func _bridge(p:RefCounted,a:Vector3)->void:
 		p.box(mid,Vector3(4.6,0.4,1.44),WOOD,"solid")
 		for side:int in SIDES:
 			var rail:=mid+Vector3(side*2.15,1.46,0)
-			if j>-4:p.beam(last+Vector3(side*2.15,1.46,0),rail,0.19,JADE)
+			if j>-4:
+				var prior:=last+Vector3(side*2.15,1.46,0)
+				p.beam(prior,rail,0.19,JADE)
+				if p.lod==0:
+					# Cast-iron lattice follows each step of the arch.
+					var foot:=Vector3.DOWN*1.03
+					p.beam(prior+foot,rail+foot,0.12,JADE)
+					p.beam(prior,rail+foot,0.085,JADE)
+					p.beam(prior+foot,rail,0.085,JADE)
+					p.box((prior+rail+foot)*0.5,Vector3(0.18,0.22,0.22),GOLD,"trim")
+			if absi(j)==4 and p.lod==0:
+				p.box(rail+Vector3.UP*0.65,Vector3(0.44,0.68,0.44),"ffd692","glow")
+				p.box(rail+Vector3.UP*1.02,Vector3(0.61,0.12,0.61),JADE,"trim")
+				p.box(rail+Vector3.UP*1.15,Vector3(0.23,0.16,0.23),GOLD,"trim")
+				if side*j>0:p.lights.append(rail+Vector3.UP*0.65)
 			if j%2==0:
 				p.box(rail-Vector3.UP*0.66,Vector3(0.27,1.52,0.27),JADE,"solid")
 				if p.lod==0:p.box(rail+Vector3.UP*0.21,Vector3(0.4,0.26,0.4),GOLD,"trim")

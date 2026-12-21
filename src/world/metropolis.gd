@@ -20,6 +20,9 @@ var lamps:=preload("res://src/world/city_lights.gd").new()
 var traffic:=preload("res://src/world/traffic.gd").new()
 var obstacles:Dictionary={}
 var sources:Array=[]
+var light_origin:=Vector3.INF
+var light_clock:=-1.0
+var static_count:=0
 var dirty:=true
 var posters_dirty:=true
 var sectors:Dictionary={}
@@ -355,16 +358,33 @@ func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
 	if posters_dirty:
 		_batch_posters()
 		posters_dirty=false
-	if dirty:
-		sources.clear()
-		sources.append_array(port_lights)
-		for entry:Dictionary in active.values(): sources.append_array(entry.lights)
-		dirty=false
 	materials.glow.set_shader_parameter("night",night)
 	materials.facade.set_shader_parameter("night",night)
 	traffic.step(dt,at,night)
 	crowds.step(dt,at,night)
-	lamps.step(at,night,sources+traffic.lights if night>0.001 else [])
+	if night<=0.001:
+		lamps.visible=false
+		light_clock=-1.0
+	elif dirty or light_clock!=traffic.elapsed or light_origin.distance_squared_to(at)>256:
+		# Static sources only need a fresh shortlist every 16 metres. The
+		# margin keeps every in-range lamp available through the next refresh.
+		if dirty or light_origin.distance_squared_to(at)>256:
+			light_origin=at
+			sources.clear()
+			sources.append_array(port_lights)
+			var reach:=lamps.REACH+16.0
+			for entry:Dictionary in active.values():
+				for light:Vector4 in entry.lights:
+					if at.distance_squared_to(Vector3(light.x,light.y,light.z))<=reach*reach:
+						sources.append(light)
+			static_count=sources.size()
+			dirty=false
+		sources.resize(static_count)
+		sources.append_array(traffic.lights)
+		lamps.step(at,night,sources)
+		light_clock=traffic.elapsed
+	else:
+		lamps.material.set_shader_parameter("night",night)
 
 func _exit_tree() -> void:
 	for job:Dictionary in pending.values(): WorkerThreadPool.wait_for_task_completion(job.id)

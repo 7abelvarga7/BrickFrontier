@@ -103,6 +103,7 @@ static func paint_index(items: Array) -> int:
 static func model(items: Array, root: Node3D) -> Array[Node3D]:
 	var k := K.new()
 	var rotors: Array[Node3D] = []
+	var glass:=K.new()
 	var paint: Color = FINISH[paint_index(items)]
 	var headlights := 0
 	for part: Dictionary in items:
@@ -114,13 +115,17 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 			var tint:Color=Coach.Ink.COLORS[part.dye] if part.has("dye") else mould.color
 			var cylinder:Array=mould.drum
 			if cylinder.is_empty():
-				k.box(Vector3.ZERO,mould.size,tint,mould.rot,mould.glow)
+				var pane:bool=mould.color==RoadPlan.Road.SKY or mould.color==RoadPlan.Road.Detail.SKY
+				var target:=glass if pane else k
+				target.pose=k.pose
+				target.box(Vector3.ZERO,mould.size,tint,mould.rot,mould.glow)
+				glass.pose=Transform3D.IDENTITY
 			else:
 				k.drum(Vector3.ZERO,cylinder[0],cylinder[1],tint,mould.rot,mould.glow,cylinder[2],cylinder[3])
 			k.pose=Transform3D.IDENTITY
 			continue
 		if part.has("brick"):
-			Coach.draw(k,part)
+			Coach.draw(k,part,glass)
 			continue
 		var turn: Basis = part.get("turn",Basis.IDENTITY)
 		k.pose = Transform3D(turn,p-turn*p)
@@ -166,11 +171,15 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 					continue
 				if part.type=="Cockpit":
 					k.box(p+Vector3.UP*0.68,Vector3(1.76,0.18,1.84),K.CYAN)
-				k.box(p,Vector3(2.12,1.16,2.35),K.INK)
+				k.box(p+Vector3.DOWN*0.49,Vector3(2.12,0.18,2.35),K.INK)
+				k.box(p+Vector3(0,-0.23,0.42),Vector3(1.84,0.36,0.22),K.INK)
+				k.box(p+Vector3(0,-0.25,-0.84),Vector3(2.04,0.24,0.39),K.INK)
+				glass.pose=k.pose
+				glass.box(p+Vector3.BACK*1.14,Vector3(1.92,0.87,0.05),Color("138bc7"))
 				k.box(p+Vector3.UP*0.61,Vector3(2.26,0.17,2.46),paint)
-				k.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
+				glass.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
 				for side: int in [-1,1]:
-					k.box(p+Vector3(side*1.062,0.05,-0.23),Vector3(0.05,0.76,1.56),Color("138bc7"))
+					glass.box(p+Vector3(side*1.062,0.05,-0.23),Vector3(0.05,0.76,1.56),Color("138bc7"))
 					for end: int in [-1,1]:
 						k.drum(p+Vector3(0.5*side,0.78,0.5*end),0.296,0.18,paint)
 					k.box(p+Vector3(side*1.106,0.05,0.21),Vector3(0.11,0.92,0.13),K.INK)
@@ -257,6 +266,20 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 			"Core","Gyro":
 				k.drum(p,0.48,0.87,K.BLUE)
 				k.drum(p,0.51,0.25,K.CYAN,Vector3.ZERO,true)
-	if k.count:
-		k.bake(root)
+	# Keep a single fixed body node and a separately sorted pane surface.
+	if k.count or glass.count:
+		var mesh:=ArrayMesh.new()
+		if k.count:
+			k._surface.commit(mesh)
+			var plastic:=ShaderMaterial.new()
+			plastic.shader=K.Toy
+			mesh.surface_set_material(0,plastic)
+		if glass.count:
+			glass._surface.commit(mesh)
+			var pane:=ShaderMaterial.new()
+			pane.shader=preload("res://src/world/glass.gdshader")
+			mesh.surface_set_material(mesh.get_surface_count()-1,pane)
+		var fixed:=MeshInstance3D.new()
+		fixed.mesh=mesh
+		root.add_child(fixed)
 	return rotors

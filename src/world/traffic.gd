@@ -18,6 +18,11 @@ var player_vehicle:Node3D
 var walker:Node3D
 var curb_stops:Array[Dictionary]=[]
 var dwell:Dictionary={}
+# Vehicle UID is stable across corners, unlike batch slots. Transfer the
+# identity at midpoint, before throttle is released at the end of the dwell.
+const CHANGE_TIME:=6.0
+var operators:Dictionary={}
+var drivers:Array[Array]=[]
 var speeds:Dictionary={}
 var stalled:Dictionary={}
 var nav:=preload("res://foundry/contracts/nav_clearance.gd").new()
@@ -77,7 +82,7 @@ func _batch(k: Kit, capacity: int, pane: Kit = null) -> void:
 func _vehicle(id: int) -> void:
 	var k := Kit.new()
 	var g := Kit.new()
-	Road.assemble(id,k,g)
+	Road.assemble(id,k,g,true)
 	_batch(k,64,g)
 
 func _ready() -> void:
@@ -142,7 +147,9 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		var junction:=corner+fwd*120
 		var uid:=1000+key.x*100+key.y*5+i
 		var id:int=FLEET[(seed_id+i)%12]
-		var pickup:=id in [7,8,11] and key.x!=9 and not (key.y in [6,7,8,9] and key.x in [2,6,8,11])
+		var safe_curb:=key.x!=9 and key.y not in [0,6] and not (key.y in [7,8,9] and key.x in [2,6,8,11])
+		var exchange:=safe_curb and id in [0,1,3,4,5,6,9,12] and (uid+side)%2==1
+		var pickup:=exchange or (safe_curb and id in [7,8,11])
 		var pull:=0.85*(1.0-smoothstep(3,18,absf(t-36))) if pickup else 0.0
 		var pos := corner+fwd*(8+t*104/110)+inward*(3+pull)
 		if t>110:
@@ -185,16 +192,19 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 				clear=minf(clear,36-t)
 			else:
 				var age:float=dwell.get(uid,0.0)+dt
+				if exchange and age>=CHANGE_TIME/2 and dwell.get(uid,0.0)<CHANGE_TIME/2:
+					operators[uid]=operators.get(uid,uid)+1
 				dwell[uid]=age
-				waiting=age<4.0
+				waiting=age<(CHANGE_TIME if exchange else 4.0)
 				if waiting:clear=0
 		else:dwell.erase(uid)
 		var wish:=minf(target,sqrt(10.0*clear))
 		var v:=move_toward(speed,wish,dt*(3.1 if wish>speed else 6.0))
 		var move:=minf(dt*v,clear)
 		var blinker:=1 if t>84 or (pickup and t>14 and t<36.01) else (-1 if pickup and t>=36.01 and t<52 else 0)
-		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2,blinker)
-		if waiting and permitted:
+		var change:float=dwell[uid] if waiting and exchange else -1.0
+		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2,blinker,change)
+		if waiting and not exchange and permitted:
 			var door:=pos+inward*3.5
 			door.y=pos.y+0.16
 			curb_stops.append({"serial":uid,"door":door,"facing":-inward,"progress":dwell[uid]/4.0,"reach":2.15})
@@ -276,6 +286,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	elapsed+=dt
 	lights.clear()
 	curb_stops.clear()
+	drivers.clear()
 	candidates.clear()
 	nearby.clear()
 	previous=lanes
@@ -302,7 +313,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	for i in batches.size():
 		batches[i].visible_instance_count=counts[i]
 
-func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blinker:int=0) -> bool:
+func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blinker:int=0,change:float=-1.0) -> bool:
 	if taken.get(uid,-1.0)>elapsed: return true
 	var pose:=Transform3D(Basis.looking_at(fwd),pos)
 	var box:=pose*batches[id].mesh.get_aabb()
@@ -341,8 +352,12 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blink
 	var slot:=counts[id]
 	_put(id,pos,fwd)
 	if counts[id]==slot: return not stop
-	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,blinker,float(uid%17)/17.0,0))
-	if pos.distance_squared_to(camera)<2500:
+	var door:=smoothstep(0.0,0.57,minf(change,CHANGE_TIME-change))
+	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,blinker,float(uid%17)/17.0,door))
+	var dist:=pos.distance_squared_to(camera)
+	if id!=2 and dist<14400:
+		drivers.append([uid,pose,id,change,operators.get(uid,uid)])
+	if dist<2500:
 		nearby.append(box)
 		var spot:Vector3=pos+fwd*nose
 		lights.append(Vector4(spot.x,spot.y+1,spot.z,spot.y))

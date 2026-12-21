@@ -83,7 +83,15 @@ static func build(p:RefCounted,species:String,base:Vector3,height:float,seed_val
 			p.beam(tip-Vector3.UP*h*0.13,bud,h*0.067,spec[0])
 			p.tag(key+"/canopy","leaf")
 			p.box(bud,Vector3(0.35,0.24,0.39)*h,cap if j==2 else leaf,"studded",turn+j*PI/3)
-			if p.lod==0 and species=="willow":
+			if p.lod==0 and species=="cherry":
+				# Alternating warm and cool blossom clusters on the exposed tips.
+				for k in 2:
+					var spray:=bud+h*(radial.rotated(Vector3.UP,k-0.5)*0.165+Vector3.UP*(k*0.11-0.04))
+					var petal:="fff3d8" if (k+j+seed_value)%2 else "ffa6b7"
+					for axis in 2:
+						p.box(spray+Vector3.UP*h*axis*0.005,Vector3(0.15,0.052,0.06)*h,petal,"trim",turn+axis*PI*0.5)
+					p.box(spray+Vector3.UP*h*0.042,Vector3.ONE*h*0.039,"f3b235","trim")
+			elif p.lod==0 and species=="willow":
 				for twig in 3:
 					var d:=radial.rotated(Vector3.UP,(twig-1)*0.82)
 					var length:=0.29+0.15*rng.randf()

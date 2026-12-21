@@ -36,11 +36,13 @@ void fragment() {
 	vec3 ray=normalize(eye);
 	vec2 view_dir=vec2(wall.x>wall.z?ray.z:ray.x,ray.y);
 	vec2 room=clamp(local-view_dir*0.21,vec2(0.025),vec2(0.975));
-	float decor=textureGrad(room_map,(tile+room)*0.5,gradx,grady).r;
+	vec3 decor=textureGrad(room_map,(tile+room)*0.5,gradx,grady).rgb;
 	float far_mix=smoothstep(75.,215.,length(eye));
 	glass=mix(glass,shell.r*(1.-wall.y),far_mix);
 	glass*=COLOR.a;
-	float room_light=mix(decor,shell.g,far_mix);
+	float room_light=mix(decor.r,shell.g,far_mix);
+	float lamp=decor.g*(1.-far_mix);
+	float silhouette=decor.b*(1.-far_mix);
 	vec3 bulb=slot>0.88?vec3(0.55,0.84,1.16):(slot>0.71?vec3(1.47,0.98,0.52):vec3(1.3,0.68,0.25));
 	ALBEDO = mix(swatch(COLOR.rgb), vec3(0.024,0.079,0.14)*(0.6+0.6*room_light),glass);
 	float noon = max(0.0,cos((u_time_of_day-0.5)*6.283185));
@@ -53,11 +55,14 @@ void fragment() {
 	float lintel=1.0-smoothstep(0.013,0.022+aa.y,abs(edge.y-0.21));
 	float frame=max(jamb,lintel*0.55)*(1.0-smoothstep(0.01,0.075,max(aa.x,aa.y)));
 	float film=glass*(1.0-0.81*frame);
-	vec3 sky_reflection=vec3(0.22,0.37,0.48)*smoothstep(-0.2,0.9,-ray.y);
+	vec3 sky_reflection=reflected_band(-ray.y)*smoothstep(-0.35,0.65,-ray.y);
 	ALBEDO += film*daylight*sky_reflection*(0.17+rim*0.43);
-	ALBEDO *= 1.0-0.30*glass*frame;
+	ALBEDO *= 1.0-glass*(0.30*frame+0.19*silhouette);
 	bulb=mix(bulb,vec3(1.23,0.84,0.58),distant);
 	SPECULAR = 0.36 + film*0.42;
 	ROUGHNESS = weather_finish(0.30 - film * (0.17-0.10*distant),up);
-	EMISSION = bulb * smoothstep(0.04,0.93,max(night,u_night_glow)) * film * occupied * room_light * u_window_glow;
+	// Tenants switch on in staggered groups at dusk. Keep distant panels stable.
+	float onset=mix(0.07+0.42*slot,0.28,distant);
+	float dusk=smoothstep(onset,onset+0.41,max(night,u_night_glow));
+	EMISSION=bulb*dusk*film*occupied*(room_light+1.25*lamp)*u_window_glow;
 }

@@ -19,7 +19,7 @@ static func mutate(hero:Dictionary,index:Vector2i,slot:int)->Dictionary:
 		c.v=clampf(c.v*(0.89+0.026*key),0.0,1.0)
 		palette[j]=c.to_html(false)
 	h.floors=maxi(2,int(h.floors)+rng.randi_range(-1,1))
-	h.shop=PROGRAMS[posmod(serial,PROGRAMS.size())]
+	h.shop=PROGRAMS[posmod(index.x*3+index.y*5+slot,PROGRAMS.size())]
 	if not h.get("fixed_sign",false):
 		h.sign=h.get("sign",h.shop)
 	h.crown=rng.randi_range(0,2)

@@ -18,7 +18,7 @@ void fragment() {
 	SPECULAR = mix(0.82, 0.43, frame);
 	vec3 reflection=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,normalize(NORMAL));
 	float horizon=1.0-smoothstep(0.0,0.22,abs(reflection.y));
-	vec3 glaze=mix(vec3(0.58,0.77,0.93),vec3(1.0,0.66,0.29),u_night_glow);
+	vec3 glaze=reflected_band(reflection.y)+vec3(0.53,0.27,0.09)*u_night_glow;
 	EMISSION=glaze*(1.0-frame)*horizon*(0.075+0.09*rim);
 	ALPHA = mix(0.26 + 0.33 * rim, 1.0, frame);
 }

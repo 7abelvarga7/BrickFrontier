@@ -58,6 +58,7 @@ func _ready() -> void:
 	_install_routes()
 	add_child(sound)
 	expedition.populate(port)
+	builder.changed.connect(player.pilot.reach)
 	builder.changed.connect(func(placed: bool) -> void: sound.play("snap" if placed else "pop"))
 	add_child(skyline)
 	add_child(climate)
@@ -287,7 +288,7 @@ func _menu(open: bool) -> void:
 	builder.visible = not (open or aboard or bench.visible or rail.driving or rail.editing or hud.tailoring or _riding())
 	if craft:
 		craft.freeze = open
-	sound.loop.stream_paused = open
+	sound.pause_mix(open)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not launchpad:
@@ -416,6 +417,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if aboard:
 		if event is InputEventMouseMotion:
+			manual_look=1.6
 			ship_yaw -= event.relative.x*0.003
 			ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.36,0.52)
 		elif event is InputEventKey and event.pressed and not event.echo:
@@ -758,6 +760,9 @@ var destination := 1
 var chase := Camera3D.new()
 var ship_pitch := -0.28
 var chase_distance := 12.0
+var lead:=Vector3.ZERO
+var driver:Player.Pilot
+var manual_look:=0.0
 var ship_yaw := 0.0
 
 func _workshop_info() -> bool:
@@ -832,10 +837,43 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 	_follow(1)
 	return true
 
+func _seat_driver()->void:
+	if is_instance_valid(driver):driver.free()
+	if not craft.road_drive:return
+	for part:Dictionary in craft.design:
+		if part.get("type","") not in ["Seat","Cockpit"]:continue
+		var perch:Vector3=part.pos
+		var shrink:=0.49
+		if part.has("fleet"):
+			var id:int=Design.RoadPlan.Road.FLEET[part.fleet]
+			if id==2:return
+			shrink=0.48
+			perch=Vector3(0.36,0.45,Design.RoadPlan.Road.cab_front(id)+0.85)
+			if id in [7,8]:
+				perch=Vector3(0.69,0.585,-3.84)
+				shrink=0.65
+			perch*=Design.RoadPlan.Road.VEHICLE_SCALE
+		elif part.get("bucket",false):
+			shrink=0.65
+			perch+=Vector3(-0.49,-0.05,0.08)
+		else:
+			perch+=Vector3(-0.39,-0.40,0.0)
+		driver=Player.Pilot.new()
+		craft.chassis.add_child(driver)
+		driver.dress(expedition.COLORS[expedition.suit[0]])
+		driver.scale*=shrink
+		driver.position=perch-Vector3.UP*0.39*shrink
+		driver.seated(0)
+		return
+
 func _vehicle_controls() -> void:
+	lead=Vector3.ZERO
+	manual_look=0
+	_seat_driver()
 	hud.controls = ["W S  Drive    Space  Brake    A D  Steer    Shift  Boost","W  Accelerate    Space / Ctrl  Pitch    A D  Turn","W S  Propeller    A D  Rudder","Space / Ctrl  Rise / land    W S  Thrust    A D  Turn    Shift  Boost","Space / Ctrl  Collective    W S  Fly    A D  Turn"][craft.kind]+"    E  Exit"
 
 func dismount() -> void:
+	if is_instance_valid(driver):driver.free()
 	aboard = false
 	if craft:
 		craft.piloted = false
@@ -875,8 +913,20 @@ func _chase_view(pivot: Vector3, goal: Vector3, dt: float) -> void:
 
 func _follow(dt: float) -> void:
 	player.position = craft.position
+	if craft.road_drive:
+		manual_look=maxf(0,manual_look-dt)
+		var speed:=craft.linear_velocity.length()
+		if manual_look<=0 and speed>4:
+			ship_yaw=lerp_angle(ship_yaw,0.0,1.0-exp(-2.2*dt))
+		# Predict the bend without steering the camera while the player looks around.
+		var ahead:=craft.linear_velocity.rotated(Vector3.UP,craft.yaw_speed*0.34)
+		ahead.y=0
+		var target:=(ahead*0.085).limit_length(2.8) if manual_look<=0 else Vector3.ZERO
+		lead=lead.lerp(target,1.0-exp(-5.4*dt))
+		if is_instance_valid(driver):driver.seated(craft.steer_angle*2.35,dt)
 	var facing := Basis(Vector3.UP,craft.rotation.y+ship_yaw)*Basis(Vector3.RIGHT,ship_pitch)
 	var pivot := craft.position+Vector3.UP*float(craft.get_meta("eye",maxf(1.1,craft.envelope.end.y+0.35)))
+	pivot+=lead
 	var boom := chase_distance+minf(craft.linear_velocity.length()*0.06,2.4)
 	_chase_view(pivot,pivot+Vector3.UP*0.3+facing.z*boom,dt)
 	if craft.spaceworthy() and not craft.landing:
@@ -966,7 +1016,10 @@ func _activities(dt: float) -> void:
 	elif aboard:
 		speed = craft.linear_velocity.length()
 		engine = ["rover","prop","rover","jet","prop"][craft.kind]
-	sound.step(dt,engine,speed,player.grounded and not aboard and not rail.driving,rail.driving)
+	var driving:=aboard and craft.road_drive
+	sound.step(dt,engine,speed,player.grounded and not aboard and not rail.driving and not _riding(),rail.driving)
+	sound.mix_world(dt,craft if driving else null,climate.weather if world.planet==0 else 0,
+		is_instance_valid(city) and player.position.x>60 and player.position.y<110,_riding())
 
 func _train(enter: bool) -> void:
 	rail.driving = enter
@@ -1243,6 +1296,7 @@ func _pad_step(dt: float) -> void:
 	if builder.visible and not aboard and not rail.driving and Pad.held(JOY_BUTTON_BACK):
 		look*=0.35
 	if aboard or rail.driving or _riding():
+		if look!=Vector2.ZERO:manual_look=1.6
 		ship_yaw -= look.x*3.1
 		ship_pitch = clampf(ship_pitch-look.y*2.35,-1.36,0.52)
 	elif look!=Vector2.ZERO:

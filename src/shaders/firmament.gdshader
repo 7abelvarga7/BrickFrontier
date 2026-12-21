@@ -64,6 +64,10 @@ void sky() {
 		// Broad forward scattering around a tight solar disc. Directional
 		// energy already contains the user's sunlight multiplier.
 		float haze = u_atmosphere * (1.0-smoothstep(0.0,0.48,abs(d.y)));
+		// Separate the warm solar horizon from the violet anti-solar side.
+		float band_weight=air.z*air_depth*(1.-smoothstep(0.,0.34,abs(d.y)))*(1.-air.w);
+		vec3 belt=mix(vec3(0.22,0.17,0.39),vec3(1.14,0.43,0.11),a*a);
+		sky_color=mix(sky_color,belt,0.46*band_weight);
 		float disc = smoothstep(0.99976,0.99988,a);
 		float aureole = pow(a,64.)*0.14 + pow(a,740.)*0.31;
 		sky_color+=LIGHT0_COLOR*LIGHT0_ENERGY*(aureole*sky_mix.z + 0.19*haze*pow(a,8.) + 1.4*disc);
@@ -74,8 +78,16 @@ void sky() {
 		vec2 uv=d.xz*2.35/(d.y+0.13);
 		vec2 wind=vec2(drift*0.013,drift*0.005);
 		vec2 q=uv+wind;
-		float bank=field(q)*0.58+field(q*2.13-wind*0.33)*0.29+field(q*5.2)*0.13;
-		float high=field(uv*vec2(1.5,6.)+wind*2.);
+		// Use the broad cloud mass for environmental reflections. The camera
+		// sees full detail, with a second layer and wind-sheared edges.
+		float bank=field(q);
+		float high=0.5;
+		if (!AT_CUBEMAP_PASS) {
+			bank=bank*0.58+field(q*2.13-wind*0.33)*0.29+field(q*5.2)*0.13;
+			high=field(uv*vec2(1.5,6.)+wind*2.);
+		} else {
+			bank=0.5+(bank-0.5)*0.68;
+		}
 		float floor_level=0.55-air.w*0.34+(1.-sky_mix.x)*0.23;
 		float cloud=smoothstep(floor_level,floor_level+0.19,bank);
 		float veil=0.32*smoothstep(0.54,0.89,high);

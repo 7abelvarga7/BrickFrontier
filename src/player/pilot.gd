@@ -6,18 +6,47 @@ var phase := 0.0
 var pack: Node3D
 var jets: Node3D
 var wear_pack := false
+var neck:Node3D
+var _time:=0.0
+var _impact:=0.0
+var _stroke:=1.0
+var _placing:=true
+var _hip_height:=1.08
+var _pace:=0.0
+var _balance:=0.0
+
+func reset_pose()->void:
+	rotation=Vector3.ZERO
+	position=Vector3.ZERO
+	phase=0.0
+	_time=0.0
+	_pace=0.0
+	_impact=0.0
+	_stroke=1.0
+	_balance=0.0
+	for limb:Node3D in limbs:limb.rotation=Vector3.ZERO
+	if neck:neck.rotation=Vector3.ZERO
+
+func reach(placed:bool)->void:
+	_placing=placed
+	_stroke=0.0
+
+func touch_down(speed:float)->void:
+	_impact=smoothstep(4.0,23.0,speed)
+
 
 func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := false, backpack := false) -> void:
 	scale = Vector3.ONE * 0.62
+	# Preserve authored world positions when dressing a newly spawned guide.
+	if not limbs.is_empty():reset_pose()
+	neck=null
 	for child in get_children():
 		child.free()
-	if not limbs.is_empty():
-		rotation = Vector3.ZERO
-		position = Vector3.ZERO
 	limbs.clear()
 	wear_pack = backpack
 	var worker := tint == Color.TRANSPARENT
 	var construction := worker and _load_outfit()
+	_hip_height=11.2*0.084 if construction else 1.08
 	if worker: tint=Color("147f83")
 	var k := K.new()
 	if construction:
@@ -51,7 +80,11 @@ func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := 
 		k.orb(Vector3(0,2.72,-0.49),Vector3(1.45,0.95,0.94),K.INK)
 		k.box(Vector3(-0.24,2.87,-0.94),Vector3(0.43,0.055,0.05),K.CYAN)
 	if not construction or helmet or visor:
-		k.bake(self)
+		if construction:
+			# Helmet and visor share the same pivot as the printed face.
+			k.bake(neck).position=-neck.position
+		else:
+			k.bake(self)
 	pack = Node3D.new()
 	add_child(pack)
 	pack.visible = backpack
@@ -108,27 +141,35 @@ var outfit:Dictionary={}
 
 func _load_outfit()->bool:
 	if outfit.size()==10:return true
-	var folder:="user://Builder"
+	# Use the directory containing the executable even when launched via a shortcut.
+	var local:=OS.get_executable_path().get_base_dir().path_join("Builder")
 	if not OS.has_feature("editor"):
-		var local:=OS.get_executable_path().get_base_dir().path_join("Builder")
-		if DirAccess.dir_exists_absolute(local):folder=local
+		if _read_outfit(local):return true
+	return _read_outfit("user://Builder")
+
+func _read_outfit(folder:String)->bool:
+	var loaded:Dictionary={}
 	for piece:String in ["torso","hips","head","hair","leg_r","leg_l","arm_r","arm_l","hand_l","hand_r"]:
 		var path:=folder.path_join(piece+".tres")
 		if not FileAccess.file_exists(path):return false
 		var mesh:=ResourceLoader.load(path,"ArrayMesh") as ArrayMesh
-		if not mesh:return false
-		outfit[piece]=mesh
+		if not mesh or mesh.get_surface_count()==0:return false
+		loaded[piece]=mesh
+	outfit=loaded
 	return true
 
 func _construction_worker(helmet: bool) -> void:
 	_part(self,outfit.torso)
 	_part(self,outfit.hips)
-	_part(self,outfit.head)
+	neck=Node3D.new()
+	neck.position=Vector3.UP*2.43
+	add_child(neck)
+	_part(neck,outfit.head)
 	if not helmet:
-		_part(self,outfit.hair)
+		_part(neck,outfit.hair)
 	for side: int in [-1,1]:
 		var leg := Node3D.new()
-		leg.position = Vector3(side*4,11.2,0)*0.084
+		leg.position = Vector3(side*4*0.084,_hip_height,0)
 		add_child(leg)
 		limbs.append(leg)
 		var arm := Node3D.new()
@@ -145,27 +186,88 @@ func _construction_worker(helmet: bool) -> void:
 			_part(arm,outfit.arm_l)
 			_part(arm,outfit.hand_l)
 
-func walk(dt: float, speed: float, fly: bool, on_floor := true, rise := 0.0) -> void:
-	var blend := 1.0-exp(-18.0*dt)
-	var stride := minf(1.0,speed/7.8)
-	if on_floor:
-		phase = fmod(phase+dt*minf(speed*1.95,21.0),TAU)
-	pack.visible = wear_pack or fly
-	jets.visible = fly
-	var lift := absf(sin(phase))*0.065*stride if on_floor else 0.0
-	position.y = lerpf(position.y,lift,blend)
-	var lean := -0.18 if fly else -minf(0.13,speed*0.009)
-	rotation.x = lerpf(rotation.x,lean,blend)
+# Rigid miniature hinges. Keep a planted foot under the weight-bearing hip
+# and rotate the flying/swimming pose around its centre, not around the feet.
+func walk(dt:float,speed:float,fly:bool,on_floor:=true,rise:=0.0,swim:=false,turn:=0.0,pitch:=0.0)->void:
+	var blend:=1.0-exp(-22.0*dt)
+	_time=fmod(_time+dt,TAU*20)
+	_stroke=minf(1.0,_stroke+dt/(0.31 if _placing else 0.41))
+	var reach_weight:=sin(PI*smoothstep(0.0,1.0,_stroke))
+	var breath:=sin(_time*2.1)
+	_balance=lerpf(_balance,clampf(turn,-1.0,1.0),1.0-exp(-9.0*dt))
+	_pace=lerpf(_pace,speed,blend)
+	var stride:=smoothstep(0.0,8.0,_pace)
+	var run:=smoothstep(7.5,14.4,_pace)
+	if swim:
+		phase=fposmod(phase+dt*(3.0+_pace),TAU)
+	elif on_floor:
+		phase=fposmod(phase+dt*minf(22.0,_pace*1.35+5.0*smoothstep(0,1,_pace)),TAU)
+	var cycle:=sin(phase)
+	var sway:=cos(phase)*stride
+	var lean:=-0.095*stride-0.123*run-0.24*_impact+0.013*breath
+	var roll:=0.043*sway+0.105*_balance*stride
+	if swim:
+		lean=-0.14-0.8*smoothstep(0,5,_pace)
+		roll=cycle*0.14
+	elif fly:
+		lean=-0.09-0.65*smoothstep(0,17,_pace)+clampf(rise*0.012,-0.23,0.12)
+		roll=0.32*_balance
+	elif not on_floor:
+		lean-=0.12*clampf(rise/12.0,-1.0,1.0)
+		roll=0.075*_balance
+	rotation.x=lerpf(rotation.x,lean-0.065*reach_weight,blend)
+	rotation.z=lerpf(rotation.z,roll,blend)
+	if neck:
+		var glance:=sin(_time*1.2)*0.085*(1.0-stride)
+		neck.rotation.y=lerpf(neck.rotation.y,0.39*_balance+glance-0.12*reach_weight,blend)
+		neck.rotation.x=lerpf(neck.rotation.x,clampf(pitch*0.26-rotation.x*0.65,-0.28,0.46),blend)
+	pack.visible=wear_pack or fly
+	jets.visible=fly
+	if fly:jets.scale.y=1.0+0.045*sin(31.0*_time)+0.13*stride
 	for i in limbs.size():
-		var arm := i%2 == 1
-		var sign_x := 1.0 if i in [0,3] else -1.0
-		var pose := sin(phase)*minf(0.83,speed*0.095)*sign_x
-		if fly:
-			pose = 0.42 if arm else -0.33
+		var arm:=i%2==1
+		var opposite:=1.0 if i in [0,3] else -1.0
+		var swing:=opposite*cycle
+		var pose:=swing*(0.66*stride+0.33*run)+0.14*run
+		if arm:
+			pose+=0.08+breath*0.034+0.32*_impact
+		else:
+			pose-=rotation.x+0.19*_impact
+		if swim:
+			pose=1.12+0.88*swing if arm else -0.28+0.41*swing
+		elif fly:
+			pose=0.35+stride*1.56 if arm else -0.28+0.16*opposite
 		elif not on_floor:
-			var spring := clampf(rise/12.0,-1.0,1.0)
-			pose = 0.86-0.38*spring if arm else 0.16+sign_x*0.45*spring
-		limbs[i].rotation.x = lerpf(limbs[i].rotation.x,pose,blend)
+			var spring:=clampf(rise/12.0,-1.0,1.0)
+			pose=1.19-0.55*spring+0.24*opposite if arm else 0.11+opposite*(0.44+0.26*spring)
+		if i==1:
+			var work:=1.42 if _placing else lerpf(2.42,0.35,smoothstep(0.32,0.77,_stroke))
+			pose=lerpf(pose,work,reach_weight)
+		limbs[i].rotation.x=lerpf(limbs[i].rotation.x,pose,blend)
+	var lift:=0.0
+	if fly or swim:
+		lift=(1.0-cos(rotation.x))*1.02+0.035*breath
+	elif on_floor:
+		lift=absf(sway)*(0.02+0.065*run)-0.043*_impact-0.045*stride*cycle*cycle
+	position.y=lerpf(position.y,lift,blend)
+	_impact*=exp(-10.0*dt)
+
+# The caller owns the seat transform and scale. The lap sits 0.39 m above
+# the unscaled standing origin. Positive steering turns towards local -X.
+func seated(steering:float,dt:=0.016667)->void:
+	var lock:=clampf(steering,-1.0,1.0)
+	_balance=lerpf(_balance,lock,1.0-exp(-14.0*dt))
+	jets.visible=false
+	pack.visible=false
+	if neck:
+		neck.rotation.y=0.36*_balance
+		neck.rotation.x=-0.065
+	for i in limbs.size():
+		if i%2==0:
+			limbs[i].rotation.x=1.48
+		else:
+			var side:=1.0 if i==1 else -1.0
+			limbs[i].rotation.x=1.0+side*0.39*_balance
 
 static func bot(parent: Node3D) -> Node3D:
 	var pet := Node3D.new()

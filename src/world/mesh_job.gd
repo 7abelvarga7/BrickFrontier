@@ -73,6 +73,9 @@ func mesh_cells() -> void:
 			if top_color:
 				_top(run, Grid.PAGE, y, z, top_color)
 
+	# Worker-local recipes avoid running the profile generator and sRGB
+	# conversion for every identical blossom, reed or stone in a patch.
+	var templates:Dictionary={}
 	var cursor:=0
 	for i:int in terrain.profiles:
 		data[i]=restore[cursor]
@@ -82,11 +85,22 @@ func mesh_cells() -> void:
 		if x<0 or x>=Grid.PAGE or z<0 or z>=Grid.PAGE: continue
 		var y:=floori(float(i)/Terrain.AREA)
 		var center:=Vector3(x+0.5,(y+0.5)*Grid.HEIGHT,z+0.5)
-		Profiles.emit(terrain.profiles[i],Vector3(1,Grid.HEIGHT,1),Ink.COLORS[data[i]],0,_profile_box.bind(center))
+		var key:=Vector2i(terrain.profiles[i],data[i])
+		if not templates.has(key):
+			var parts:Array=[]
+			Profiles.emit(key.x,Vector3(1,Grid.HEIGHT,1),Ink.COLORS[key.y],0,
+				func(local:Vector3,d:Vector3,c:Color)->void:parts.append([local,d,c.srgb_to_linear()]))
+			templates[key]=parts
+		var crosswise:=(hash(terrain.start+Vector2i(x,z))&1)==1
+		for part:Array in templates[key]:
+			var pos:Vector3=part[0]
+			var size:Vector3=part[1]
+			if crosswise:
+				pos=Vector3(pos.z,pos.y,-pos.x)
+				size=Vector3(size.z,size.y,size.x)
+			_profile_box(center+pos-size*0.5,size,part[2])
 
-func _profile_box(local:Vector3,d:Vector3,c:Color,center:Vector3)->void:
-	var p:=center+local-d*0.5
-	var tint:=c.srgb_to_linear()
+func _profile_box(p:Vector3,d:Vector3,tint:Color)->void:
 	var x:=Vector3.RIGHT*d.x
 	var y:=Vector3.UP*d.y
 	var z:=Vector3.BACK*d.z
@@ -102,6 +116,7 @@ func _top(first: int, end: int, y: int, z: int, id: int) -> void:
 	var tint := _palette[id]
 	_quad(Vector3(first, level, z), Vector3.RIGHT * (end - first), Vector3.BACK, Vector3.UP, tint)
 	for x in range(first, end):
+		if not terrain.profiles.is_empty() and terrain.profiles.has(Terrain.index(x,y+1,z)): continue
 		var global := terrain.start + Vector2i(x,z)
 		if terrain.planet==0 and terrain.generation>=2 and global.y< -852 and global.y>= -980 and (absi(global.x-612)<28 or absi(global.x-1572)<28):
 			continue

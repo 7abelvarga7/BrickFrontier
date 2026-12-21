@@ -12,7 +12,10 @@ const Detail := preload("res://src/vehicles/fleet/special.gd")
 const FLEET := [0,1,2,3,4,5,6,7,8,9,11,12]
 const NAMES:=["Hatchback","Patrol","Motorcycle","Saloon","Convertible","Van","Box truck","City bus","Double decker","Flatbed","Taxi","Mixer"]
 
-static func assemble(id:int,k:Kit,g:Kit)->void:
+static func cab_front(id:int)->float:
+	return -float(LENGTH[id])*0.5+(0.2 if id in [5,6,9,12] else 1.4)
+
+static func assemble(id:int,k:Kit,g:Kit,traffic:=false)->void:
 	if id in [2,7,8,10,13]:
 		if id==2: Detail.motorcycle(k,g)
 		elif id==13: Detail.barge(k,g)
@@ -23,9 +26,28 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 	var w := 1.16 if id in [6,9,12] else 0.99
 	var truck := id in [5,6,9,12]
 
+	var low:=cab_front(id)
+	var hinge:=low+0.29
+	var opening:=1.52
+	# Traffic doors carry their local XZ hinge in UV. The closed workshop
+	# model keeps its own selectable pieces and does not use this shader.
+	if traffic:k._surface.set_uv(Vector2.ZERO)
 	var floor_y := 0.55
 	k.box(Vector3(0,floor_y,0),Vector3(w*2,0.42,d*2),BLACK)
-	k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),WHITE if id==1 else tint)
+	var body:=WHITE if id==1 else tint
+	if traffic:
+		# Cut the doorway out of the side wall without slicing the chassis.
+		var end:=d*0.98
+		k.box(Vector3(0,1,(hinge-end)/2),Vector3(w*1.98,0.64,end+hinge),body)
+		k.box(Vector3(0,1,(hinge+opening+end)/2),Vector3(w*1.98,0.64,end-hinge-opening),body)
+		k.box(Vector3(-0.49*w,1,hinge+opening/2),Vector3(w,0.64,opening),body)
+		k._surface.set_uv(Vector2(w*0.99,hinge)*VEHICLE_SCALE)
+		k.box(Vector3(w*0.94,1,hinge+opening/2),Vector3(w*0.1,0.64,opening-0.012),body)
+		k.box(Vector3(w*0.89,1.31,hinge+opening/2),Vector3(0.12,0.075,opening),BLACK)
+		k.box(Vector3(w,1.21,hinge+opening-0.32),Vector3(0.05,0.11,0.4),Kit.SILVER)
+		k._surface.set_uv(Vector2.ZERO)
+	else:
+		k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),body)
 	for side: int in [-1,1]:
 		k.box(Vector3(0,0.8,side*d),Vector3(w*1.94,0.19,0.16),Kit.SILVER)
 		for end: int in [-1,1]:
@@ -34,12 +56,12 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 			k.drum(Vector3(x,0.52,z),0.52,0.4,BLACK,Kit.Z,false,-1,10)
 			k.drum(Vector3(x+side*0.21,0.52,z),0.29,0.05,Kit.SILVER,Kit.Z,false,-1,8)
 			k.box(Vector3(side*w*0.68,1.1,end*d),Vector3(w*0.43,0.23,0.12),Color("fff0b7") if end<0 else Kit.RED,Vector3.ZERO,true)
-	var low := -d+0.2 if truck else -d+1.4
 	var high := low+2.1 if truck else d-(0.22 if id==0 else 1.0)
 	var h := 1.55 if truck else 1.02
 	var y := 1.3+h/2
 	for s: int in [-1,1]:
-		g.box(Vector3(s*w*0.9,y,(low+high)/2),Vector3(0.06,h,high-low),SKY)
+		var pane_start:=hinge+opening if traffic and s>0 else low
+		g.box(Vector3(s*w*0.9,y,(pane_start+high)/2),Vector3(0.06,h,high-pane_start),SKY)
 		for m in 2:
 			k.box(Vector3(s*w*0.91,y,lerpf(low,high,float(m))),Vector3(0.14,h,0.13),tint)
 		g.box(Vector3(0,y,low if s<0 else high),Vector3(w*1.78,h,0.08),SKY)
@@ -47,10 +69,11 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 		k.box(Vector3(0,y+h/2+0.09,(low+high)/2),Vector3(w*1.97,0.21,high-low+0.18),tint)
 	if truck:k.box(Vector3(0,1.42,low+1.35),Vector3(w*1.1,0.24,0.32),BLACK)
 	k.box(Vector3(0,y-0.25,low+1.35),Vector3(w*1.45,0.62,0.37),BLACK)
-	k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
-	for eye:int in [-1,1]:
-		k.box(Vector3(-0.4+eye*0.093,y+0.045,low+0.705),Vector3(0.05,0.062,0.038),BLACK)
-	k.drum(Vector3(-0.4,y+0.246,low+0.95),0.275,0.092,BLACK,Vector3.ZERO,false,-1,8)
+	# Drivers now transfer from the sidewalk into this seat. No baked face
+	# remains when the vehicle is empty or selected in the workshop.
+	k.box(Vector3(0.36,1.38,low+0.85),Vector3(0.7,0.14,0.75),BLACK)
+	k.box(Vector3(0.36,1.44,low+0.23),Vector3(0.13,0.33,0.28),BLACK)
+	k.drum(Vector3(0.36,1.62,low+0.33),0.23,0.09,BLACK,Vector3(1.05,0,0),false,-1,10)
 	if id==12:
 		k.drum(Vector3(0,2.25,1.31),1.01,4.32,WHITE,Kit.X+Vector3(0.12,0,0),false,0.69,12)
 		# Helical paint follows the tapered barrel and its inclined axle.
@@ -85,7 +108,7 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 	for s:int in [-1,1]:
 		k.box(Vector3(s*(w+0.07),1.64,low+0.19),Vector3(0.27,0.19,0.3),BLACK)
 		k.box(Vector3(s*w,0.68,0),Vector3(0.11,0.17,2*d-2.6),Kit.SILVER)
-		k.box(Vector3(s*w,1.21,low+1.68),Vector3(0.05,0.11,0.4),Kit.SILVER)
+		if s<0 or not traffic:k.box(Vector3(s*w,1.21,low+1.68),Vector3(0.05,0.11,0.4),Kit.SILVER)
 	# Recessed grille, running lights, rain gutters and inset door lines.
 	for side:int in [-1,1]:
 		k.box(Vector3(side*w,1.0,low+0.38),Vector3(0.026,0.59,0.046),BLACK)

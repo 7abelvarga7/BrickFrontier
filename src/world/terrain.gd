@@ -249,11 +249,15 @@ func _grove() -> void:
 				if generation>=2 and planet==3 and y<=10:
 					if bits%3==0:
 						_write(x,y,z,Ink.LIME)
-						_write(x,y+1,z,Ink.AZURE)
+						_write(x,y+1,z,Ink.AZURE,Profiles.FUNGUS)
+					elif bits%5==1:
+						_cluster(x,y,z,bits,Biomes.SWAMP)
 				elif planet == 3 and bits % (8 if generation==1 else 3) == 0:
 					_mushroom(x,y,z)
 				elif bits % 4 == 0:
 					_crystal(x,y,z,bits)
+				elif generation>=2 and bits%5 in [1,2]:
+					_cluster(x,y,z,bits,Biomes.family(planet,region,x,z))
 				continue
 			if y <= 10:
 				continue
@@ -270,6 +274,8 @@ func _grove() -> void:
 					_arch(ax,y,az)
 				elif bits % 3 == 0:
 					_cactus(x,y,z,bits)
+				elif generation>=2 and bits%5==1:
+					_cluster(x,y,z,bits,DUNES)
 			elif region == ALPINE:
 				if bits % 3 == 0 and y < 36:
 					_fir(x,y,z,y > 25)
@@ -283,6 +289,30 @@ func _grove() -> void:
 				_write(x,y,z,Ink.GREEN)
 				_write(x,y+1,z,petal)
 
+# Each habitat uses a dominant pair, an accent and a sparse edge. The xor
+# offsets stay on the same surveyed 2x2 terrace, including negative axes.
+const PATCHES:={
+	MEADOW:[Profiles.DAISY,Ink.CREAM,Profiles.POPPY,Ink.CRIMSON,Profiles.FERN,Ink.GRASS],
+	WOOD:[Profiles.FERN,Ink.FERN,Profiles.FUNGUS,Ink.RED,Profiles.FUNGUS,Ink.CREAM],
+	ALPINE:[Profiles.SHALE,Ink.SLATE,Profiles.QUARTZ,Ink.WHITE,Profiles.SHALE,Ink.STONE],
+	DUNES:[Profiles.SUCCULENT,Ink.PINE,Profiles.POPPY,Ink.ORANGE,Profiles.SHALE,Ink.CLAY],
+	COAST:[Profiles.REEDS,Ink.MOSS,Profiles.DAISY,Ink.WHITE,Profiles.SHALE,Ink.SAND],
+	Biomes.CRATER:[Profiles.SHALE,Ink.SLATE,Profiles.QUARTZ,Ink.AZURE,Profiles.SHALE,Ink.STONE],
+	Biomes.LAVA:[Profiles.SHALE,Ink.CRIMSON,Profiles.QUARTZ,Ink.ORANGE,Profiles.QUARTZ,Ink.GOLD],
+	Biomes.SWAMP:[Profiles.REEDS,Ink.AZURE,Profiles.FUNGUS,Ink.LIME,Profiles.FERN,Ink.PINE],
+	Biomes.ARCHIPELAGO:[Profiles.FUNGUS,Ink.VIOLET,Profiles.FUNGUS,Ink.AZURE,Profiles.SUCCULENT,Ink.LIME]
+}
+
+func _cluster(x:int,y:int,z:int,bits:int,family:int)->void:
+	var patch:Array=PATCHES[family]
+	var count:=2+((bits>>14)%3)
+	var flip:=(bits&1024)!=0
+	for i in count:
+		var dx:=(i>>1) if flip else (i&1)
+		var dz:=(i&1) if flip else (i>>1)
+		var j:int=[0,2,0,4][i]
+		_write(x^dx,y,z^dz,patch[j+1],patch[j])
+
 # Vegetation shares the packed page, shader, studs, occlusion and collision.
 # Test the whole root site from world samples so a tree crossing a page seam
 # takes exactly the same branch on both workers.
@@ -295,12 +325,16 @@ func _wild(x:int,y:int,z:int,bits:int,region:int) -> void:
 			_write(x,y,z,Ink.FERN,Profiles.REEDS)
 			_write(x,y+1,z,Ink.BARK if roll%2==0 else Ink.MOSS)
 			_write(x^1,y,z,Ink.MOSS,Profiles.FERN)
+		elif y==10 and roll%4==0:
+			_cluster(x,y,z,bits,COAST)
 		return
 	if region==ALPINE and y>29:
 		if roll<23:
 			_write(x,y,z,Ink.STONE,Profiles.SHALE)
 			_write(x^1,y,z,Ink.SLATE,Profiles.SHALE)
 			_write(x,y+1,z,Ink.WHITE,Profiles.QUARTZ)
+		elif roll%7==1:
+			_cluster(x,y,z,bits,ALPINE)
 		return
 	var density:= (68 if region==WOOD else (36 if region==ALPINE else 15))+roundi(patch*44)
 	if roll>=density:
@@ -315,6 +349,8 @@ func _wild(x:int,y:int,z:int,bits:int,region:int) -> void:
 		elif roll%7==0:
 			_write(x,y,z,Ink.STONE,Profiles.SHALE)
 			_write(x^1,y,z,Ink.SLATE,Profiles.SHALE)
+		elif roll%4==1:
+			_cluster(x,y,z,bits,region)
 		return
 	for axis:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.UP]:
 		if absi(_height(x+axis.x*2,z+axis.y*2)-y)>2: return

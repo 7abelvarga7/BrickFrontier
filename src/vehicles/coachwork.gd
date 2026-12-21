@@ -89,7 +89,7 @@ static func plan(style:int) -> Array:
 		item.style=style
 	return items
 
-static func draw(k:K,item:Dictionary) -> void:
+static func draw(k:K,item:Dictionary,glass:K) -> void:
 	var p:Vector3=item.pos
 	var brick:Dictionary=item.brick.duplicate()
 	var detail:String=item.get("detail","")
@@ -106,9 +106,11 @@ static func draw(k:K,item:Dictionary) -> void:
 		"window","windshield":
 			var d:Vector3=brick.dims
 			var tilt:=-0.42 if detail=="windshield" else 0.0
-			k.box(Vector3.ZERO,Vector3(0.09,1.18,d.z-0.085),paint.darkened(0.25) if item.has("dye") else Color("5999b6"),Vector3(0,0,tilt))
+			glass.pose=k.pose
+			glass.box(Vector3.ZERO,Vector3(0.09,1.18,d.z-0.085),paint.darkened(0.25) if item.has("dye") else Color("5999b6"),Vector3(0,0,tilt))
 			for side:int in [-1,1]:
 				k.box(Vector3(0,0,side*(d.z/2-0.065)),Vector3(0.125,1.21,0.115),K.INK,Vector3(0,0,tilt))
+			glass.pose=Transform3D.IDENTITY
 			k.box(Vector3(0.064,0.21,0),Vector3(0.04,0.088,d.z-0.17),Color("b1e6f4"),Vector3(0,0,tilt))
 		"stop":
 			k.box(Vector3.ZERO,Vector3(0.985,0.375,0.985),K.INK)

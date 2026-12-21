@@ -15,6 +15,7 @@ var batches:Array[MultiMesh]=[]
 var counts:=PackedInt32Array()
 var total:=0
 var clock:=0.0
+var last_traffic:=-1.0
 var elapsed:=0.0
 var traffic:Node3D
 var parcels:Dictionary={}
@@ -27,7 +28,9 @@ uniform float clock;
 uniform float night;
 void vertex(){
 	float gait=sin(INSTANCE_CUSTOM.x+clock*INSTANCE_CUSTOM.y);
-	float a=UV.x*gait*INSTANCE_CUSTOM.z;
+	float sit=1.0-INSTANCE_CUSTOM.w;
+	float reach=UV.y>1.5 ? 1.13 : 1.54;
+	float a=UV.x*gait*INSTANCE_CUSTOM.z+sit*reach*step(0.5,UV.y);
 	float c=cos(a), s=sin(a);
 	mat2 swing=mat2(vec2(c,s),vec2(-s,c));
 	VERTEX.yz=swing*(VERTEX.yz-vec2(UV.y,0.0))+vec2(UV.y,0.0);
@@ -171,8 +174,57 @@ func _visitors(i:Vector2i,start:Vector3,code:int,eye:Vector3)->void:
 			at.y+=0.44*(1.0-smoothstep(step_in,step_in+1.5,z))
 		_put(id,at,Vector3.FORWARD if inbound else Vector3.BACK,serial if travel>0 else -serial,eye)
 
+# The driver and the approaching pedestrian use the same head, coat, limbs
+# and gait phase. A single per-instance channel folds the rig into the seat.
+const UNIFORMS:=[CASUAL,CREW,DOCK,PATROL]
+const Road:=preload("res://src/vehicles/fleet/road.gd")
+
+func _driver(ride:Array,serial:int,t:float,leaving:bool)->void:
+	var pose:Transform3D=ride[1]
+	var model:int=ride[2]
+	var bus:=model in [7,8]
+	var kind:int=UNIFORMS[posmod(serial,UNIFORMS.size())]
+	if total>=MAX_CITIZENS or counts[kind]>=batches[kind].instance_count:return
+	var hip:=Vector3(0.69,1.58,-3.84) if bus else Vector3(0.36,1.42,Road.cab_front(model)+0.95)
+	hip*=Road.VEHICLE_SCALE
+	var sit:=smoothstep(0.33,1.45,t)
+	var size:=lerpf(FIGURE_SCALE,0.49 if not bus else 0.56,sit)
+	var seat:=pose*hip-Vector3.UP*(size*1.04)
+	var heading:=-pose.basis.z
+	var point:=seat
+	if t<1.45:
+		# Approach the trailing edge from the sidewalk, then turn into the
+		# opening. The incoming commuter waits until the previous one clears.
+		var curb:=pose*Vector3(3.43,0,hip.z+0.74)
+		var walk:=-1.0 if leaving else 1.0
+		curb-=heading*walk*maxf(0.0,-t)*1.58
+		curb.y=City.START.y+Grade.offset(curb.x,curb.z)+0.38
+		var step:=pose*Vector3(1.71,0.035,hip.z+0.60)
+		point=curb.lerp(step,smoothstep(0,0.7,t)).lerp(seat,smoothstep(0.7,1.45,t))
+		var side:=-pose.basis.x*walk
+		heading=heading.slerp(side,smoothstep(-0.15,0.18,t)).slerp(-pose.basis.z,sit)
+	var moving:=1.0-smoothstep(0.38,0.76,t)
+	var mm:=batches[kind]
+	mm.set_instance_transform(counts[kind],Transform3D(Basis.looking_at(heading).scaled(Vector3.ONE*size),point))
+	mm.set_instance_custom_data(counts[kind],Color(float(serial%61)*0.103,4.8,0.36*moving,1.0-sit))
+	counts[kind]+=1
+	total+=1
+
+func _drivers()->void:
+	for ride:Array in traffic.drivers:
+		if traffic.taken.get(ride[0],-1.0)>traffic.elapsed:continue
+		var age:float=ride[3]
+		var serial:int=ride[4]
+		if age<0:
+			_driver(ride,serial,2.0,false)
+		else:
+			var previous:=serial-int(age>=traffic.CHANGE_TIME/2)
+			_driver(ride,previous,1.95-age,true)
+			_driver(ride,previous+1,age-3.78,false)
+
 func _passengers(eye:Vector3)->void:
 	if not is_instance_valid(traffic):return
+	_drivers()
 	traffic.skyline.passengers(self,eye)
 	for stop:Dictionary in traffic.curb_stops:
 		var t:float=stop.progress
@@ -298,7 +350,11 @@ func step(delta:float,at:Vector3,night:float) -> void:
 	plastic.set_shader_parameter("clock",clock)
 	plastic.set_shader_parameter("night",night)
 	elapsed+=delta
-	if elapsed<0.032: return
+	# Follow the exact traffic render tick so fast cars never leave drivers behind.
+	if is_instance_valid(traffic):
+		if traffic.elapsed==last_traffic:return
+		last_traffic=traffic.elapsed
+	elif elapsed<0.032:return
 	elapsed=0.0
 	total=0
 	counts.fill(0)
