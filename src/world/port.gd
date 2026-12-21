@@ -159,6 +159,8 @@ func populate(stream: Stream, planet := 0) -> void:
 	props.drum(beacon+Vector3.UP*2,0.46,4,K.INK)
 	props.orb(beacon+Vector3.UP*4.2,Vector3.ONE*1.4,K.CYAN,true)
 	match planet:
+		1:
+			if world.generation>=2: _moth()
 
 		2:
 			for i in 5:
@@ -380,3 +382,43 @@ func _vesper()->void:
 		_solid(arch,Vector3(2,1,16))
 		for i in 13:
 			props.box(arch+Vector3(0,-0.56,i-6),Vector3(1.8,0.16,0.64),pink if i%3 else K.CYAN,Vector3.ZERO,true)
+
+func _moth()->void:
+	_label(self,"MOTH VALE",Vector3(-42,8,0),K.GOLD)
+	for side:int in [-1,1]:
+		var kit:=K.new()
+		for i in 8:
+			var p:=Vector3(-34-14*(i%4),0,side*(15+17*(i/4)))
+			var n:=i+8*int(side>0)
+			var hue:Color=[Color("ff836d"),Color("67edc8"),Color("c399ff"),K.GOLD,Color("53cbff")][n%5]
+			var h:=4.5+float(n*7%6)
+			var cap:=p+Vector3.UP*h
+			var front:=Vector3.FORWARD*side
+			kit.drum(p+Vector3.UP*0.18,5,0.36,K.INK,Vector3.ZERO,false,4.7,12)
+			kit.drum(p+Vector3.UP*h/2,3,h,K.WHITE,Vector3.ZERO,false,1.9,9)
+			_solid(p+Vector3.UP*h/2,Vector3(5,h,5))
+			kit.orb(cap,Vector3(10,4+n%3,9),hue)
+			_solid(cap,Vector3(8,3,7))
+			for j in 12:
+				var a:=j*TAU/12
+				var v:=Vector3(sin(a),0,cos(a))
+				var eye:=cap+v*Vector3(4.8,0,4.3)
+				kit.orb(eye,Vector3.ONE*1.25,K.INK)
+				kit.orb(eye+v*0.32,Vector3.ONE*0.86,K.GOLD if j%3 else K.CYAN,true)
+				kit.orb(p+v*4.44+Vector3.UP*0.4,Vector3.ONE*0.48,hue)
+			for j in 4+n%4:
+				var tip:=cap+Vector3(sin(j*0.72+n)*j*0.45,2+j*0.85,cos(j*0.72+n)*j*0.45)
+				kit.drum(tip,2.7-j*0.34,1.1,hue if j%2 else K.INK,Vector3.ZERO,false,2.4-j*0.34,8)
+				kit.orb(tip+Vector3.UP*0.68,Vector3.ONE*0.94,K.CYAN,true)
+			var door:=p+front*2.7+Vector3.UP*1.72
+			kit.orb(door,Vector3(3.2,3.8,1.3),hue)
+			kit.orb(door+front*0.32,Vector3(2.5,3.4,1.1),K.INK)
+			kit.orb(door+front*0.86,Vector3.ONE*0.56,K.GOLD,true)
+			for j in 5:
+				kit.drum(p+front*(5.6+j*1.32)+Vector3.UP*0.05,0.62,0.1,hue,Vector3.ZERO,false,-1,6)
+			for j in 7:
+				var root_pos:=p+Vector3(5.4,0,j-3)
+				var length:=1.4+sin(n+j)*0.9
+				kit.drum(root_pos+Vector3.UP*length/2,0.12,length,K.INK)
+				kit.orb(root_pos+Vector3.UP*length,Vector3(0.65,1,0.65),hue,true)
+		kit.bake(self,finish)
