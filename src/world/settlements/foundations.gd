@@ -12,6 +12,7 @@ static func block(p: Vector2i) -> Rect2i:
 
 static func pads(planet: int) -> Array[Rect2i]:
 	var result: Array[Rect2i] = []
+	if planet==2: result.append(Rect2i(-100,-164,200,130))
 	if planet==1: result.append(Rect2i(-88,-42,62,84))
 	if planet==3: result.append(Rect2i(26,-58,62,116))
 	if planet==0:

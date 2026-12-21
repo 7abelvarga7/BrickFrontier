@@ -933,7 +933,7 @@ func _follow(dt: float) -> void:
 		if _dock_point().is_finite():
 			tell("Orbital marker   ·   K  Dock above the asteroid    ·    E  Leave skiff")
 			return
-		if craft.orbit: tell("In orbit    ·    O  Destination    %s    ·    Enter  Approach" % ["Terra Port","Luna - Moth Vale","Pyros","Aurelia - Vesper"][destination])
+		if craft.orbit: tell("In orbit    ·    O  Destination    %s    ·    Enter  Approach" % ["Terra Port","Luna - Moth Vale","Pyros - Sun Vault","Aurelia - Vesper"][destination])
 
 func _dock_point() -> Vector3:
 	for point: Vector3 in port.DOCKS:
@@ -951,6 +951,7 @@ func travel(id: int) -> bool:
 	craft.position = Vector3(0,68,-14)
 	if world.generation>=2 and id in [1,3]:
 		craft.position=Vector3(-56 if id==1 else 56,45,0)
+	if world.generation>=2 and id==2: craft.position=Vector3(18,55,-60)
 	player.position = craft.position
 	craft.linear_velocity = Vector3.ZERO
 	craft.gravity = player.gravity

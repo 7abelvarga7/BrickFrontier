@@ -163,6 +163,7 @@ func populate(stream: Stream, planet := 0) -> void:
 			if world.generation>=2: _moth()
 
 		2:
+			if world.generation>=2: _vault()
 			for i in 5:
 				var panel := Vector3(-17+i*7,3,-26)
 				props.drum(panel-Vector3.UP*1.4,0.19,3.2,K.SILVER)
@@ -422,3 +423,28 @@ func _moth()->void:
 				kit.drum(root_pos+Vector3.UP*length/2,0.12,length,K.INK)
 				kit.orb(root_pos+Vector3.UP*length,Vector3(0.65,1,0.65),hue,true)
 		kit.bake(self,finish)
+
+func _vault()->void:
+	_label(self,"SUN VAULT",Vector3(18,9,-74),K.GOLD)
+	for i in 3:
+		var b:=K.new()
+		var p:Vector3=[Vector3(-61,0,-78),Vector3(60,0,-104),Vector3(0,0,-144)][i]
+		var c:Color=[K.CYAN,K.GOLD,Color("ff438f")][i]
+		for j in 6:
+			b.drum(p+Vector3.UP*(j+0.5),17-j,1,K.INK if j%2 else K.SILVER,Vector3.ZERO,false,-1,8)
+		_solid(p+Vector3.UP*3,Vector3(23,6,23))
+		for s:int in [-1,1]:
+			for j in 16:
+				var x:=10.0+sin(j*0.36)*3 if i==0 else (12-j*0.63 if i==1 else 9.0)
+				var q:=p+Vector3(s*x,8+j*4,0)
+				b.box(q,Vector3(5,4,7),K.INK)
+				_solid(q,Vector3(5,4,7))
+				b.box(q+Vector3.UP*1.7,Vector3(5.3,0.38,7.3),c,Vector3.ZERO,true)
+				b.box(q+Vector3(0,0,3.55),Vector3(1+j%4,2,0.3),K.GOLD)
+		var eye:=p+Vector3.UP*(78 if i!=1 else 86)
+		b.orb(eye,Vector3.ONE*12,c,true)
+		for j in 48:
+			var a:=TAU*j/48
+			var r:=17.0+sin(a*(i+3))*3
+			b.box(eye+Vector3(cos(a),sin(a),0)*r,Vector3(7 if j%3 else 13,2.6,4),K.INK if j%3 else c,Vector3(0,0,a),j%3==0)
+		b.bake(self,finish)
