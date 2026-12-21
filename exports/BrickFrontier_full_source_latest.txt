@@ -1,5 +1,5 @@
 BrickFrontier COMPLETE SOURCE SNAPSHOT
-Source revision: 8179610398ecfbef40aeb02601da2866ad4c2fa6
+Source revision: 110080043e5b08253e9d32e9eae671fbbf46c970
 Branch: frontier-expedition
 Repository: https://github.com/7abelvarga7/BrickFrontier
 File sections are delimited by BEGIN FILE / END FILE.
@@ -4494,7 +4494,7 @@ static func build(p:RefCounted)->void:
 		for vertical:bool in [false,true]:
 			var normal:Vector3=(Vector3.RIGHT if vertical else Vector3.BACK)*side
 			var axis:=Vector3.BACK if vertical else Vector3.RIGHT
-			var origin:=Vector3(60,0,60)+normal*51.80
+			var origin:=Vector3(60,0,60)+normal*51.60
 			for j in range(-48,48,8):
 				if vertical and side==-1 and stairs>0 and absi(j+4)<=4: continue
 				if vertical and i.y==6 and i.x in [0,4,10,14] and absi(j+4)<=20: continue
@@ -8913,10 +8913,7 @@ const City := preload("res://src/core/city_contract.gd")
 const Grade := preload("res://src/world/elevation_map.gd")
 const Kit := preload("res://src/world/kit.gd")
 enum { CREW, OFFICE, PATROL, CASUAL, DOCK, TOURIST, RUNNER, READER, COFFEE }
-const JACKETS := ["f88024","33425c","214574","a83c48","206869","e8b54d","227e9c","775c8e","1b6562"]
-const CAPS := ["f6b623","4a3123","162c4c","40291c","d55332","d9d4af","562c20","c77346","4c2b24"]
 const FIGURE_SCALE := 0.62
-const SEAT_Y := 0.88 - 0.95 * FIGURE_SCALE
 const DARK := Color("202936")
 const FACES := [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD]
 const RANGE_SQUARED := 400.0*400.0
@@ -8930,128 +8927,386 @@ var elapsed:=0.0
 var traffic:Node3D
 var parcels:Dictionary={}
 var plastic:=ShaderMaterial.new()
+const Pilot:=preload("res://src/player/pilot.gd")
+const _hip_y:=11.2*0.084
+const SHOULDER:=24.99*0.084
+const STYLES:=[[1],[0,4,8],[2],[0,3,4,5,6,7,8,9,10],[1,3],[9,3,6],[11,3],[5,7,10],[0,4,6]]
+const PRINTS:=[[0,4],[1,13,14],[2],[5,6,7,8,9,12,15],[10,4],[11],[7,8],[12,6],[3]]
+var hat_batches:Array[MultiMesh]=[]
+var hat_counts:=PackedInt32Array()
+var _head_box:AABB
+var _torso_box:AABB
+var _shoe_cut_y:float
+var _motion:=1.0
 
-func _ready() -> void:
+func _ready()->void:
+	var pilot:=Pilot.new()
+	var parts:=pilot.outfit if pilot._load_outfit() else _fallback()
+	pilot.free()
+	_head_box=parts.head.get_aabb()
+	_torso_box=parts.torso.get_aabb()
+	var leg:AABB=parts.leg_r.get_aabb()
+	_shoe_cut_y=leg.position.y+leg.size.y*0.23
 	plastic.shader=Shader.new()
 	plastic.shader.code="""shader_type spatial;
 uniform float clock;
 uniform float night;
+uniform float hip_y;
+uniform float shoulder_y;
+uniform float shoe_cut;
+uniform sampler2D u_palette : source_color, filter_nearest;
+uniform sampler2D u_faces : source_color, filter_nearest;
+uniform sampler2D u_torsos : source_color, filter_nearest;
+varying flat int part;
+varying flat int variant;
+varying vec3 rest;
+mat2 rot(float a){
+	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
+}
 void vertex(){
-	float gait=sin(INSTANCE_CUSTOM.x+clock*INSTANCE_CUSTOM.y);
+	part=int(round(UV2.x));
+	variant=int(floor(INSTANCE_CUSTOM.x));
+	rest=VERTEX;
+	float seed=fract(INSTANCE_CUSTOM.x)*6.283185;
+	float speed=INSTANCE_CUSTOM.y;
 	float sit=1.0-INSTANCE_CUSTOM.w;
-	float reach=UV.y>1.5 ? 1.13 : 1.54;
-	float a=UV.x*gait*INSTANCE_CUSTOM.z+sit*reach*step(0.5,UV.y);
-	float c=cos(a), s=sin(a);
-	mat2 swing=mat2(vec2(c,s),vec2(-s,c));
-	VERTEX.yz=swing*(VERTEX.yz-vec2(UV.y,0.0))+vec2(UV.y,0.0);
-	NORMAL.yz=swing*NORMAL.yz;
-	// Gently shift weight while standing and lift the hips on each stride.
-	VERTEX.y+=0.038*abs(gait)*INSTANCE_CUSTOM.z;
-	float glance=0.18*sin(clock*1.35+INSTANCE_CUSTOM.x)*smoothstep(2.07,2.19,VERTEX.y);
-	mat2 turn=mat2(vec2(cos(glance),sin(glance)),vec2(-sin(glance),cos(glance)));
-	VERTEX.xz=turn*VERTEX.xz;
-	NORMAL.xz=turn*NORMAL.xz;
+	float stride=smoothstep(0.0,8.0,speed)*INSTANCE_CUSTOM.z;
+	float run=smoothstep(7.5,14.4,speed)*INSTANCE_CUSTOM.z;
+	float phase=seed+clock*min(22.0,speed*1.35+5.0*smoothstep(0.0,1.0,speed));
+	float cycle=sin(phase);
+	float sway=cos(phase)*stride;
+	float breath=sin(clock*2.1+seed);
+	float lean=(-0.095*stride-0.123*run+0.013*breath)*(1.0-sit);
+	if(part==2 || part==3 || part==4 || part==8){
+		bool arm=part!=2;
+		float pivot=arm?shoulder_y:hip_y;
+		float pose=UV2.y*cycle*(0.66*stride+0.33*run)+0.14*run+(arm?0.08+breath*0.034:-lean);
+		if(UV2.y>1.5){pose=1.0+0.025*breath;}
+		mat2 hinge=rot(mix(pose,arm?1.0:1.48,sit));
+		VERTEX.yz=hinge*(VERTEX.yz-vec2(pivot,0.0))+vec2(pivot,0.0);
+		NORMAL.yz=hinge*NORMAL.yz;
+	}
+	if(part>=5 && part<=7){
+		mat2 nod=rot(mix(-lean*0.65,-0.065,sit));
+		mat2 glance=rot(-sin(clock*1.2+seed)*0.085*(1.0-stride)*(1.0-sit));
+		VERTEX.yz=nod*(VERTEX.yz-vec2(2.43,0.0))+vec2(2.43,0.0);
+		NORMAL.yz=nod*NORMAL.yz;
+		VERTEX.xz=glance*VERTEX.xz;
+		NORMAL.xz=glance*NORMAL.xz;
+	}
+	mat2 roll=rot(0.043*sway);
+	VERTEX.xy=roll*VERTEX.xy;
+	NORMAL.xy=roll*NORMAL.xy;
+	VERTEX.yz=rot(lean)*VERTEX.yz;
+	NORMAL.yz=rot(lean)*NORMAL.yz;
+	VERTEX.y+=abs(sway)*(0.02+0.065*run)-0.045*stride*cycle*cycle;
+}
+vec3 dye(int row,int col){return texelFetch(u_palette,ivec2(col,row),0).rgb;}
+ivec2 tile(int n,vec2 uv){
+	return ivec2(n%4,n/4)*128+ivec2(clamp(uv,vec2(0.0),vec2(0.9999))*128.0);
 }
 void fragment(){
-	ALBEDO=COLOR.rgb;
+	int design=variant%16;
+	int person=variant/16;
+	vec3 color=dye(0,design);
+	vec4 ink=vec4(0.0);
+	if(part==0 && rest.z<0.0){ink=texelFetch(u_torsos,tile(design,UV),0);}
+	if(part==1 || part==2){color=rest.y<shoe_cut?dye(4,person%6):dye(1,person%10);}
+	if(part==4 || part==5){color=vec3(1.0,0.59,0.045);}
+	if(part==5 && rest.z<0.0 && UV.x>0.0 && UV.x<1.0){ink=texelFetch(u_faces,tile(person%12,UV),0);}
+	if(part==6){color=dye(2,person%10);}
+	if(part==7){color=dye(3,design==2?1:(design==0?0:person%10));}
+	if(part==8){color=COLOR.rgb;}
+	ALBEDO=mix(color,ink.rgb,ink.a);
 	ROUGHNESS=0.29;
 	CLEARCOAT=0.22;
-	EMISSION=COLOR.rgb*night*0.07;
+	EMISSION=ALBEDO*night*0.07;
 }"""
-	counts.resize(JACKETS.size())
-	for id in JACKETS.size():
-		var mm:=MultiMesh.new()
-		mm.transform_format=MultiMesh.TRANSFORM_3D
-		mm.use_custom_data=true
-		mm.mesh=_figure(id)
-		mm.instance_count=96
-		mm.visible_instance_count=0
-		var node:=MultiMeshInstance3D.new()
-		node.multimesh=mm
-		node.material_override=plastic
-		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
-		batches.append(mm)
+	plastic.set_shader_parameter("hip_y",_hip_y)
+	plastic.set_shader_parameter("shoulder_y",SHOULDER)
+	plastic.set_shader_parameter("shoe_cut",_shoe_cut_y)
+	_atlases()
+	counts.resize(9)
+	hat_counts.resize(12)
+	for id in 9:batches.append(_batch(_figure(parts,id),128))
+	for style in 12:hat_batches.append(_batch(_hat(parts.hair,style),192))
 
-func _figure(id:int) -> Mesh:
+func _batch(mesh:Mesh,capacity:int)->MultiMesh:
+	var mm:=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.use_custom_data=true
+	mm.mesh=mesh
+	mm.instance_count=capacity
+	mm.visible_instance_count=0
+	var node:=MultiMeshInstance3D.new()
+	node.multimesh=mm
+	node.material_override=plastic
+	node.extra_cull_margin=1.0
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return mm
+
+func _fallback()->Dictionary:
+	var parts:Dictionary={}
 	var k:=Kit.new()
-	var coat:=Color(JACKETS[id])
-	var hat:=Color(CAPS[id])
-	var seated:=id>=READER
-	var skin:=Color("ffbf43")
-	var pants:=Color("466582") if id in [CASUAL,TOURIST,DOCK] else DARK
-	var drink:=id in [COFFEE,OFFICE]
-	for side:int in [-1,1]:
-		# Each piece carries a signed rotation and hinge height in UV.
-		k._surface.set_uv(Vector2(side,1.04))
-		if seated:
-			k.box(Vector3(side*0.27,1.15,-0.43),Vector3(0.5,0.4,1.25),pants)
-			k.box(Vector3(side*0.27,0.67,-0.82),Vector3(0.5,0.69,0.49),pants)
-		else:
-			k.box(Vector3(side*0.27,0.56,0),Vector3(0.49,1,0.59),pants)
-		k.box(Vector3(side*0.27,0.41 if seated else 0.13,-0.9 if seated else -0.07),Vector3(0.5,0.25,0.77),DARK)
-		k._surface.set_uv(Vector2(0 if drink and side==1 else -side,1.95))
-		var bent:=side==1 and drink or id==RUNNER or seated
-		k.box(Vector3(side*0.73,1.61,-0.21 if bent else 0),Vector3(0.35,0.89,0.47),coat,Vector3(0.65 if bent else 0.0,0,0))
-		var palm:=Vector3(side*0.73,1.32 if bent else 1.1,-0.59 if bent else -0.07)
-		k.drum(Vector3(side*0.73,1.94,0),0.23,0.36,coat,Kit.Z,false,-1,8)
-		k.drum(palm+Vector3(0,0.04,0.08),0.16,0.28,skin,Kit.Z,false,-1,8)
+	k.drum(Vector3(0,2.88,0),0.55,0.94,Kit.GOLD,Vector3.ZERO,false,-1,20)
+	k.drum(Vector3(0,3.39,0),0.29,0.14,Kit.GOLD)
+	parts.head=k._surface.commit()
+	k=Kit.new()
+	k.orb(Vector3(0,3.32,0.06),Vector3(1.29,0.58,1.32),DARK)
+	k.orb(Vector3(0,3.04,0.39),Vector3(1.22,0.76,0.63),DARK)
+	parts.hair=k._surface.commit()
+	k=Kit.new()
+	k.box(Vector3(0,1.77,0),Vector3(1.16,1.24,0.8),Kit.WHITE)
+	for s:int in [-1,1]:
+		k.box(Vector3(s*0.57,1.76,0),Vector3(0.13,1.2,0.79),Kit.WHITE,Vector3(0,0,s*0.105))
+	k.drum(Vector3(0,2.4,0),0.31,0.18,Kit.WHITE)
+	parts.torso=k._surface.commit()
+	k=Kit.new()
+	k.box(Vector3(0,1.05,0),Vector3(1.34,0.22,0.81),DARK)
+	parts.hips=k._surface.commit()
+	for s:int in [-1,1]:
+		var suffix:="_r" if s<0 else "_l"
+		k=Kit.new()
+		k.box(Vector3(s*0.336,0.5,0),Vector3(0.64,0.94,0.68),DARK)
+		k.box(Vector3(s*0.336,0.12,-0.1),Vector3(0.64,0.24,0.9),DARK)
+		parts["leg"+suffix]=k._surface.commit()
+		k=Kit.new()
+		k.orb(Vector3(s*0.78,SHOULDER,0),Vector3.ONE*0.5,Kit.WHITE)
+		k.drum(Vector3(s*0.81,1.75,0),0.22,0.72,Kit.WHITE)
+		parts["arm"+suffix]=k._surface.commit()
+		k=Kit.new()
+		k.drum(Vector3(s*0.81,1.26,-0.06),0.17,0.3,Kit.GOLD,Kit.Z)
 		for hook:int in [-1,1]:
-			k.box(palm+Vector3(0,hook*0.136,-0.084),Vector3(0.26,0.12,0.2),skin,Vector3(hook*0.27,0,0))
-	k._surface.set_uv(Vector2.ZERO)
-	k.box(Vector3(0,1.57,0),Vector3(1.0,1.03,0.7),coat)
-	for side:int in [-1,1]:
-		k.box(Vector3(side*0.49,1.58,0),Vector3(0.16,0.97,0.68),coat,Vector3(0,0,-side*0.15))
-		k.box(Vector3(side*0.154,1.97,-0.36),Vector3(0.27,0.13,0.05),Kit.WHITE,Vector3(0,0,side*0.57))
-	k.box(Vector3(0,1.2,-0.371),Vector3(0.22,0.13,0.05),Kit.SILVER)
-	k.drum(Vector3(0,2.1,0),0.3,0.16,skin,Vector3.ZERO,false,-1,10)
-	k.box(Vector3(0,1.21,0),Vector3(1.12,0.13,0.72),Kit.WHITE if id in [CREW,RUNNER] else DARK)
-	k.drum(Vector3(0,2.52,0),0.49,0.72,skin,Vector3.ZERO,false,-1,14)
-	k.drum(Vector3(0,2.96,0),0.55,0.29,hat,Vector3.ZERO,false,0.44,10)
-	for side:int in [-1,1]:
-		k.drum(Vector3(side*0.18,2.55,-0.451),0.061,0.055,DARK,Kit.X,false,-1,8)
-		k.box(Vector3(side*0.18,2.575,-0.483),Vector3(0.03,0.03,0.013),Kit.WHITE)
-		k.box(Vector3(side*0.127,2.36,-0.471),Vector3(0.088,0.035,0.038),DARK,Vector3(0,0,side*0.57))
-		if id in [OFFICE,CASUAL,COFFEE,READER]:
-			k.box(Vector3(side*0.43,2.73,0.13),Vector3(0.19,0.42,0.54),hat)
-			k.box(Vector3(side*0.21,2.87,-0.39),Vector3(0.46,0.18,0.22),hat,Vector3(0,0,0.17))
-			k.box(Vector3(side*0.19,2.66,-0.461),Vector3(0.16,0.032,0.04),hat)
-	if id in [READER,CASUAL]:
-		k.box(Vector3(0,2.51,0.4),Vector3(0.83,0.92,0.34),hat)
-	if id==RUNNER:
-		k.drum(Vector3(0,2.79,0),0.51,0.13,Kit.WHITE,Vector3.ZERO,false,-1,12)
-	if id==CREW:
-		k.box(Vector3(0,3.095,0),Vector3(0.16,0.09,0.86),hat)
-	k.box(Vector3(0,2.34,-0.49),Vector3(0.22,0.05,0.04),DARK)
-	if id in [CREW,PATROL,DOCK,TOURIST]:
-		k.box(Vector3(0,2.84,-0.32),Vector3(0.91,0.1,0.72),hat)
-	if id in [CREW,DOCK]:
-		for side:int in [-1,1]:
-			k.box(Vector3(side*0.31,1.61,-0.36),Vector3(0.12,0.9,0.04),Kit.GOLD if id==DOCK else Kit.WHITE)
-	if drink:
-		k.drum(Vector3(0.73,1.56,-0.67),0.18,0.41,Kit.WHITE,Vector3.ZERO,false,0.22,8)
-		k.drum(Vector3(0.73,1.8,-0.67),0.24,0.08,DARK,Vector3.ZERO,false,-1,8)
-		k.box(Vector3(0,1.75,-0.36),Vector3(0.15,0.62,0.05),Kit.ORANGE)
-	if id==PATROL:
-		k.box(Vector3(0,2.98,-0.51),Vector3(0.19,0.2,0.09),Kit.GOLD)
-		k.box(Vector3(-0.3,1.8,-0.36),Vector3(0.22,0.23,0.06),Kit.GOLD)
-	if id==TOURIST:
-		k.box(Vector3(0,1.52,0.49),Vector3(0.94,1,0.48),Kit.RED)
-		k.box(Vector3(0,1.65,-0.43),Vector3(0.74,0.4,0.22),DARK)
-		k.drum(Vector3(0,1.65,-0.61),0.15,0.21,Kit.SILVER,Kit.X,false,-1,8)
-	if id==READER:
-		k.box(Vector3(0,1.52,-0.68),Vector3(1.31,0.64,0.13),Color("ae4732"),Vector3(-0.62,0,0))
-	return k._surface.commit()
+			k.box(Vector3(s*0.81,1.26+hook*0.14,-0.19),Vector3(0.25,0.1,0.22),Kit.GOLD)
+		parts["hand"+suffix]=k._surface.commit()
+	return parts
 
-func _put(id:int,p:Vector3,fwd:Vector3,seed_id:int,eye:Vector3) -> void:
-	if counts[id]>=batches[id].instance_count or total>=MAX_CITIZENS or p.distance_squared_to(eye)>RANGE_SQUARED: return
+func _piece(st:SurfaceTool,mesh:Mesh,id:int,hinge:=0.0)->void:
+	for surface in mesh.get_surface_count():
+		var arrays:=mesh.surface_get_arrays(surface)
+		var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+		var indices:PackedInt32Array=[]
+		if arrays[Mesh.ARRAY_INDEX]!=null:indices=arrays[Mesh.ARRAY_INDEX]
+		for n in (vertices.size() if indices.is_empty() else indices.size()):
+			var i:=n if indices.is_empty() else indices[n]
+			var v:=vertices[i]
+			var uv:=Vector2.ZERO
+			if id==5:
+				var local:=v-_head_box.get_center()
+				uv=Vector2(0.5+atan2(local.x,-local.z)/2.35,0.5-local.y/_head_box.size.y*1.25)
+			elif id==0:
+				var local:=v-_torso_box.get_center()
+				uv=Vector2(0.5+local.x/_torso_box.size.x,0.5-local.y/_torso_box.size.y)
+			st.set_uv(uv)
+			st.set_uv2(Vector2(id,hinge))
+			st.set_color(arrays[Mesh.ARRAY_COLOR][i] if id==8 and arrays[Mesh.ARRAY_COLOR]!=null else Color.WHITE)
+			st.set_normal(normals[i])
+			st.add_vertex(v)
+
+func _figure(parts:Dictionary,id:int)->Mesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_piece(st,parts.torso,0)
+	_piece(st,parts.hips,1)
+	_piece(st,parts.head,5)
+	var held:=id in [OFFICE,COFFEE,READER]
+	for s:int in [-1,1]:
+		var suffix:="_r" if s<0 else "_l"
+		var swing:=2.0 if held and (s==1 or id==READER) else float(s)
+		_piece(st,parts["leg"+suffix],2,-s)
+		_piece(st,parts["arm"+suffix],3,swing)
+		_piece(st,parts["hand"+suffix],4,swing)
+	if held:
+		var k:=Kit.new()
+		var palm:Vector3=parts.hand_l.get_aabb().get_center()
+		if id==READER:
+			palm.x=0
+			k.box(palm,Vector3(1.6,0.13,0.8),Kit.RED,Vector3(-0.4,0,0))
+			k.box(palm+Vector3(0,0.075,0),Vector3(1.53,0.05,0.73),Kit.WHITE,Vector3(-0.4,0,0))
+		else:
+			var axis:=Vector3.UP.rotated(Vector3.RIGHT,-1.0)
+			k.drum(palm+axis*0.08,0.16,0.43,Kit.WHITE,Vector3(-1,0,0),false,0.21,10)
+			k.drum(palm+axis*0.32,0.22,0.07,DARK,Vector3(-1,0,0))
+		_piece(st,k._surface.commit(),8,2.0)
+	st.index()
+	return st.commit()
+
+func _hat(hair:Mesh,style:int)->Mesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if style==0:
+		_piece(st,hair,6)
+	else:
+		var k:=Kit.new()
+		var crown:=Vector3(0,_head_box.end.y-0.18,0)
+		var soft:=style in [4,5,6,7,10]
+		if style==11:_piece(st,hair,6)
+		elif style in [2,9]:
+			k.drum(crown+Vector3.UP*0.15,0.59,0.43,DARK,Vector3.ZERO,false,0.69 if style==2 else 0.46,16)
+		else:
+			k.orb(crown+Vector3.UP*0.09,Vector3(1.32,0.73,1.34),DARK)
+		if style in [1,8,9,11]:
+			k.drum(crown,0.92 if style==9 else 0.67,0.15 if style==8 else 0.09,DARK,Vector3.ZERO,false,-1,16)
+		if style in [2,3,11]:
+			k.box(crown+Vector3(0,-0.03,-0.61),Vector3(1,0.08,0.62),DARK,Vector3(-0.12,0,0))
+		if style==1:k.box(crown+Vector3.UP*0.32,Vector3(0.16,0.31,0.98),DARK)
+		if style==8:k.orb(crown+Vector3.UP*0.49,Vector3.ONE*0.28,DARK)
+		if soft:
+			k.orb(crown+Vector3(0,-0.25,0.38),Vector3(1.22,0.96,0.72),DARK)
+			if style==4:k.orb(crown+Vector3(-0.19,0.03,-0.44),Vector3(0.96,0.41,0.52),DARK)
+			if style==6:k.orb(crown+Vector3(0,-0.49,0.83),Vector3(0.55,1.22,0.55),DARK)
+			if style==7:
+				for n in 10:k.orb(crown+Vector3(0.53,0.1,0).rotated(Vector3.UP,n*TAU/10),Vector3.ONE*0.69,DARK)
+			if style in [5,10]:
+				for s:int in [-1,1]:
+					for n in (3 if style==10 else 1):
+						k.orb(crown+Vector3(s*(0.49+0.07*(n%2)),-0.29-n*0.39,0.14),Vector3(0.39,0.93,0.87),DARK)
+		_piece(st,k._surface.commit(),6 if soft else 7)
+	st.index()
+	return st.commit()
+
+static var textures:Dictionary={}
+func _atlases()->void:
+	if textures.is_empty():
+		var palette:=Image.create(16,5,false,Image.FORMAT_RGBA8)
+		var rows:=["ff7921 344561 204478 23796e d36c34 9658ae b43943 35a6c0 355c97 292938 e8aa38 da5645 488366 77bedd edefee 993f62",
+			"26354d 315073 466582 523e3a 193443 727484 282936 475d52 764339 345a8a",
+			"43291c 201821 854331 bb602f ebba61 484047 b0a59a 633b26 382328 953d2b",
+			"ffbb26 172d54 b83736 245686 f0dbac 37906d d16722 893a69 534660 e3e8ec",
+			"191e28 4b352d 782f2a e2e1d6 273753 373338"]
+		for y in rows.size():
+			var colors:=String(rows[y]).split(" ")
+			for x in 16:palette.set_pixel(x,y,Color(colors[x%colors.size()]))
+		var faces:=Image.create(512,384,false,Image.FORMAT_RGBA8)
+		var shirts:=Image.create(512,512,false,Image.FORMAT_RGBA8)
+		for n in 12:_face(faces,n)
+		for n in 16:_shirt(shirts,n)
+		textures={"u_palette":ImageTexture.create_from_image(palette),"u_faces":ImageTexture.create_from_image(faces),"u_torsos":ImageTexture.create_from_image(shirts)}
+	for key:String in textures:plastic.set_shader_parameter(key,textures[key])
+
+func _rect(img:Image,n:int,x:int,y:int,w:int,h:int,c:=DARK)->void:
+	img.fill_rect(Rect2((n%4)*128+x,(n>>2)*128+y,w,h),c)
+
+func _dot(img:Image,n:int,x:int,y:int,r:int,c:=DARK)->void:
+	for dy in range(-r,r+1):
+		var dx:=floori(sqrt(r*r-dy*dy))
+		_rect(img,n,x-dx,y+dy,2*dx+1,1,c)
+
+func _face(img:Image,n:int)->void:
+	var skin:=Color("ffca3c")
+	var brown:=Color("663826")
+	if n==10:
+		_dot(img,n,64,78,38,brown)
+		_dot(img,n,64,69,32,skin)
+	for s:int in [-1,1]:
+		var x:=64+s*24
+		if n in [2,3]:
+			_dot(img,n,x,57,20)
+			if n==3:_dot(img,n,x,57,16,skin)
+			_rect(img,n,59,52,10,5)
+		if n==6 and s==1:_rect(img,n,x-9,55,18,4)
+		else:
+			_dot(img,n,x,57,7)
+			_dot(img,n,x-2,54,2,Color.WHITE)
+		if n in [7,9,11]:
+			for j in 22:_rect(img,n,x-11+j,35+(s*(11-j)/3 if n==11 else 0),1,4)
+		if n==8:
+			for j in 3:_dot(img,n,x+s*(j*6+2),71+5*(j%2),2,brown)
+		if n==4:
+			for j in 23:_dot(img,n,64+s*j,77+j/4,5,brown)
+	if n==5:_dot(img,n,64,103,10,brown)
+	if n==7:
+		_dot(img,n,64,87,11)
+		_dot(img,n,64,87,6,brown)
+	elif n==9:_rect(img,n,48,88,32,4)
+	else:
+		for x in range(-23,24):
+			var y:=92-roundi(x*x*0.018)
+			_rect(img,n,64+x,y,1,4)
+			if n in [1,11]:
+				_rect(img,n,64+x,81,1,y-80)
+				if y>86:_rect(img,n,64+x,84,1,y-85,Color.WHITE)
+
+func _shirt(img:Image,n:int)->void:
+	var ivory:=Color("f7f3df")
+	var gold:=Color("ffbf30")
+	var navy:=Color("293656")
+	match n:
+		0,4,10:
+			for x:int in [29,86]:_rect(img,n,x,0,13,128,ivory if n==0 else navy)
+			_rect(img,n,0,83,128,12,ivory if n==0 else navy)
+			if n==4:_rect(img,n,28,47,72,81,navy)
+			_rect(img,n,55,81,18,15,gold)
+		1,12,14:
+			for y in 72:
+				var w:=28-y/3
+				_rect(img,n,64-w,y,w*2,1,ivory if n!=14 else navy)
+				_rect(img,n,56-w,y,8,1,navy)
+				_rect(img,n,64+w,y,8,1,navy)
+			if n==1:_rect(img,n,58,8,12,58,Color("d32839"))
+			for y:int in [79,99,119]:_dot(img,n,64,y,4,gold)
+			if n==14:
+				_rect(img,n,89,52,7,30,Color.RED)
+				_rect(img,n,77,66,33,23,navy)
+		2,13:
+			_rect(img,n,62,0,4,128)
+			for x:int in [20,79]:_rect(img,n,x,56,29,6)
+			if n==2:
+				_dot(img,n,94,46,13,gold)
+				_dot(img,n,94,46,6,navy)
+				_rect(img,n,0,108,128,15)
+			else:_rect(img,n,89,37,5,31,navy)
+		3:
+			for x:int in [38,83]:_rect(img,n,x,0,7,49,ivory)
+			_rect(img,n,25,40,78,88,ivory)
+			_dot(img,n,64,74,16,Color("286549"))
+		5:
+			for x:int in [46,78]:_rect(img,n,x,0,5,49,ivory)
+			_rect(img,n,25,79,78,35,navy)
+		6,7,15:
+			for y in range(10,128,24):
+				_rect(img,n,0,y,128,5 if n==15 else 10,ivory if n==7 else navy)
+				if n==6:_rect(img,n,y,0,9,128,Color("4a193caa"))
+			if n==15:_rect(img,n,60,0,8,128,ivory)
+		8:
+			for y in 44:
+				for s:int in [-1,1]:_rect(img,n,83+s*(16-y/3),31+y,8,1,ivory)
+			for y:int in [103,116]:_rect(img,n,0,y,128,6,ivory)
+		9:
+			for y in 128:_rect(img,n,30+y/2,y,7,1,ivory)
+			_rect(img,n,74,63,35,6,gold)
+		11:
+			for x:int in [33,88]:_rect(img,n,x,0,7,58)
+			_rect(img,n,24,52,80,46)
+			_dot(img,n,64,75,20,ivory)
+			_dot(img,n,64,75,15,navy)
+			_dot(img,n,59,70,4,Color.WHITE)
+
+func _emit(id:int,pose:Transform3D,serial:int,moving:float,sit:float)->void:
+	serial=absi(serial)
+	var styles:Array=STYLES[id]
+	var prints:Array=PRINTS[id]
+	var style:int=styles[(serial/7+serial)%styles.size()]
+	var design:int=prints[(serial/5+serial)%prints.size()]
+	var person:=(serial*17+serial/11)%12
+	var data:=Color(design+16*person+float(serial%8)*0.125,_pace(id,serial)*4.2,moving,1.0-sit)
 	var mm:=batches[id]
-	var moving:=id<READER and seed_id>=0
-	var run:=id==RUNNER and moving
-	mm.set_instance_transform(counts[id],Transform3D(Basis.looking_at(fwd).scaled(Vector3.ONE*FIGURE_SCALE),p))
-	mm.set_instance_custom_data(counts[id],Color(float(seed_id%61)*0.103,_pace(id,absi(seed_id))*3.05 if moving else 1.0,0.66 if run else (0.36 if moving else 0.0),1))
+	mm.set_instance_transform(counts[id],pose)
+	mm.set_instance_custom_data(counts[id],data)
 	counts[id]+=1
 	total+=1
+	var hat:=hat_batches[style]
+	if hat_counts[style]<hat.instance_count:
+		hat.set_instance_transform(hat_counts[style],pose)
+		hat.set_instance_custom_data(hat_counts[style],data)
+		hat_counts[style]+=1
+
+func _put(id:int,p:Vector3,fwd:Vector3,seed_id:int,eye:Vector3)->void:
+	if counts[id]>=batches[id].instance_count or total>=MAX_CITIZENS or p.distance_squared_to(eye)>RANGE_SQUARED:return
+	var moving:=_motion if id<READER and seed_id>=0 else 0.0
+	_emit(id,Transform3D(Basis.looking_at(fwd).scaled(Vector3.ONE*FIGURE_SCALE),p),absi(seed_id),moving,float(id>=READER))
 
 func _pace(id:int,serial:int)->float:
 	var variation:=float((serial*43)%31)*0.024
@@ -9065,6 +9320,7 @@ func _visitors(i:Vector2i,start:Vector3,code:int,eye:Vector3)->void:
 	var lot:RefCounted=entry.rendered
 	for band:AABB in lot.nav.bands.get("south_entry",[]):
 		var x:=band.get_center().x
+		if absf(Grade.sample_height(start.x+x,start.z+band.end.z)-Grade.sample_height(start.x+x,start.z+112.8))>1.2:continue
 		var approach:=AABB(Vector3(x-0.44,0.04,band.end.z),Vector3(0.88,2.1,112.8-band.end.z))
 		if not lot.nav.clear(approach,["south_entry"]):continue
 		var serial:=code+int(x)*13
@@ -9099,7 +9355,7 @@ func _driver(ride:Array,serial:int,t:float,leaving:bool)->void:
 	hip*=Road.VEHICLE_SCALE
 	var sit:=smoothstep(0.33,1.45,t)
 	var size:=lerpf(FIGURE_SCALE,0.49 if not bus else 0.56,sit)
-	var seat:=pose*hip-Vector3.UP*(size*1.04)
+	var seat:=pose*hip-Vector3.UP*(size*_hip_y)
 	var heading:=-pose.basis.z
 	var point:=seat
 	if t<1.45:
@@ -9114,11 +9370,7 @@ func _driver(ride:Array,serial:int,t:float,leaving:bool)->void:
 		var side:=-pose.basis.x*walk
 		heading=heading.slerp(side,smoothstep(-0.15,0.18,t)).slerp(-pose.basis.z,sit)
 	var moving:=1.0-smoothstep(0.38,0.76,t)
-	var mm:=batches[kind]
-	mm.set_instance_transform(counts[kind],Transform3D(Basis.looking_at(heading).scaled(Vector3.ONE*size),point))
-	mm.set_instance_custom_data(counts[kind],Color(float(serial%61)*0.103,4.8,0.36*moving,1.0-sit))
-	counts[kind]+=1
-	total+=1
+	_emit(kind,Transform3D(Basis.looking_at(heading).scaled(Vector3.ONE*size),point),absi(serial),moving,sit)
 
 func _drivers()->void:
 	for ride:Array in traffic.drivers:
@@ -9169,7 +9421,7 @@ func _routes(i:Vector2i)->Array[Vector2]:
 		elif side==0 and i.y==0:
 			gaps.append(Vector2(base+14,base+92))
 		elif side%2==1 and i.y==6:
-			gaps.append(Vector2(base+31,base+75))
+			gaps.append(Vector2(base+31,base+78))
 		elif (side==3 and i.x==0 or side==1 and i.x==14) and i.y<6:
 			gaps.append(Vector2(base+44,base+62))
 	var routes:Array[Vector2]=[]
@@ -9181,27 +9433,41 @@ func _routes(i:Vector2i)->Array[Vector2]:
 		if b-a>65:routes.append(Vector2(a,b-a))
 	return routes
 
-func _walk(center:Vector3,heights:Vector4,u:float,sign_dir:float,id:int,serial:int,eye:Vector3,turn:float)->void:
-	var side:=floori(u/SIDE)
+var _delays:Dictionary={}
+var _tick:=0.0
+var _walker:=Vector3.INF
+
+func _walk(center:Vector3,heights:Vector4,u:float,sign_dir:float,id:int,serial:int,eye:Vector3,turn:float,key:Vector4i,speed:float)->void:
+	var side:=floori(u/SIDE)%4
 	var t:=fmod(u,SIDE)
 	var fwd:Vector3=FACES[side]
 	var inside:=fwd.cross(Vector3.UP)
-	# Opposing streams keep right and tuck in towards the curb at lamps.
-	var offset:=0.66 if sign_dir>0 else 0.0
-	if turn>=0:offset=lerpf(offset,0.66-offset,smoothstep(0,1,turn))
-	offset*=smoothstep(0,2,minf(absf(t-12),minf(absf(t-53),absf(t-94))))
-	var p:=center+fwd*(t-53)-inside*(53-offset)
-	if t<2 or t>104:
-		var first:Vector3=FACES[(side+3)%4] if t<2 else fwd
+	var lane:=7.45 if sign_dir>0 else 7.05
+	if turn>=0:lane=lerpf(lane,14.5-lane,smoothstep(0,1,turn))
+	var extent:=60.0-lane
+	var tangent:=extent-1.0
+	var p:=center+fwd*((t-53)*tangent/52.0)-inside*extent
+	if t<1 or t>105:
+		var first:Vector3=FACES[(side+3)%4] if t<1 else fwd
 		var second:=first.cross(Vector3.UP)
-		var k:=(t+2 if t<2 else t-104)/4.0
-		var corner:=center+(first-second)*(53-offset)
-		p=corner+(second*k*k-first*(1-k)*(1-k))*(2-offset)
-		fwd=first.lerp(second,k).normalized()
-	p.y+=lerpf(heights[side],heights[(side+1)%4],clampf((t-5)/96,0,1))
+		var angle:=(t+1 if t<1 else t-105)*PI/4
+		p=center+(first-second)*tangent+first*sin(angle)-second*cos(angle)
+		fwd=first*cos(angle)+second*sin(angle)
+	var along:Vector3=FACES[side]
+	var fraction:=clampf(((p-center).dot(along)+48)/96,0,1)
+	p.y+=lerpf(heights[side],heights[(side+1)%4],fraction)
 	var heading:=fwd*sign_dir
 	if turn>=0:heading=heading.rotated(Vector3.UP,PI*smoothstep(0,1,turn))
-	_put(id,p,heading,serial if turn<0 else -serial-1,eye)
+	if turn<0 and _walker.is_finite():
+		var delta:=_walker-p
+		if absf(delta.y)<2.0:
+			delta.y=0
+			if delta.length_squared()<1.45*1.45 and delta.normalized().dot(heading)>0.25:
+				_delays[key]=float(_delays.get(key,0.0))+_tick
+				speed=0.0
+	_motion=speed
+	_put(id,p,heading,serial,eye)
+	_motion=1.0
 
 func _block(i:Vector2i,eye:Vector3) -> void:
 	var start:=City.origin(i)
@@ -9224,18 +9490,28 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 				elif land_use=="park":kind=RUNNER
 			var pace:=_pace(kind,serial)
 			var direction:=1.0 if serial%2 else -1.0
-			var phase:=clock*pace+code*0.971+slot*route.y/people
+			var key:=Vector4i(i.x,i.y,int(route.x),slot)
+			var speed:=1.0
+			var phase:=(clock-float(_delays.get(key,0.0)))*pace+code*0.971+slot*route.y/people
 			var u:=direction*phase
 			var turn:=-1.0
 			if route.y<LOOP:
-				var wait:=(2.0+serial%7)*pace
-				var leg:=route.y+wait
+				var wait:=float(1+serial%2)*0.85*pace
+				var duration:=route.y+1.6
+				var leg:=duration+wait
 				phase=fposmod(phase+(leg if direction<0 else 0.0),2*leg)
 				direction=1.0 if phase<leg else -1.0
 				var distance:=fmod(phase,leg)
-				if distance>route.y:turn=(distance-route.y)/wait
-				u=route.x+(minf(distance,route.y) if direction>0 else maxf(0,route.y-distance))
-			_walk(sidewalk,walks[i][1],fposmod(u,LOOP),direction,kind,serial,eye,turn)
+				var edge:=minf(distance,duration-distance)
+				speed=smoothstep(0.0,1.6,edge)
+				# Integrate the speed ramp so the feet and world motion stop together.
+				var q:=clampf(edge/1.6,0.0,1.0)
+				var ramp:=1.6*q*q*q*(1.0-0.5*q)
+				var travel:=distance-0.8
+				if edge<1.6:travel=ramp if distance<1.6 else route.y-ramp
+				if distance>duration:turn=(distance-duration)/wait
+				u=route.x+(travel if direction>0 else route.y-travel)
+			_walk(sidewalk,walks[i][1],fposmod(u,LOOP),direction,kind,serial,eye,turn,key,speed)
 	if land_use not in ["lot","park"]: return
 	var center:=start+Vector3(60,Grade.terrace(i)*1.2,60)
 	if center.distance_squared_to(eye)>180*180: return
@@ -9248,11 +9524,20 @@ func _block(i:Vector2i,eye:Vector3) -> void:
 			var travel:=fmod(phase,leg)
 			var a:=maxf(0,travel-76)/1.6
 			var point:=center+Vector3(d*(minf(travel,76)-38+1.6*sin(a)),0.32,s*26-d*1.6*cos(a))
+			point.y=City.START.y+Grade.sample_height(point.x,point.z)+0.32
 			_put(RUNNER,point,Vector3(cos(a),0,sin(a))*d,code+78+39*s,eye)
-			_put(READER if s==1 else COFFEE,center+Vector3(16*s,SEAT_Y,30*s),Vector3.FORWARD*s,code,eye)
+			var seat:=center+Vector3(16*s,0,30*s)
+			seat.y=City.START.y+Grade.sample_height(seat.x,seat.z)+0.88-_hip_y*FIGURE_SCALE
+			_put(READER if s==1 else COFFEE,seat,Vector3.FORWARD*s,code,eye)
 	elif i.y!=6:
 		_visitors(i,start,code,eye)
-		var seat:=start+Vector3(24+14*(code%6),Grade.terrace(i)*1.2+SEAT_Y,16)
+		var entry:Dictionary=parcels.get(i,{})
+		if entry.get("lod",2)!=0:return
+		var benches:Array=entry.rendered.nav.bands.get("bench",[])
+		if benches.is_empty():return
+		var bench:AABB=benches[code%benches.size()]
+		var seat:=start+bench.get_center()
+		seat.y=center.y+0.84-_hip_y*FIGURE_SCALE
 		_put(READER if code%2==0 else COFFEE,seat,Vector3.FORWARD,code,eye)
 
 func step(delta:float,at:Vector3,night:float) -> void:
@@ -9265,9 +9550,16 @@ func step(delta:float,at:Vector3,night:float) -> void:
 		if traffic.elapsed==last_traffic:return
 		last_traffic=traffic.elapsed
 	elif elapsed<0.032:return
+	_tick=elapsed
+	_walker=Vector3.INF
+	if is_instance_valid(traffic):
+		var walker:Variant=traffic.get("walker")
+		if walker is Vector3:_walker=walker
+		elif walker is Node3D:_walker=walker.global_position
 	elapsed=0.0
 	total=0
 	counts.fill(0)
+	hat_counts.fill(0)
 	_passengers(at)
 	var cell:=Vector2i(floori((at.x-City.START.x)/City.EDGE),floori((at.z-City.START.z)/City.EDGE))
 	# Visit nearest parcels first so the population cap never clears a nearby street.
@@ -9282,6 +9574,8 @@ func step(delta:float,at:Vector3,night:float) -> void:
 				_block(i,at)
 	for id in batches.size():
 		batches[id].visible_instance_count=counts[id]
+	for style in hat_batches.size():
+		hat_batches[style].visible_instance_count=hat_counts[style]
 ======================== END FILE: src/npcs/crowd_system.gd ========================
 
 ======================== BEGIN FILE: src/player/controller.gd ========================
@@ -9590,7 +9884,7 @@ func touch_down(speed:float)->void:
 	_impact=smoothstep(4.0,23.0,speed)
 
 
-func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := false, backpack := false) -> void:
+func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := false, backpack := false, force_outfit := false, accent := Color.TRANSPARENT, hair_tint := Color.TRANSPARENT) -> void:
 	scale = Vector3.ONE * 0.62
 	# Preserve authored world positions when dressing a newly spawned guide.
 	if not limbs.is_empty():reset_pose()
@@ -9600,12 +9894,12 @@ func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := 
 	limbs.clear()
 	wear_pack = backpack
 	var worker := tint == Color.TRANSPARENT
-	var construction := worker and _load_outfit()
+	var construction := (worker or force_outfit) and _load_outfit()
 	_hip_height=11.2*0.084 if construction else 1.08
 	if worker: tint=Color("147f83")
 	var k := K.new()
 	if construction:
-		_construction_worker(helmet)
+		_construction_worker(helmet,accent if force_outfit else Color.TRANSPARENT,hair_tint if force_outfit else Color.TRANSPARENT)
 	else:
 		k.box(Vector3(0,1.58,0),Vector3(1.27,1.06,0.82),tint)
 		k.box(Vector3(0,1.12,0),Vector3(1.3,0.21,0.85),K.INK)
@@ -9685,9 +9979,15 @@ func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := 
 
 # The source parts share a common origin. Offset each mesh beneath its
 # anatomical hinge to preserve the assembled pose while rotating the limb.
-func _part(parent: Node3D, surface: ArrayMesh) -> void:
+func _part(parent: Node3D, surface: ArrayMesh, tint:=Color.TRANSPARENT) -> void:
 	var model := MeshInstance3D.new()
 	model.mesh = surface
+	if tint.a>0:
+		for i in surface.get_surface_count():
+			var source:=surface.surface_get_material(i) as BaseMaterial3D
+			var mat:=source.duplicate() as BaseMaterial3D if source else StandardMaterial3D.new()
+			mat.albedo_color=tint
+			model.set_surface_override_material(i,mat)
 	parent.add_child(model)
 	if parent != self:
 		model.position = -parent.position
@@ -9713,15 +10013,15 @@ func _read_outfit(folder:String)->bool:
 	outfit=loaded
 	return true
 
-func _construction_worker(helmet: bool) -> void:
-	_part(self,outfit.torso)
-	_part(self,outfit.hips)
+func _construction_worker(helmet: bool,accent:Color,hair_tint:Color) -> void:
+	_part(self,outfit.torso,accent)
+	_part(self,outfit.hips,accent)
 	neck=Node3D.new()
 	neck.position=Vector3.UP*2.43
 	add_child(neck)
 	_part(neck,outfit.head)
 	if not helmet:
-		_part(neck,outfit.hair)
+		_part(neck,outfit.hair,hair_tint)
 	for side: int in [-1,1]:
 		var leg := Node3D.new()
 		leg.position = Vector3(side*4*0.084,_hip_height,0)
@@ -9733,12 +10033,12 @@ func _construction_worker(helmet: bool) -> void:
 		limbs.append(arm)
 		# Source X and Z were reversed to face Godot's -Z.
 		if side < 0:
-			_part(leg,outfit.leg_r)
-			_part(arm,outfit.arm_r)
+			_part(leg,outfit.leg_r,accent)
+			_part(arm,outfit.arm_r,accent)
 			_part(arm,outfit.hand_r)
 		else:
-			_part(leg,outfit.leg_l)
-			_part(arm,outfit.arm_l)
+			_part(leg,outfit.leg_l,accent)
+			_part(arm,outfit.arm_l,accent)
 			_part(arm,outfit.hand_l)
 
 # Rigid miniature hinges. Keep a planted foot under the weight-bearing hip
@@ -16768,7 +17068,7 @@ func populate(stream: Stream, planet := 0) -> void:
 		add_child(npc)
 		npc.position = [Vector3(-5,0.18,4.2),Vector3(6.8,0.18,4.6),Vector3(-6.5,0.18,-7)][i]
 		npc.rotation.y = PI + (0.3 if i==0 else -0.3)
-		npc.dress([K.ORANGE,K.BLUE,K.CYAN][i],false,false,false,false)
+		npc.dress([K.ORANGE,K.BLUE,K.CYAN][i],false,false,false,false,true,[K.ORANGE,K.BLUE,K.CYAN][i],[Color("713521"),Color("211d2b"),Color("db8736")][i])
 		npc.scale = Vector3.ONE * 0.62
 		people.append(npc)
 		var nameplate := Letters.plate("NOVA",3.3,0.44)
@@ -16909,7 +17209,7 @@ func _street_details(planet: int) -> void:
 		var guide := Pilot.new()
 		add_child(guide)
 		guide.position = Vector3(p.x-1,0.4,p.y)
-		guide.dress(K.GOLD,false,false,true,false)
+		guide.dress(K.GOLD,false,false,true,false,true,K.GOLD,Color("584037"))
 		_label(self,Districts.DISTRICTS[planet][i][0],guide.position+Vector3.UP*4.2,K.GOLD)
 	_label(self,"TERRA LINE" if planet==0 else "TRANSIT",Vector3(-16,7,18),K.CYAN)
 	_label(self,"WORKSHOP",Vector3(0,1.6,-19.5),K.GOLD)
@@ -17264,7 +17564,7 @@ static func _road(p:RefCounted,vertical:bool,d:float) -> void:
 				continue
 			if vertical and t==60 and (p.index.y==6 or (s>0 and Elevation.flights(p.index)>0)):
 				continue
-			var base := axis*t+side*(d+s*7.35)+Vector3.UP*(lerpf(low,high,(t-12.0)/96.0)+0.38)
+			var base := axis*t+side*(d+s*6.32)+Vector3.UP*(lerpf(low,high,(t-12.0)/96.0)+0.38)
 			p.nav.reserve("lamp",AABB(base-Vector3(0.21,0,0.21),Vector3(0.42,6,0.42)))
 			p.box(base+Vector3.UP*3,Vector3(0.18,6,0.18),STEEL,"solid")
 			p.box(base+Vector3.UP*0.85,Vector3(0.42,1,0.42),STEEL,"trim")
@@ -19478,7 +19778,7 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		var fwd: Vector3 = DIRECTIONS[s]
 		var inward := fwd.cross(Vector3.UP)
 		var start := origin+Vector3(60,0.16,60)-60*(fwd+inward)
-		var pole:=start+fwd*110+inward*7.55
+		var pole:=start+fwd*110+inward*6.38
 		pole.y+=heights[(s+1)%4]
 		_put(14+_phase(s%2==0,start+fwd*120),pole,-fwd)
 
