@@ -1,0 +1,19 @@
+[gd_resource type="ArrayMesh" format=4]
+
+[sub_resource type="StandardMaterial3D" id="Builder_hips"]
+vertex_color_use_as_albedo = true
+roughness = 0.32
+
+[resource]
+_surfaces = [{
+"aabb": AABB(-0.6725, 0.70000005, -0.45, 1.345, 0.4619999, 0.85749996),
+"attribute_data": PackedByteArray("AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/AgQI/wIECP8CBAj/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/hoaG/4aGhv+Ghob/"),
+"format": 34359742479,
+"index_count": 108,
+"index_data": PackedByteArray("AAABAAIAAQADAAIABAAFAAYABQAHAAYACAAJAAoACQALAAoADAANAA4ADQAPAA4AEAARABIAEQATABIAFAAVABYAFQAXABYAGAAZABoAGQAbABoAHAAdAB4AHQAfAB4AIAAhACIAIQAjACIAJAAlACYAJQAnACYAKAApACoAKQArACoALAAtAC4ALQAvAC4AMAAxADIAMQAzADIANAA1ADYANQA3ADYAOAA5ADoAOQA7ADoAPAA9AD4APQA/AD4AQABBAEIAQQBDAEIARABFAEYARQBHAEYA"),
+"material": SubResource("Builder_hips"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 72,
+"vertex_data": PackedByteArray("9igsv2q8lD/Xo9A+9igsP2q8lD/Xo9A+9igsv4/CdT/Xo9A+9igsP4/CdT/Xo9A+9igsP2q8lD/Xo9C+9igsv2q8lD/Xo9C+9igsP4/CdT/Xo9C+9igsv4/CdT/Xo9C+9igsP2q8lD/Xo9A+9igsP2q8lD/Xo9C+9igsP4/CdT/Xo9A+9igsP4/CdT/Xo9C+9igsv2q8lD/Xo9C+9igsv2q8lD/Xo9A+9igsv4/CdT/Xo9C+9igsv4/CdT/Xo9A+9igsP2q8lD/Xo9A+9igsv2q8lD/Xo9A+9igsP2q8lD/Xo9C+9igsv2q8lD/Xo9C+9igsv4/CdT/Xo9A+9igsP4/CdT/Xo9A+9igsv4/CdT/Xo9C+9igsP4/CdT/Xo9C+zcxMvaRwfT9mZqY+zcxMPaRwfT9mZqY+zcxMvTQzMz9mZqY+zcxMPTQzMz9mZqY+zcxMPaRwfT9mZqa+zcxMvaRwfT9mZqa+zcxMPTQzMz9mZqa+zcxMvTQzMz9mZqa+zcxMPaRwfT9mZqY+zcxMPaRwfT9mZqa+zcxMPTQzMz9mZqY+zcxMPTQzMz9mZqa+zcxMvaRwfT9mZqa+zcxMvaRwfT9mZqY+zcxMvTQzMz9mZqa+zcxMvTQzMz9mZqY+zcxMPaRwfT9mZqY+zcxMvaRwfT9mZqY+zcxMPaRwfT9mZqa+zcxMvaRwfT9mZqa+zcxMvTQzMz9mZqY+zcxMPTQzMz9mZqY+zcxMvTQzMz9mZqa+zcxMPTQzMz9mZqa+KVwPvq9HkT8Urse+KVwPPq9HkT8Urse+KVwPvlO4fj8Urse+KVwPPlO4fj8Urse+KVwPPq9HkT9mZua+KVwPvq9HkT9mZua+KVwPPlO4fj9mZua+KVwPvlO4fj9mZua+KVwPPq9HkT8Urse+KVwPPq9HkT9mZua+KVwPPlO4fj8Urse+KVwPPlO4fj9mZua+KVwPvq9HkT9mZua+KVwPvq9HkT8Urse+KVwPvlO4fj9mZua+KVwPvlO4fj8Urse+KVwPPq9HkT8Urse+KVwPvq9HkT8Urse+KVwPPq9HkT9mZua+KVwPvq9HkT9mZua+KVwPvlO4fj8Urse+KVwPPlO4fj8Urse+KVwPvlO4fj9mZua+KVwPPlO4fj9mZua+/3//fwCAAID/f/9/AIAAgP9//38AgACA/3//fwCAAID//////38AgP//////fwCA//////9/AID//////38AgP//AIAAgP+///8AgACA/7///wCAAID/v///AIAAgP+/AAAAgP9//78AAACA/3//vwAAAID/f/+/AAAAgP9//78AgP//AAD/vwCA//8AAP+/AID//wAA/78AgP//AAD/vwCAAAAAAP+/AIAAAAAA/78AgAAAAAD/vwCAAAAAAP+//3//fwCAAID/f/9/AIAAgP9//38AgACA/3//fwCAAID//////38AgP//////fwCA//////9/AID//////38AgP//AIAAgP+///8AgACA/7///wCAAID/v///AIAAgP+/AAAAgP9//78AAACA/3//vwAAAID/f/+/AAAAgP9//78AgP//AAD/vwCA//8AAP+/AID//wAA/78AgP//AAD/vwCAAAAAAP+/AIAAAAAA/78AgAAAAAD/vwCAAAAAAP+//3//fwCAAID/f/9/AIAAgP9//38AgACA/3//fwCAAID//////38AgP//////fwCA//////9/AID//////38AgP//AIAAgP+///8AgACA/7///wCAAID/v///AIAAgP+/AAAAgP9//78AAACA/3//vwAAAID/f/+/AAAAgP9//78AgP//AAD/vwCA//8AAP+/AID//wAA/78AgP//AAD/vwCAAAAAAP+/AIAAAAAA/78AgAAAAAD/vwCAAAAAAP+/")
+}]

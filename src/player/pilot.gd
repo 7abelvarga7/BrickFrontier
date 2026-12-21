@@ -138,6 +138,7 @@ func _part(parent: Node3D, surface: ArrayMesh, tint:=Color.TRANSPARENT) -> void:
 			var source:=surface.surface_get_material(i) as BaseMaterial3D
 			var mat:=source.duplicate() as BaseMaterial3D if source else StandardMaterial3D.new()
 			mat.albedo_color=tint
+			mat.vertex_color_use_as_albedo=false
 			model.set_surface_override_material(i,mat)
 	parent.add_child(model)
 	if parent != self:
@@ -149,15 +150,13 @@ func _load_outfit()->bool:
 	if outfit.size()==10:return true
 	# Use the directory containing the executable even when launched via a shortcut.
 	var local:=OS.get_executable_path().get_base_dir().path_join("Builder")
-	if not OS.has_feature("editor"):
-		if _read_outfit(local):return true
-	return _read_outfit("user://Builder")
+	return _read_outfit(local) or _read_outfit("user://Builder") or _read_outfit("res://Builder")
 
 func _read_outfit(folder:String)->bool:
 	var loaded:Dictionary={}
 	for piece:String in ["torso","hips","head","hair","leg_r","leg_l","arm_r","arm_l","hand_l","hand_r"]:
 		var path:=folder.path_join(piece+".tres")
-		if not FileAccess.file_exists(path):return false
+		if not ResourceLoader.exists(path):return false
 		var mesh:=ResourceLoader.load(path,"ArrayMesh") as ArrayMesh
 		if not mesh or mesh.get_surface_count()==0:return false
 		loaded[piece]=mesh

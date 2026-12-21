@@ -224,7 +224,49 @@ func generate(edits: Dictionary) -> void:
 	for cell: Vector3i in edits:
 		_write(cell.x, cell.y, cell.z, edits[cell])
 
+const FUEL:=Ink.AZURE
+const FUEL_X:=[-156,-112,-72,-40,36]
+const FUEL_Z:=[-148,-96,-56,-36,36,68,124,164]
+
+static func fuel_sites(id:int)->Array[Vector2i]:
+	var sites:Array[Vector2i]=[]
+	var pads:=Foundations.pads(id)
+	for x:int in FUEL_X:
+		for z:int in FUEL_Z:
+			var site:=Vector2i(x,z)
+			var clear:=true
+			for pad:Rect2i in pads:
+				if pad.grow(5).has_point(site):
+					clear=false
+					break
+			if clear:sites.append(site)
+	return sites
+
+static func is_fuel(cell:Vector3i,id:int)->bool:
+	var point:=Vector2i(cell.x & ~3,cell.z & ~3)
+	return point.x in FUEL_X and point.y in FUEL_Z and fuel_sites(id).has(point)
+
+func _fuel_outcrops()->void:
+	for x:int in FUEL_X:
+		if x<start.x-4 or x>start.x+Grid.PAGE:continue
+		for z:int in FUEL_Z:
+			if z<start.y-4 or z>start.y+Grid.PAGE:continue
+			var clear:=true
+			for pad:Rect2i in _pads:
+				if pad.grow(5).has_point(Vector2i(x,z)):
+					clear=false
+					break
+			if not clear:continue
+			for dx in 4:
+				for dz in 4:
+					var base:=clampi(_height(x+dx,z+dz),2,Grid.LAYERS-12)
+					var steps:=3-(dx>>1)-(dz>>1)
+					var top_y:=maxi(base,GROUND)+steps
+					for y in range(base,top_y):
+						_write(x+dx,y,z+dz,FUEL if y>=top_y-steps else Ink.SLATE,Profiles.QUARTZ if y==top_y-1 else -1)
+
 func _grove() -> void:
+	if generation>=2:_fuel_outcrops()
 	# The same jittered lattice covers both sides of every page seam.
 	for gz in range(floori((start.y - 13) / 11.0), floori((start.y + Grid.PAGE + 4) / 11.0) + 1):
 		for gx in range(floori((start.x - 13) / 11.0), floori((start.x + Grid.PAGE + 4) / 11.0) + 1):
@@ -235,6 +277,7 @@ func _grove() -> void:
 				continue
 			if generation>=2 and planet==0 and z< -852 and z>= -980 and (absi(x-612)<28 or absi(x-1572)<28):
 				continue
+			if generation>=2 and is_fuel(Vector3i(x,0,z),planet):continue
 			if _clearance(x,z):
 				continue
 			var y := clampi(_height(x, z), 2, Grid.LAYERS - 12)

@@ -97,6 +97,7 @@ func populate(stream: Stream, planet := 0) -> void:
 	Print.add(self,"lane",Vector3(0,0.063,-5),Vector2(5,0.35),-K.X)
 	props.drum(Vector3(0,0.1,3.4),3.94,0.1,K.INK,Vector3.ZERO,false,-1,48)
 	Print.add(self,"pad",Vector3(0,0.18,3.4),Vector2.ONE*7.85,-K.X)
+	_refinery()
 	shop(-1,"REPAIRS",Color("b95c36"))
 	shop(1,"SUPPLY",Color("30657e"))
 	var glass := ShaderMaterial.new()
@@ -491,3 +492,64 @@ func _vault()->void:
 				b.drum(altar+Vector3.UP*(height+0.5+k*0.38),0.82,0.14,c,Vector3.ZERO,true,-1,6)
 			b.orb(altar+Vector3.UP*(height+2.6),Vector3.ONE*1.35,c,true)
 		b.bake(self,finish)
+
+const REFINERY:=Vector3(-18.5,0,-8)
+const MED_POD:=Vector3(-13.8,0,3.8)
+var gauge:Node3D
+var bubbles:AudioStreamPlayer3D
+
+func _refinery()->void:
+	var p:=REFINERY
+	props.box(p+Vector3.UP*0.2,Vector3(5,0.4,2.4),K.INK)
+	props.box(p+Vector3(0,1.1,0.45),Vector3(1.7,1.6,1.1),K.SILVER)
+	props.box(p+Vector3(0,1.55,1.03),Vector3(1.6,0.55,0.1),K.INK)
+	_solid(p+Vector3.UP*1.35,Vector3(5,2.7,2.4))
+	for side:int in [-1,1]:
+		var tank:=p+Vector3(1.53*side,1.9,-0.28)
+		props.drum(tank,0.61,2.8,K.BLUE,Vector3.ZERO,true)
+		glazing.drum(tank,0.73,2.84,Color("98e7ff"))
+		for y:float in [-1.4,0.0,1.4]:
+			props.drum(tank+Vector3.UP*y,0.8,0.19,K.SILVER)
+		for j in 8:
+			props.box(tank+Vector3(0,0.31*j-1.09,0.74),Vector3(0.24 if j%2 else 0.44,0.07,0.06),K.CYAN,Vector3.ZERO,true)
+	var k:=K.new()
+	k.box(Vector3(0.68,0,0),Vector3(1.36,0.29,0.08),K.CYAN,Vector3.ZERO,true)
+	gauge=k.bake(self)
+	gauge.position=p+Vector3(-0.68,1.55,1.12)
+	gauge.hide()
+	var label:=Letters.plate("E   REFINE",3.9,0.64)
+	add_child(label)
+	label.position=p+Vector3.UP*4
+	waypoints.append(label)
+	props.box(MED_POD+Vector3.UP*0.95,Vector3(1.62,1.9,0.82),K.WHITE)
+	_solid(MED_POD+Vector3.UP*0.95,Vector3(1.62,1.9,0.82))
+	for span:Vector3 in [Vector3(1.1,0.28,0.1),Vector3(0.28,1.1,0.1)]:
+		props.box(MED_POD+Vector3(0,1,0.43),span,K.RED,Vector3.ZERO,true)
+	var med:=Letters.plate("E   HEAL  3",3.4,0.53)
+	add_child(med)
+	med.position=MED_POD+Vector3.UP*2.6
+	waypoints.append(med)
+
+func refining(progress:float,running:bool)->void:
+	if not gauge:return
+	gauge.visible=running
+	gauge.scale.x=maxf(progress,0.01)
+	if running and not bubbles:
+		bubbles=AudioStreamPlayer3D.new()
+		var wav:=AudioStreamWAV.new()
+		wav.format=AudioStreamWAV.FORMAT_16_BITS
+		wav.mix_rate=11025
+		var bytes:=PackedByteArray()
+		bytes.resize(22050)
+		for i in 11025:
+			var t:=float(i%2205)/11025
+			var hz:=180+float(i/2205%3)*110
+			bytes.encode_s16(2*i,int(6800*sin(TAU*t*(hz+t*1400))*sin(PI*t*5)*exp(-17*t)))
+		wav.data=bytes
+		wav.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		wav.loop_end=11025
+		bubbles.stream=wav
+		bubbles.position=REFINERY+Vector3.UP*1.4
+		if AudioServer.get_bus_index("SFX")>=0:bubbles.bus="SFX"
+		add_child(bubbles)
+	if bubbles and bubbles.playing!=running:bubbles.playing=running

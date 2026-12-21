@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -30,6 +30,18 @@ jobs:
           cp -a templates/. "$templates/"
           test -s "$templates/windows_release_x86_64.exe"
 
+      - name: Prepare embedded and portable outfits
+        env:
+          BUNDLE: ${{ secrets.BUILDER_BUNDLE_B64 }}
+        run: |
+          if [[ -n "$BUNDLE" ]]; then
+            printf '%s' "$BUNDLE" | base64 --decode > "$RUNNER_TEMP/outfit.zip"
+            unzip -oj "$RUNNER_TEMP/outfit.zip" '*.tres' -d Builder
+          fi
+          for part in torso hips head hair leg_r leg_l arm_r arm_l hand_l hand_r; do
+            test -s "Builder/$part.tres"
+          done
+
       - name: Export standalone Windows executable
         run: |
           mkdir -p builds
@@ -39,7 +51,7 @@ jobs:
           platform="Windows Desktop"
           runnable=true
           export_filter="all_resources"
-          include_filter="data/foundry/recipes/*.json"
+          include_filter="data/foundry/recipes/*.json,Builder/*.tres"
           exclude_filter=""
           export_path="builds/BrickFrontier.exe"
 
@@ -50,10 +62,31 @@ jobs:
           godot --headless --path . --import
           godot --headless --path . --export-release "Windows Desktop" builds/BrickFrontier.exe
           test -s builds/BrickFrontier.exe
+          cp -r Builder builds/
+          cd builds
+          zip -r ../BrickFrontier-Windows-Latest.zip BrickFrontier.exe Builder
+
+      - name: Publish latest Windows build
+        if: github.ref == 'refs/heads/frontier-expedition'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          target_commitish: ${{ github.sha }}
+          name: BrickFrontier Windows
+          files: BrickFrontier-Windows-Latest.zip
+          fail_on_unmatched_files: true
+          make_latest: true
+
+      - name: Print download locations
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/frontier-expedition ]]; then
+            echo "https://github.com/7abelvarga7/BrickFrontier/releases/tag/latest"
+          fi
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
       - uses: actions/upload-artifact@v4
         with:
           name: BrickFrontier-Windows-Latest
-          path: builds/BrickFrontier.exe
+          path: builds/
           retention-days: 30
           if-no-files-found: error

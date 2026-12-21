@@ -102,6 +102,13 @@ func talk(port: Port, point: Vector3, hud: Hud) -> String:
 		return "Sol   /   Hold Space in the skiff. In orbit use O, then Enter."
 	return ""
 
+func relay_progress()->Array[String]:
+	var progress:Array[String]=[]
+	for id in Terrain.NAMES.size():
+		var state:="Online" if beacons.has(id) else "Surveyed" if scans.has(id) else "Awaiting scan"
+		progress.append("%s · %s" % [Terrain.NAMES[id],state])
+	return progress
+
 func save() -> Dictionary:
 	return {"met":met,"cells":cells,"scans":scans,"beacons":beacons,"suit":suit}
 
