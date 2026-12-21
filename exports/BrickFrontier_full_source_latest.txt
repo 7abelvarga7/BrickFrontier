@@ -1,5 +1,5 @@
 BrickFrontier COMPLETE SOURCE SNAPSHOT
-Source revision: 68f6f76ff14f3d4760ef77720e70917d664de8d1
+Source revision: 31e86d43d3e4b975d6db1ba8c8b7f7c7700b075b
 Branch: frontier-expedition
 Repository: https://github.com/7abelvarga7/BrickFrontier
 File sections are delimited by BEGIN FILE / END FILE.
@@ -1607,6 +1607,41 @@ Open B and choose Road models. This replaces the active rover bay and supports u
 - Run a focused check with godot --headless -s tests/transit.gd or substitute launch, meshes, workshop, street or studio. For performance comparisons use the same camera and preset with F8. Headless measurements skip GPU draw calls.
 ======================== END FILE: docs/CityWorkshop.md ========================
 
+======================== BEGIN FILE: docs/FilmQualityAudit.md ========================
+# BrickFrontier visual and gameplay audit
+
+## What improved in this build
+
+The highest-impact problems were visible during ordinary play. Empty vehicles still had heads, characters slid against walls, driving had little feedback from the surface, and the same small details appeared on neighboring shops. These issues were addressed before adding more geometry.
+
+| Area | Finding and change | Remaining work for film-level presentation |
+| --- | --- | --- |
+| Character | Gait now follows actual travel. Added head and torso motion, turns, idle, landing compression, swimming, flight, hand reach and steering poses. Ten optional meshes load as a complete outfit. | Facial expression variants, hand contact on arbitrary builds, door and ladder choreography, and shot-specific animation. |
+| People and transit | Eight street vehicle types exchange occupants at suitable curbs. Doors pivot, commuters sit and a new driver takes over. Drivers update on the same tick as cars. | Local actors have no lifelong schedules. Motorcycles retain a modeled rider. Train passengers still use station-local transfers. |
+| Vehicle construction | Replaced solid cabin walls and panes with an open interior and a separate glass surface on the fixed body. Added an animated pilot to road seats. | Custom extremes of seat position, roof clearance and wheelbase need visual review. Fleet trim remains molded geometry. |
+| Driving | Added axle contact and suspension filtering, surface and weather grip, combined lateral and longitudinal traction, grade loads, a 64-particle debris pool and a camera that anticipates bends. | The rigid body uses assisted handling and terrain samples. Wheel deformation, deformable crashes and independent suspension links remain out of scope. |
+| Camera and sound | The chase view eases back after manual input. Four new sound layers respond to road speed, tyre scrub, rain and city or rail motion. | Full spatial mixing, varied recordings, Doppler, voice performances, music and authored camera blocking. |
+| Architecture | Shop repetition, blank upper bands, overlapping displays and abrupt detail loss motivated trade-aware displays, seven façade motifs, better midrange frontage and more varied signage. | More district-specific silhouettes, bespoke landmarks, street-level interiors and authored long sightlines. |
+| Nature and parks | Nine habitat patch recipes, oriented foliage, worker-local mesh templates, cherry blossom clusters, lamp details and lattice bridge rails. | Seasonal growth, richer shoreline transitions, wind-driven canopy animation and aquatic life. |
+| Materials, water and sky | Four room masks, staggered evening lights, wet lane variation, rain films, coordinated river and ocean lighting, sunset and cheaper cloud sampling in reflections. | Rooms are simulated through windows. Reflected sky colors are approximations. True multi-bounce lighting and shot-specific reflections remain expensive. |
+| Building, saves and destruction | Reused existing IDs and save schema. The compiler merges matching rectangular spans and respects shelf boundaries. Checked lot overlap rejection and existing editing tests. | Destruction operates on structural tags. A merged ornament does not become an independently simulated collection of loose studs. |
+| UI and access | Existing ESC, graphics studio, inventory, builder and controller routes were regression tested. | Physical controller testing, accessibility options for motion and contrast, and a full small-screen review. |
+| Performance and release | Night lighting reuses a nearby source list, refreshing after streaming or 16 m of movement. Static and moving lamps share one list. The private outfit is separate from public source. | Benchmark on the target laptop. Some headless tests warn about remaining ObjectDB instances at shutdown. Check long sessions for sustained growth. |
+
+## Reusable building workflow
+
+Use a theme pack for material swatches and roof rules. Add a flatten_pad stamp with radius at least 10 and choose a lot ID in a recipe. Read the recipe once, then call chunk with the floor of world X and Z divided by 12, including for negative coordinates. Pass each lot and its matching preloaded theme to emit_lot on a parcel. Supply the parcel origin when converting world positions. The helper reserves the footprint before emitting geometry. This is an authoring API. The four reference recipes are tested examples and do not replace saved worlds.
+
+In foundry/shop_modules.gd, write rows from bottom to top. Use M for masonry, T for trim, A for enamel and a dot for air. Reuse an existing entry from patterns when stamping a motif. Keep adjacent colors identical where one longer brick is acceptable. The 19 patterns cover 820 occupied cells in 269 rectangles. This is a geometry count, not a measured reduction in model tokens or frame time.
+
+## Evidence and acceptance criteria
+
+- The Godot 4.8 core suite completed 1,603 checks with zero failures. The separate city survey traversed 210 parcels at three detail levels. The streetscape test counted 1,589 placements, 100 street models and 27 park lakes.
+- The city audit counted 562,668 tagged instances and no reported duplicate, floating or overlapping instances. Its resident sample contained 498 batches and 1,656,228 triangles. The earlier sample was 498 batches and 1,606,764 triangles. The added detail has a geometry cost. Resident batches do not measure rendered draw calls.
+- tests/city_motion.gd checks coverage, four themed environments, duplicate prevention, curbside operator change, departure, steering and dismount. It passed with and without the optional outfit.
+- For release sign-off, compare the same 1080p route on Balanced with VSync on. Run F8 after streaming settles, then repeat at night in rain, in a crowded intersection, at a park and after editing a building. Record frame-time spikes, memory, draw calls, visible seams and input latency. The 60 FPS target needs approximately 16.7 ms per frame. Headless checks cannot establish GPU performance or film quality.
+======================== END FILE: docs/FilmQualityAudit.md ========================
+
 ======================== BEGIN FILE: docs/STARLIGHT_QA.md ========================
 # Starlight integration · Godot 4.8
 
@@ -2048,14 +2083,41 @@ static func bake()->Dictionary:
 			if tile==2 and y%8<2: light*=0.59
 			if tile==1 and x%18<3: light*=0.37
 			if tile==3 and v<0.45 and u<0.7: light*=0.4
-			rooms.set_pixel(x,y,Color(light,light,light))
+			# One sample for rear-wall luminance, luminous prop and partition.
+			# Room UVs are projected from the bottom up on both axes.
+			var lamp:=0.0
+			var screen:=0.0
+			match tile:
+				0: # Pendant over a desk
+					if v>0.67 and a<0.014:light*=0.28
+					if v>0.59 and v<0.68 and a<0.13-(v-0.59):lamp=1.0
+					if v<0.37 and a<0.28:screen=1.0
+				1: # Bookcase and reading lamp
+					if u<0.46 and v<0.74 and (y%8<2 or x%7==1):screen=1.0
+					if absf(u-0.68)<0.014 and v<0.54:screen=1.0
+					if v>0.51 and v<0.64 and absf(u-0.68)<0.1:lamp=1.0
+				2: # Office with paired overhead strips
+					if absf(v-0.71)<0.03 and absf(a-0.17)<0.115:lamp=1.0
+					if v<0.48 and absf(a-0.17)<0.12:screen=1.0
+				3: # Plant silhouette and window blind
+					if v>0.68:screen=0.85
+					if Vector2((u-0.68)*1.6,v-0.47).length()<0.145:screen=1.0
+					if v<0.47 and absf(u-0.68)<0.048:screen=1.0
+					if v>0.46 and v<0.58 and absf(u-0.32)<0.09:lamp=1.0
+			light*=1.0-0.73*screen
+			rooms.set_pixel(x,y,Color(light,lamp,screen))
 			var mask:=0.0
 			match tile:
 				0: mask=1.0 if a<0.06 and b<0.34 else 0
 				1: mask=1.0 if x%16<8 and b<0.42 else 0
 				2: mask=1.0 if b>0.38 else 0
 				3: mask=1.0 if Vector2(x%16-8,y%16-8).length()<4 else 0
-			road.set_pixel(x,y,Color(mask,mask,mask))
+			# Periodic basins, independent of the tactile paving in red.
+			var ax:=TAU*x/128.0
+			var ay:=TAU*y/128.0
+			var basin:=0.5+0.21*sin(ax*2+cos(ay*3))+0.17*cos(ay*2+sin(ax*3))
+			basin+=0.09*sin(5*ax+3*ay)+0.04*cos(9*ay-7*ax)
+			road.set_pixel(x,y,Color(mask,basin,0.0))
 			var pane:=1.0-smoothstep(0.35,0.37,maxf(a,b+0.04))
 			facade.set_pixel(x,y,Color(pane,pane*light,1.0-smoothstep(0.42,0.46,b)))
 	for pair:Array in [["abs",finish],["rooms",rooms],["roads",road],["facade",facade]]:
@@ -2231,6 +2293,7 @@ static func _quay(p:RefCounted,at:Vector3,size:Vector3,dx:float,color:String,kin
 class_name BuildingKit
 extends RefCounted
 
+const Panels:=preload("res://foundry/shop_modules.gd")
 const Sockets:=preload("res://foundry/socket_system.gd")
 const HLOD:=preload("res://foundry/hlod_baker.gd")
 const STEEL:="243649"
@@ -2358,10 +2421,22 @@ static func _shop(p:RefCounted,front:Vector3,w:float,h:Dictionary)->void:
 	var accent:String=h.get("enamel",h.get("accent",h.palette[2]))
 	var caption:String=h.get("sign",h.title)
 	proud_sign_frame(p,front,caption,width,accent)
-	if w>=18 and not h.has("ad") and p.lod==0:
+	# A baker's counter, bookshelf, patio or shutter already owns these bays.
+	var trade:String=h.get("style","")
+	var seed_id:int=h.get("window_seed",0)
+	if w>=18 and not h.has("ad") and trade not in ["books","bakery","cafe","sports","arcade"]:
 		for side:int in SIDES:
-			var style:int=h.get("palette_id",0)+int(side>0)+h.get("mullions",1)
-			preload("res://foundry/shop_modules.gd").display(p,front+Vector3(side*5.45,0,-0.98),style,side)
+			if side<0 and h.id=="corner_laundry":continue
+			var style:int=Panels.TRADES.get(trade,seed_id) if side<0 else posmod(seed_id+5,Panels.DISPLAYS.size())
+			Panels.display(p,front+Vector3(side*5.45,0,-0.98),style,side,h.palette)
+	# Give the old arch a recessed pair of doors with glass, rails and kick plates.
+	var entry:=front+Vector3(0,1.58,-0.49)
+	p.box(entry,Vector3(2.84,2.4,0.28),STEEL,"trim")
+	for side:int in SIDES:
+		var leaf:=entry+Vector3(0.65*side,0,-0.18)
+		p.box(leaf,Vector3(1.17,2.12,0.09),"36637a","trim")
+		p.box(leaf+Vector3(0,-0.83,-0.06),Vector3(1.16,0.31,0.09),accent,"trim")
+		p.box(leaf+Vector3(-0.43*side,0.08,-0.11),Vector3(0.11,0.81,0.14),"f8bb3d","trim")
 	var at:=front+Vector3(0,4.05,-1.15)
 	_slot(p,Sockets.Kind.AWNING_SLOT,at,Vector3(width,0.86,2.3),"awning")
 	if h.has("ad"):
@@ -2369,7 +2444,7 @@ static func _shop(p:RefCounted,front:Vector3,w:float,h:Dictionary)->void:
 		p.box(at+Vector3.UP*0.19,Vector3(width,0.31,2.3),STEEL,"trim")
 		p.box(at+Vector3.FORWARD*1.08,Vector3(width,0.12,0.2),accent,"glow")
 	else:
-		var panels:=11 if h.get("flip",1)==1 else 15
+		var panels:int=[7,9,11,13,15][posmod(seed_id,5)]
 		for j in panels:
 			var stripe:=at+Vector3(((j+0.5)/panels-0.5)*width,0,0)
 			var color:=accent if j%2==0 else CREAM
@@ -2432,6 +2507,13 @@ static func build(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3)->void:
 		if h.get("wing",false):
 			p.tag(id+"wing","brick",true,true)
 			p.box(center+Vector3(size.x*0.28*h.get("flip",1),4,size.z*0.5+1),Vector3(size.x*0.36,8,2),tint)
+	elif p.lod==1 and h.get("storefront",true):
+		# Keep the projecting street profile when individual tiles drop away.
+		p.tag(id+"shop","steel")
+		var enamel:String=h.get("enamel",h.get("accent",h.palette[2]))
+		var span:=minf(size.x-2,16)
+		p.box(front+Vector3(0,4.05,-1.08),Vector3(span,0.62,2.44),enamel,"trim")
+		p.box(front+Vector3(0,5.6,-0.28),Vector3(span,1.76,0.88),STEEL,"trim")
 	if not podium:
 		p.tag(id+"roof","steel",false,true)
 		_roof(p,h,top,size)
@@ -2462,6 +2544,14 @@ static func _street_wall(p:RefCounted,h:Dictionary,c:Vector3,s:Vector3)->void:
 			p.box(blade,Vector3(1.14,rise,1.08),stone,"trim")
 			p.box(blade+Vector3.FORWARD*0.59,Vector3(0.39,rise,0.18),tile,"trim")
 	if p.lod>0:return
+	if not highrise and h.get("corner",0)!=0 and s.z>=20:
+		var side:int=h.corner
+		var yaw:=side*PI/2
+		var pattern:String=["shutter","deco","window","crest"][posmod(h.get("window_seed",0),4)]
+		for j:int in SIDES:
+			var panel:=c+Vector3(side*(s.x*0.5+0.22),7.04,j*s.z*0.252)
+			p.tag(h.id+":"+str(c)+"/side_inlay_%d"%j,"stone")
+			Panels.stamp(p,panel,Panels.patterns[pattern],Vector3(0.39,0.43,0.30),h.palette,yaw,j)
 	p.tag(h.id+":"+str(c)+"/transoms","glass")
 	# Transoms in the former blank band above the shops. Leave space for marquees.
 	if not h.get("marquee",false):
@@ -2553,10 +2643,21 @@ static func _bays(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3,id:Strin
 				p.box(at+Vector3(-bay.size.x/2+0.25,0,-0.13),Vector3(0.5,thick,0.45),edge,"trim")
 				p.tag(name_id+"/glass","glass")
 				if level<=2:
-					if level==1: continue
+					if level==1:
+						if not h.has("corner") and not h.get("custom_crown",false):
+							var band:="louvre" if h.get("storefront",true) else "window"
+							Panels.stamp(p,at+Vector3(0,-0.72,-0.14),Panels.patterns[band],Vector3((bay.size.x-1.6)/8,0.49,0.39),h.palette)
+						continue
 					if level==0: at.y=center.y+1.79
 					var lit:=(seed_id+i+int(level>0)*nx)%2==0
 					recess_window_bay(p,at,bay.size.x-1.75,2.95,h,lit,level>0)
+					if level==2 and not h.has("ad") and not h.get("custom_crown",false) and (seed_id+i)%2==0:
+						var ornament:String=["flowers","louvre","deco","crest","shutter","signal"][posmod((seed_id>>2)+i,6)]
+						if h.get("style","") in ["apartment","shop","rowhouse","chalet","weaver"]:ornament="flowers"
+						var mount:=at+Vector3(0,-1.93,-0.32)
+						var span:=Vector3(bay.size.x-2.1,0.7,0.68)
+						_slot(p,Sockets.Kind.FLOWERBOX_SLOT if ornament=="flowers" else Sockets.Kind.BANNER_SLOT,mount+Vector3.UP*0.35,span)
+						Panels.stamp(p,mount,Panels.patterns[ornament],Vector3(span.x/8,0.14,span.z),h.palette)
 				else:
 					p.box(at+Vector3.FORWARD*0.08,Vector3(bay.size.x-0.8,thick-0.5,0.16),edge,"window")
 			elif j==nz-1:
@@ -3611,20 +3712,23 @@ static func configure(env:Environment)->void:
 	env.ambient_light_color=Color("7898d3")
 	env.ambient_light_energy=0.53
 	env.adjustment_enabled=true
-	env.adjustment_saturation=1.12
+	env.adjustment_saturation=1.055
 	env.adjustment_contrast=1.055
 	env.fog_mode=Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin=290.0
 	env.fog_depth_end=2350.0
 	env.fog_depth_curve=1.45
 	env.fog_sky_affect=0.0
-	env.glow_intensity=0.17
+	env.glow_intensity=0.20
 	env.glow_hdr_threshold=1.65
 
 static func apply(env:Environment,sun:DirectionalLight3D,elevation:float,day:float,cover:float,lunar:bool)->Phase:
 	var gold:=smoothstep(-0.02,0.12,elevation)*(1.0-smoothstep(0.23,0.53,elevation))
 	env.ambient_light_energy=lerpf(0.61,0.52,day)+0.1*cover+0.07*gold
-	env.ambient_light_color=Color("7188b9").lerp(Color("a6bfe2"),day).lerp(Color("7797ca"),gold*0.53)
+	# Reflect more neutral skylight in rain and snow to avoid a double
+	# blue cast from overcast illumination and the wet surface highlights.
+	var fill:=Color("7188b9").lerp(Color("b0c5e1"),day).lerp(Color("7797ca"),gold*0.53)
+	env.ambient_light_color=fill.lerp(Color("bdc8d2"),cover*day*0.68)
 	env.fog_light_color=Color("293f61").lerp(Color("96b3d3"),day).lerp(Color("f9ba85"),gold*0.7)
 	env.fog_light_energy=lerpf(0.22,0.64,day)
 	env.fog_sun_scatter=0.07+0.17*gold
@@ -3761,7 +3865,7 @@ func chunk(index:Vector2i,size:int=12)->Dictionary:
 		if stamp.kind!="flatten_pad" or buildings.is_empty(): continue
 		var point:=Vector2(stamp.x,stamp.z)
 		if not Rect2(Vector2(origin),Vector2.ONE*size).has_point(point): continue
-		lots.append({"id":buildings[rng.randi_range(0,buildings.size()-1)],"at":Vector3(point.x,stamp.height,point.y)})
+		lots.append({"id":buildings[rng.randi_range(0,buildings.size()-1)],"radius":stamp.radius,"at":Vector3(point.x,stamp.height,point.y)})
 		var ring:=PackedVector3Array()
 		for j in 17:
 			var v:Vector2=point+Vector2.from_angle(TAU*j/16)*stamp.radius*0.7
@@ -3770,6 +3874,56 @@ func chunk(index:Vector2i,size:int=12)->Dictionary:
 	var side:=maxi(1,ceili(size/4.0))
 	var tiles:=Solver.new().solve(Vector2i.ONE*side,recipe.get("tiles",[]),rng.randi())
 	return {"origin":origin,"theme":recipe.theme,"biome":recipe.biome,"heights":heights,"flora":flora,"lots":lots,"edges":edges,"tiles":tiles,"tile_side":side}
+
+# Convert a reserved recipe pad to a catalog-compatible hero. Pass a preloaded
+# ThemePack so a worker never needs to touch the resource loader or scene tree.
+const Kit:=preload("res://foundry/building_kit.gd")
+const Pack:=preload("res://foundry/theme_pack.gd")
+const Mutator:=preload("res://foundry/variant_mutator.gd")
+const ROOF_ALIAS:={"slate":"mansard","lookout":"crenellated","parapet":"flat",
+	"hangar":"sawtooth","beacon":"airlock","terrace":"flat","setback":"flat",
+	"lantern":"dome","helipad":"flat"}
+
+func lot_spec(lot:Dictionary,theme:Pack)->Dictionary:
+	if theme==null or str(theme.id)!=recipe.get("theme","") or not theme.complete():return {}
+	if not lot.get("at") is Vector3 or not lot.get("id") is String:return {}
+	var point:Vector3=lot.at
+	var radius:=float(lot.get("radius",0))
+	if not point.is_finite() or not is_finite(radius) or radius<10:return {}
+	var site:=Vector2i(floori(point.x),floori(point.z))
+	var token:=Random.seed_for(int(recipe.seed),site.x,lot.id,str(site.y))
+	var kind:String=lot.id
+	var rule:String=theme.roof_rules[posmod(token,theme.roof_rules.size())]
+	var roof:String=ROOF_ALIAS.get(rule,rule)
+	var housing:=kind in ["cottage","inn","keep","habitat","research_post","ruin"]
+	if kind=="keep":roof="crenellated"
+	if kind=="research_post":roof="dome"
+	var colors:=[theme.wall(0,token),"ffe7bf",theme.wall(0,token+1)]
+	var hero:=Mutator.mutate({"id":kind,"title":kind.capitalize(),"style":kind,
+		"floors":2+posmod(token,3),"roof":roof,"palette":colors,
+		"storefront":not housing,"sign":kind.replace("_"," ").to_upper()},site,0)
+	hero.roof=roof
+	hero.wing=false
+	hero.attachment=0
+	# Leave room inside the circular site for steps and roof overhangs.
+	var span:=minf(32.0,floorf(radius*1.35)-3.0)
+	hero.size=Vector3(span,5*hero.floors,span)
+	return hero
+
+func emit_lot(p:RefCounted,lot:Dictionary,theme:Pack,origin:=Vector3.ZERO)->bool:
+	var hero:=lot_spec(lot,theme)
+	if hero.is_empty():return false
+	var center:Vector3=lot.at-origin-Vector3.UP*p.rise
+	var size:Vector3=hero.size
+	var footprint:=AABB(center-Vector3(size.x*0.5,0,size.z*0.5),size).grow(2.4)
+	if not p.nav.clear(footprint):return false
+	p.nav.reserve("building",footprint)
+	hero.center=center
+	p.meta.heroes.append(hero)
+	var first:int=p.lights.size()
+	Kit.build(p,hero,center,size)
+	for i in range(first,p.lights.size()):p.lights[i].y+=p.rise
+	return true
 ======================== END FILE: foundry/foundry_loader.gd ========================
 
 ======================== BEGIN FILE: foundry/foundry_studio.gd ========================
@@ -4275,7 +4429,15 @@ static func build(p:RefCounted,species:String,base:Vector3,height:float,seed_val
 			p.beam(tip-Vector3.UP*h*0.13,bud,h*0.067,spec[0])
 			p.tag(key+"/canopy","leaf")
 			p.box(bud,Vector3(0.35,0.24,0.39)*h,cap if j==2 else leaf,"studded",turn+j*PI/3)
-			if p.lod==0 and species=="willow":
+			if p.lod==0 and species=="cherry":
+				# Alternating warm and cool blossom clusters on the exposed tips.
+				for k in 2:
+					var spray:=bud+h*(radial.rotated(Vector3.UP,k-0.5)*0.165+Vector3.UP*(k*0.11-0.04))
+					var petal:="fff3d8" if (k+j+seed_value)%2 else "ffa6b7"
+					for axis in 2:
+						p.box(spray+Vector3.UP*h*axis*0.005,Vector3(0.15,0.052,0.06)*h,petal,"trim",turn+axis*PI*0.5)
+					p.box(spray+Vector3.UP*h*0.042,Vector3.ONE*h*0.039,"f3b235","trim")
+			elif p.lod==0 and species=="willow":
 				for twig in 3:
 					var d:=radial.rotated(Vector3.UP,(twig-1)*0.82)
 					var length:=0.29+0.15*rng.randf()
@@ -4379,31 +4541,85 @@ static func _road(i:Vector2i,local:Vector3)->float:
 ======================== BEGIN FILE: foundry/shop_modules.gd ========================
 extends RefCounted
 
-# A row is a left-to-right run of ten half-stud tiles. Empty cells are air.
-# Identical neighbours share one brick. Each display stays in the shop's batch.
-# Swatches from the uploaded all_downloads/colors.csv.
+# Bottom-up tile rows in facade-local coordinates. A dot leaves air.
+# Uppercase tokens take the current theme's masonry, trim and enamel.
 const INK:={"s":"243649","w":"fff1cf","g":"237841","l":"4b9f4a","t":"008f9b",
 	"r":"c91a09","y":"f8bb3d","a":"36aebf","p":"aa7f2e","b":"583927","c":"c870a0"}
 const DISPLAYS:=[
 	["bbbbbbbbbb","byybyybyyb","..r.ll.c..",".glgglglg.","..g..g.g..",".cy..r.cy."],
 	["ssssssssss","wtrwaywtrw","wtrwaywtrw","wwwwwwwwww",".rr..aaa..","..r...a..."],
 	["pppppppppp","bwwbbbbwwb","bbbbbbbbbb","wwwwwwwwww",".yy..rr.y.","..y...y..."],
-	["tttttttttt","wsaassssaw","wsaassssaw","wwwwwwwwww","..ss..ss..","..aa..aa.."]
+	["tttttttttt","wsaassssaw","wsaassssaw","wwwwwwwwww","..ss..ss..","..aa..aa.."],
+	["ssssssssss","sAAsAAsAAs","sAAsAAsAAs","TTTTTTTTTT",".pp..pp..p",".yy..yy..y"],
+	["AAAAAAAAAA","TppTppTppT","TysTysTysT","TTTTTTTTTT",".c.aa.rr.y",".r.aa.rr.c"],
+	["ssssssssss","swwsswwwss","saasssaass","ssssssssss",".ApA..AaA.",".sss..sss."],
+	["bbbbbbbbbb","TbbTMbMTbT","TTTTTTTTTT","bbbyyybbbb",".gggggggg.",".r.yl.c.y."],
+	["bbbbbbbbbb","bwwbwwbwwb","bAAbAAbAAb","TTTTTTTTTT",".ay.rw.ya.",".sy.rs.ys."],
+	["ssssssssss","sTTTssTTTs","sTTTssTTTs","ssssssssss","yp.yp.yp..","pp.pp.pp.."],
+	["pppppppppp","pwwwwwwwwp","pwwwwwwwwp","pppppppppp",".rt.gy.wA.",".rt.gy.wA."],
+	["ssssssssss","AAsAAssAAs","TTTTTTTTTT","pyp..b..pp","pyp..b..pp","TTTTTTTTTT"]
 ]
+const DETAILS:={
+	"flowers":["MMMMMMMM","TTTTTTTT","ggllgglg","r.c.yy.r"],
+	"window":["AAAAAAAA","TaasaaaT","TaasaaaT","TTTTTTTT","..AAAA.."],
+	"louvre":["TTTTTTTT","ssssssss","AAAAAAAA","ssssssss","TTTTTTTT"],
+	"deco":["...TT...","..TAAT..",".TAyyAT.","TAyyyyAT","TTTTTTTT"],
+	"shutter":["TTTTTTTT","AssTTssA","AssTTssA","AssTTssA","TTTTTTTT"],
+	"signal":["ssssssss","AAssTTss","AAssTTss","ssssssss"],
+	"crest":["TTTTTTTT",".AT..TA.","..ATTA..","...yy..."]
+}
+const TRADES:={"mill":9,"workshop":4,"service":6,"warehouse":7,"supply":8,
+	"jazz":3,"cinema":10,"bank":2,"hangar":9,"shop":5}
+static var patterns:Dictionary={}
 
-static func display(p:RefCounted,at:Vector3,style:int,mirror:int)->void:
-	var rows:Array=DISPLAYS[posmod(style,DISPLAYS.size())]
+# Decode once at script initialization. Workers only read the resulting runs.
+# Vertically adjacent runs can fuse when they have the same section and depth.
+static func _static_init()->void:
+	for i in DISPLAYS.size():patterns[i]=compile(DISPLAYS[i],4)
+	for key:String in DETAILS:patterns[key]=compile(DETAILS[key])
+
+static func compile(rows:Array,ledge:int=-1)->Array:
+	var result:Array=[]
+	var last:Dictionary={}
 	for y in rows.size():
 		var row:String=rows[y]
+		assert(row.length()==rows[0].length())
+		var current:Dictionary={}
 		var x:=0
 		while x<row.length():
 			var end:=x+1
-			while end<row.length() and row[end]==row[x]: end+=1
-			if row[x]!=".":
-				var depth:=0.88 if y<4 else 0.53
-				var offset:=Vector3(mirror*(x+end-row.length())*0.25,0.2+0.4*y,0)
-				p.box(at+offset,Vector3(0.5*(end-x)-0.012,0.394,depth),INK[row[x]],"trim")
+			while end<row.length() and row[end]==row[x]:end+=1
+			var symbol:=row[x]
+			if symbol!=".":
+				var key:=[x,end,symbol]
+				if y!=ledge and last.has(key):
+					var run:Array=last[key]
+					run[3]+=1
+					current[key]=run
+				else:
+					var run:=[(x+end-row.length())*0.5,y,end-x,1,symbol,0.6 if ledge>=0 and y>=ledge else 1.0]
+					result.append(run)
+					current[key]=run
 			x=end
+		last=current
+	return result
+
+static func stamp(p:RefCounted,at:Vector3,runs:Array,cell:Vector3,palette:Array,yaw:=0.0,mirror:=1)->void:
+	var frame:=Basis(Vector3.UP,yaw)
+	for run:Array in runs:
+		var swatch:String=run[4]
+		var hue:String
+		match swatch:
+			"M":hue=palette[0]
+			"T":hue=palette[1]
+			"A":hue=palette[2]
+			_:hue=INK[swatch]
+		var offset:=Vector3(mirror*run[0],run[1]+run[3]*0.5,0)*cell
+		var span:=Vector3(run[2],run[3],run[5])*cell
+		p.box(at+frame*offset,span-Vector3(0.012,0.006,0),hue,"trim",yaw)
+
+static func display(p:RefCounted,at:Vector3,style:int,mirror:int,palette:Array=["ba662a","ffefcc","078bc9"])->void:
+	stamp(p,at,patterns[posmod(style,DISPLAYS.size())],Vector3(0.5,0.4,0.88),palette,0.0,mirror)
 ======================== END FILE: foundry/shop_modules.gd ========================
 
 ======================== BEGIN FILE: foundry/socket_system.gd ========================
@@ -5027,7 +5243,7 @@ static func mutate(hero:Dictionary,index:Vector2i,slot:int)->Dictionary:
 		c.v=clampf(c.v*(0.89+0.026*key),0.0,1.0)
 		palette[j]=c.to_html(false)
 	h.floors=maxi(2,int(h.floors)+rng.randi_range(-1,1))
-	h.shop=PROGRAMS[posmod(serial,PROGRAMS.size())]
+	h.shop=PROGRAMS[posmod(index.x*3+index.y*5+slot,PROGRAMS.size())]
 	if not h.get("fixed_sign",false):
 		h.sign=h.get("sign",h.shop)
 	h.crown=rng.randi_range(0,2)
@@ -6896,6 +7112,7 @@ func _ready() -> void:
 	_install_routes()
 	add_child(sound)
 	expedition.populate(port)
+	builder.changed.connect(player.pilot.reach)
 	builder.changed.connect(func(placed: bool) -> void: sound.play("snap" if placed else "pop"))
 	add_child(skyline)
 	add_child(climate)
@@ -7125,7 +7342,7 @@ func _menu(open: bool) -> void:
 	builder.visible = not (open or aboard or bench.visible or rail.driving or rail.editing or hud.tailoring or _riding())
 	if craft:
 		craft.freeze = open
-	sound.loop.stream_paused = open
+	sound.pause_mix(open)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not launchpad:
@@ -7254,6 +7471,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if aboard:
 		if event is InputEventMouseMotion:
+			manual_look=1.6
 			ship_yaw -= event.relative.x*0.003
 			ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.36,0.52)
 		elif event is InputEventKey and event.pressed and not event.echo:
@@ -7596,6 +7814,9 @@ var destination := 1
 var chase := Camera3D.new()
 var ship_pitch := -0.28
 var chase_distance := 12.0
+var lead:=Vector3.ZERO
+var driver:Player.Pilot
+var manual_look:=0.0
 var ship_yaw := 0.0
 
 func _workshop_info() -> bool:
@@ -7670,10 +7891,43 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 	_follow(1)
 	return true
 
+func _seat_driver()->void:
+	if is_instance_valid(driver):driver.free()
+	if not craft.road_drive:return
+	for part:Dictionary in craft.design:
+		if part.get("type","") not in ["Seat","Cockpit"]:continue
+		var perch:Vector3=part.pos
+		var shrink:=0.49
+		if part.has("fleet"):
+			var id:int=Design.RoadPlan.Road.FLEET[part.fleet]
+			if id==2:return
+			shrink=0.48
+			perch=Vector3(0.36,0.45,Design.RoadPlan.Road.cab_front(id)+0.85)
+			if id in [7,8]:
+				perch=Vector3(0.69,0.585,-3.84)
+				shrink=0.65
+			perch*=Design.RoadPlan.Road.VEHICLE_SCALE
+		elif part.get("bucket",false):
+			shrink=0.65
+			perch+=Vector3(-0.49,-0.05,0.08)
+		else:
+			perch+=Vector3(-0.39,-0.40,0.0)
+		driver=Player.Pilot.new()
+		craft.chassis.add_child(driver)
+		driver.dress(expedition.COLORS[expedition.suit[0]])
+		driver.scale*=shrink
+		driver.position=perch-Vector3.UP*0.39*shrink
+		driver.seated(0)
+		return
+
 func _vehicle_controls() -> void:
+	lead=Vector3.ZERO
+	manual_look=0
+	_seat_driver()
 	hud.controls = ["W S  Drive    Space  Brake    A D  Steer    Shift  Boost","W  Accelerate    Space / Ctrl  Pitch    A D  Turn","W S  Propeller    A D  Rudder","Space / Ctrl  Rise / land    W S  Thrust    A D  Turn    Shift  Boost","Space / Ctrl  Collective    W S  Fly    A D  Turn"][craft.kind]+"    E  Exit"
 
 func dismount() -> void:
+	if is_instance_valid(driver):driver.free()
 	aboard = false
 	if craft:
 		craft.piloted = false
@@ -7713,8 +7967,20 @@ func _chase_view(pivot: Vector3, goal: Vector3, dt: float) -> void:
 
 func _follow(dt: float) -> void:
 	player.position = craft.position
+	if craft.road_drive:
+		manual_look=maxf(0,manual_look-dt)
+		var speed:=craft.linear_velocity.length()
+		if manual_look<=0 and speed>4:
+			ship_yaw=lerp_angle(ship_yaw,0.0,1.0-exp(-2.2*dt))
+		# Predict the bend without steering the camera while the player looks around.
+		var ahead:=craft.linear_velocity.rotated(Vector3.UP,craft.yaw_speed*0.34)
+		ahead.y=0
+		var target:=(ahead*0.085).limit_length(2.8) if manual_look<=0 else Vector3.ZERO
+		lead=lead.lerp(target,1.0-exp(-5.4*dt))
+		if is_instance_valid(driver):driver.seated(craft.steer_angle*2.35,dt)
 	var facing := Basis(Vector3.UP,craft.rotation.y+ship_yaw)*Basis(Vector3.RIGHT,ship_pitch)
 	var pivot := craft.position+Vector3.UP*float(craft.get_meta("eye",maxf(1.1,craft.envelope.end.y+0.35)))
+	pivot+=lead
 	var boom := chase_distance+minf(craft.linear_velocity.length()*0.06,2.4)
 	_chase_view(pivot,pivot+Vector3.UP*0.3+facing.z*boom,dt)
 	if craft.spaceworthy() and not craft.landing:
@@ -7804,7 +8070,10 @@ func _activities(dt: float) -> void:
 	elif aboard:
 		speed = craft.linear_velocity.length()
 		engine = ["rover","prop","rover","jet","prop"][craft.kind]
-	sound.step(dt,engine,speed,player.grounded and not aboard and not rail.driving,rail.driving)
+	var driving:=aboard and craft.road_drive
+	sound.step(dt,engine,speed,player.grounded and not aboard and not rail.driving and not _riding(),rail.driving)
+	sound.mix_world(dt,craft if driving else null,climate.weather if world.planet==0 else 0,
+		is_instance_valid(city) and player.position.x>60 and player.position.y<110,_riding())
 
 func _train(enter: bool) -> void:
 	rail.driving = enter
@@ -8081,6 +8350,7 @@ func _pad_step(dt: float) -> void:
 	if builder.visible and not aboard and not rail.driving and Pad.held(JOY_BUTTON_BACK):
 		look*=0.35
 	if aboard or rail.driving or _riding():
+		if look!=Vector2.ZERO:manual_look=1.6
 		ship_yaw -= look.x*3.1
 		ship_pitch = clampf(ship_pitch-look.y*2.35,-1.36,0.52)
 	elif look!=Vector2.ZERO:
@@ -8471,12 +8741,18 @@ func _ready() -> void:
 		pool.append(s)
 	for name_text: String in ["snap","pop","step","chime","ui","whistle","chug","rover","jet","prop"]:
 		bank[name_text] = _tone(name_text)
+	for key:String in ["road","scrub","rain","avenue"]:
+		var channel:=AudioStreamPlayer.new()
+		channel.stream=_tone(key)
+		channel.volume_db=-80
+		add_child(channel)
+		beds.append(channel)
 
 func _tone(key: String) -> AudioStreamWAV:
 	var clip := AudioStreamWAV.new()
 	clip.format = AudioStreamWAV.FORMAT_16_BITS
 	clip.mix_rate = 22050
-	var sustain := key in ["rover","jet","prop"]
+	var sustain := key in ["rover","jet","prop","road","scrub","rain","avenue"]
 	var duration := 1.0 if sustain else (0.61 if key in ["whistle","chime"] else 0.16)
 	var samples := int(duration*clip.mix_rate)
 	var buf := PackedByteArray()
@@ -8498,6 +8774,10 @@ func _tone(key: String) -> AudioStreamWAV:
 			"ui": value = sin(u*1120)*exp(-37*t)
 			"whistle": value = (sin(u*536)+sin(u*794))*sin(PI*t/duration)*0.42
 			"chug": value = (low*2+sin(u*92))*exp(-18*t)
+			"road": value = low*1.6+0.11*sin(u*81)*(1+0.4*sin(u*16))
+			"scrub": value = (0.43*sin(u*727+1.6*sin(u*14))+0.23*sin(u*917)+low)*0.83
+			"rain": value = (noise-low)*0.46+low*0.58
+			"avenue": value = 0.33*sin(u*48)+0.24*sin(u*97)+low*0.86+0.12*sin(u*149+sin(u*2))
 			"rover": value = sin(u*54)+0.36*sin(u*108)+0.14*sin(u*223)
 			"jet": value = noise*0.28+low*2+0.34*sin(u*384)
 			"prop": value = (sin(u*89)+low)*(0.67+0.33*sin(u*19))
@@ -8530,9 +8810,54 @@ func step(dt: float, engine: String, speed: float, walking: bool, train: bool) -
 		cadence = clampf(2.3/speed,0.14,0.53)
 
 func _exit_tree() -> void:
+	for channel in beds:channel.stop()
 	loop.stop()
 	for speaker in pool:
 		speaker.stop()
+
+# Dedicated channels keep continuous sounds out of the one-shot voice pool.
+var beds:Array[AudioStreamPlayer]=[]
+var rpm:=0.8
+var gear:=0
+
+func pause_mix(paused:bool)->void:
+	loop.stream_paused=paused
+	for channel in beds:channel.stream_paused=paused
+
+func _mix(index:int,volume:float,pitch:float,dt:float)->void:
+	var channel:=beds[index]
+	var level:=lerpf(channel.volume_linear,volume,1.0-exp(-9*dt))
+	if level<0.0005 and volume==0:
+		if channel.playing:channel.stop()
+		return
+	channel.volume_linear=level
+	channel.pitch_scale=lerpf(channel.pitch_scale,pitch,1.0-exp(-6*dt))
+	if not channel.playing:channel.play()
+
+func mix_world(dt:float,car:RigidBody3D,weather:int,city:bool,metro:bool)->void:
+	var roll:=0.0
+	var skid:=0.0
+	var pace:=0.0
+	if car:
+		var speed:=absf(car.linear_velocity.dot(car.basis.z))
+		pace=smoothstep(1,43,speed)
+		var load:=absf(float(car.axis(KEY_W,KEY_S)))
+		# Hysteresis prevents repeated shifts when cornering near the threshold.
+		if gear<4 and speed>12.0+gear*10:gear+=1
+		elif gear>0 and speed<gear*10-1:gear-=1
+		var revs:=0.76+clampf((speed-gear*6.8)/(13+gear*3),0,1.3)+0.13*load
+		rpm=lerpf(rpm,revs,1.0-exp(-8*dt))
+		loop.pitch_scale=rpm
+		loop.volume_db=-21+load*5+pace*2
+		roll=pace*float(car.contact_fraction)*(0.12+0.12*float(car.loose_surface)+0.10*float(weather==1))
+		skid=float(car.tyre_slip)*smoothstep(2,12,speed)*0.20
+	else:
+		gear=0
+		rpm=0.8
+	_mix(0,roll,0.64+pace*0.88,dt)
+	_mix(1,skid,0.83+pace*0.36,dt)
+	_mix(2,0.15 if weather==1 else 0.0,1.0,dt)
+	_mix(3,0.16 if metro else (0.057 if city else 0.0),1.24 if metro else 0.81,dt)
 ======================== END FILE: src/core/sound.gd ========================
 
 ======================== BEGIN FILE: src/gameplay/world_builder.gd ========================
@@ -8597,6 +8922,7 @@ var batches:Array[MultiMesh]=[]
 var counts:=PackedInt32Array()
 var total:=0
 var clock:=0.0
+var last_traffic:=-1.0
 var elapsed:=0.0
 var traffic:Node3D
 var parcels:Dictionary={}
@@ -8609,7 +8935,9 @@ uniform float clock;
 uniform float night;
 void vertex(){
 	float gait=sin(INSTANCE_CUSTOM.x+clock*INSTANCE_CUSTOM.y);
-	float a=UV.x*gait*INSTANCE_CUSTOM.z;
+	float sit=1.0-INSTANCE_CUSTOM.w;
+	float reach=UV.y>1.5 ? 1.13 : 1.54;
+	float a=UV.x*gait*INSTANCE_CUSTOM.z+sit*reach*step(0.5,UV.y);
 	float c=cos(a), s=sin(a);
 	mat2 swing=mat2(vec2(c,s),vec2(-s,c));
 	VERTEX.yz=swing*(VERTEX.yz-vec2(UV.y,0.0))+vec2(UV.y,0.0);
@@ -8753,8 +9081,57 @@ func _visitors(i:Vector2i,start:Vector3,code:int,eye:Vector3)->void:
 			at.y+=0.44*(1.0-smoothstep(step_in,step_in+1.5,z))
 		_put(id,at,Vector3.FORWARD if inbound else Vector3.BACK,serial if travel>0 else -serial,eye)
 
+# The driver and the approaching pedestrian use the same head, coat, limbs
+# and gait phase. A single per-instance channel folds the rig into the seat.
+const UNIFORMS:=[CASUAL,CREW,DOCK,PATROL]
+const Road:=preload("res://src/vehicles/fleet/road.gd")
+
+func _driver(ride:Array,serial:int,t:float,leaving:bool)->void:
+	var pose:Transform3D=ride[1]
+	var model:int=ride[2]
+	var bus:=model in [7,8]
+	var kind:int=UNIFORMS[posmod(serial,UNIFORMS.size())]
+	if total>=MAX_CITIZENS or counts[kind]>=batches[kind].instance_count:return
+	var hip:=Vector3(0.69,1.58,-3.84) if bus else Vector3(0.36,1.42,Road.cab_front(model)+0.95)
+	hip*=Road.VEHICLE_SCALE
+	var sit:=smoothstep(0.33,1.45,t)
+	var size:=lerpf(FIGURE_SCALE,0.49 if not bus else 0.56,sit)
+	var seat:=pose*hip-Vector3.UP*(size*1.04)
+	var heading:=-pose.basis.z
+	var point:=seat
+	if t<1.45:
+		# Approach the trailing edge from the sidewalk, then turn into the
+		# opening. The incoming commuter waits until the previous one clears.
+		var curb:=pose*Vector3(3.43,0,hip.z+0.74)
+		var walk:=-1.0 if leaving else 1.0
+		curb-=heading*walk*maxf(0.0,-t)*1.58
+		curb.y=City.START.y+Grade.offset(curb.x,curb.z)+0.38
+		var step:=pose*Vector3(1.71,0.035,hip.z+0.60)
+		point=curb.lerp(step,smoothstep(0,0.7,t)).lerp(seat,smoothstep(0.7,1.45,t))
+		var side:=-pose.basis.x*walk
+		heading=heading.slerp(side,smoothstep(-0.15,0.18,t)).slerp(-pose.basis.z,sit)
+	var moving:=1.0-smoothstep(0.38,0.76,t)
+	var mm:=batches[kind]
+	mm.set_instance_transform(counts[kind],Transform3D(Basis.looking_at(heading).scaled(Vector3.ONE*size),point))
+	mm.set_instance_custom_data(counts[kind],Color(float(serial%61)*0.103,4.8,0.36*moving,1.0-sit))
+	counts[kind]+=1
+	total+=1
+
+func _drivers()->void:
+	for ride:Array in traffic.drivers:
+		if traffic.taken.get(ride[0],-1.0)>traffic.elapsed:continue
+		var age:float=ride[3]
+		var serial:int=ride[4]
+		if age<0:
+			_driver(ride,serial,2.0,false)
+		else:
+			var previous:=serial-int(age>=traffic.CHANGE_TIME/2)
+			_driver(ride,previous,1.95-age,true)
+			_driver(ride,previous+1,age-3.78,false)
+
 func _passengers(eye:Vector3)->void:
 	if not is_instance_valid(traffic):return
+	_drivers()
 	traffic.skyline.passengers(self,eye)
 	for stop:Dictionary in traffic.curb_stops:
 		var t:float=stop.progress
@@ -8880,7 +9257,11 @@ func step(delta:float,at:Vector3,night:float) -> void:
 	plastic.set_shader_parameter("clock",clock)
 	plastic.set_shader_parameter("night",night)
 	elapsed+=delta
-	if elapsed<0.032: return
+	# Follow the exact traffic render tick so fast cars never leave drivers behind.
+	if is_instance_valid(traffic):
+		if traffic.elapsed==last_traffic:return
+		last_traffic=traffic.elapsed
+	elif elapsed<0.032:return
 	elapsed=0.0
 	total=0
 	counts.fill(0)
@@ -8940,6 +9321,7 @@ func _ready() -> void:
 func reset() -> void:
 	position = Terrain.SPAWN
 	rotation = Vector3.ZERO
+	pilot.reset_pose()
 	camera.rotation.x = -0.27
 	view()
 	velocity = Vector3.ZERO
@@ -9006,10 +9388,15 @@ func step(delta: float) -> void:
 	# Accelerate on a disk so diagonal changes of direction don't grant extra thrust.
 	var horizontal := Vector2(velocity.x,velocity.z)
 	var target := Vector2(wish.x,wish.z)
-	var swimming := not flying and world.planet == 0 and position.y < world.water_level(position)
+	var depth:=world.water_level(position)-position.y if world.planet==0 else 0.0
+	var swimming:=not flying and depth>0.42
+	var wading:=not flying and depth>0.05 and not swimming
 	var acceleration := 85.0 if grounded or flying else 38.0
 	if swimming:
 		target *= 0.58
+		acceleration = 22.0
+	elif wading:
+		target*=0.83
 	elif grounded and target.is_zero_approx():
 		acceleration = 110.0
 	horizontal = horizontal.move_toward(target,acceleration*delta)
@@ -9020,7 +9407,13 @@ func step(delta: float) -> void:
 	if grounded and not flying and _jump_buffer <= 0.0 and wish.length_squared()>0:
 		position.y += _low_step(velocity*delta)
 	if swimming:
-		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A) else maxf(-3,velocity.y-8*delta)
+		# Damped buoyancy floats the shoulders at the surface. Diving is explicit.
+		var up:=Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A)
+		var down:=Input.is_physical_key_pressed(KEY_CTRL) or Pad.held(JOY_BUTTON_B)
+		var buoyancy:=clampf(15.0*(depth-1.23)-6.0*velocity.y,-24.0,45.0)
+		velocity.y=clampf(velocity.y+buoyancy*delta,-4.0,6.0)
+		if up:velocity.y=6.0
+		elif down:velocity.y=-4.0
 	elif flying:
 		velocity.y = wish.y
 	elif _jump_buffer > 0.0 and _ledge_grace > 0.0:
@@ -9034,14 +9427,22 @@ func step(delta: float) -> void:
 		_ledge_grace = 0.0
 	_jump_buffer = maxf(0.0,_jump_buffer-delta)
 	_ledge_grace = maxf(0.0,_ledge_grace-delta)
+	var before:=position
+	var descent:=-velocity.y
 	move_body(velocity * delta)
+	if grounded and not (swimming or flying) and descent>4.0:pilot.touch_down(descent)
 	view()
 	clock += delta
 	drone.position = Vector3(-1.55,1.1+sin(clock*3)*0.12,0.4)
-	var local := basis.inverse()*Vector3(velocity.x,0,velocity.z)
-	if local.length_squared() > 0.04:
-		pilot.rotation.y = lerp_angle(pilot.rotation.y,atan2(-local.x,-local.z),1.0-exp(-17.0*delta))
-	pilot.walk(delta,local.length(),flying,grounded,velocity.y)
+	# Drive stride from actual travel so contact with walls stops foot motion.
+	var travel:=(position-before)/maxf(delta,0.00001)
+	var local:=basis.transposed()*Vector3(travel.x,0,travel.z)
+	var turn:=0.0
+	if local.length_squared()>0.04:
+		var heading:=atan2(-local.x,-local.z)
+		turn=angle_difference(pilot.rotation.y,heading)
+		pilot.rotation.y=lerp_angle(pilot.rotation.y,heading,1.0-exp(-17.0*delta))
+	pilot.walk(delta,minf(speed,local.length()),flying,grounded,velocity.y,swimming,turn,camera.rotation.x)
 
 func _obstacle(cell:Vector3i,body:AABB)->AABB:
 	var box:=AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT)
@@ -9156,18 +9557,47 @@ var phase := 0.0
 var pack: Node3D
 var jets: Node3D
 var wear_pack := false
+var neck:Node3D
+var _time:=0.0
+var _impact:=0.0
+var _stroke:=1.0
+var _placing:=true
+var _hip_height:=1.08
+var _pace:=0.0
+var _balance:=0.0
+
+func reset_pose()->void:
+	rotation=Vector3.ZERO
+	position=Vector3.ZERO
+	phase=0.0
+	_time=0.0
+	_pace=0.0
+	_impact=0.0
+	_stroke=1.0
+	_balance=0.0
+	for limb:Node3D in limbs:limb.rotation=Vector3.ZERO
+	if neck:neck.rotation=Vector3.ZERO
+
+func reach(placed:bool)->void:
+	_placing=placed
+	_stroke=0.0
+
+func touch_down(speed:float)->void:
+	_impact=smoothstep(4.0,23.0,speed)
+
 
 func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := false, backpack := false) -> void:
 	scale = Vector3.ONE * 0.62
+	# Preserve authored world positions when dressing a newly spawned guide.
+	if not limbs.is_empty():reset_pose()
+	neck=null
 	for child in get_children():
 		child.free()
-	if not limbs.is_empty():
-		rotation = Vector3.ZERO
-		position = Vector3.ZERO
 	limbs.clear()
 	wear_pack = backpack
 	var worker := tint == Color.TRANSPARENT
 	var construction := worker and _load_outfit()
+	_hip_height=11.2*0.084 if construction else 1.08
 	if worker: tint=Color("147f83")
 	var k := K.new()
 	if construction:
@@ -9201,7 +9631,11 @@ func dress(tint := Color.TRANSPARENT, helmet := false, visor := false, badge := 
 		k.orb(Vector3(0,2.72,-0.49),Vector3(1.45,0.95,0.94),K.INK)
 		k.box(Vector3(-0.24,2.87,-0.94),Vector3(0.43,0.055,0.05),K.CYAN)
 	if not construction or helmet or visor:
-		k.bake(self)
+		if construction:
+			# Helmet and visor share the same pivot as the printed face.
+			k.bake(neck).position=-neck.position
+		else:
+			k.bake(self)
 	pack = Node3D.new()
 	add_child(pack)
 	pack.visible = backpack
@@ -9258,27 +9692,35 @@ var outfit:Dictionary={}
 
 func _load_outfit()->bool:
 	if outfit.size()==10:return true
-	var folder:="user://Builder"
+	# Use the directory containing the executable even when launched via a shortcut.
+	var local:=OS.get_executable_path().get_base_dir().path_join("Builder")
 	if not OS.has_feature("editor"):
-		var local:=OS.get_executable_path().get_base_dir().path_join("Builder")
-		if DirAccess.dir_exists_absolute(local):folder=local
+		if _read_outfit(local):return true
+	return _read_outfit("user://Builder")
+
+func _read_outfit(folder:String)->bool:
+	var loaded:Dictionary={}
 	for piece:String in ["torso","hips","head","hair","leg_r","leg_l","arm_r","arm_l","hand_l","hand_r"]:
 		var path:=folder.path_join(piece+".tres")
 		if not FileAccess.file_exists(path):return false
 		var mesh:=ResourceLoader.load(path,"ArrayMesh") as ArrayMesh
-		if not mesh:return false
-		outfit[piece]=mesh
+		if not mesh or mesh.get_surface_count()==0:return false
+		loaded[piece]=mesh
+	outfit=loaded
 	return true
 
 func _construction_worker(helmet: bool) -> void:
 	_part(self,outfit.torso)
 	_part(self,outfit.hips)
-	_part(self,outfit.head)
+	neck=Node3D.new()
+	neck.position=Vector3.UP*2.43
+	add_child(neck)
+	_part(neck,outfit.head)
 	if not helmet:
-		_part(self,outfit.hair)
+		_part(neck,outfit.hair)
 	for side: int in [-1,1]:
 		var leg := Node3D.new()
-		leg.position = Vector3(side*4,11.2,0)*0.084
+		leg.position = Vector3(side*4*0.084,_hip_height,0)
 		add_child(leg)
 		limbs.append(leg)
 		var arm := Node3D.new()
@@ -9295,27 +9737,88 @@ func _construction_worker(helmet: bool) -> void:
 			_part(arm,outfit.arm_l)
 			_part(arm,outfit.hand_l)
 
-func walk(dt: float, speed: float, fly: bool, on_floor := true, rise := 0.0) -> void:
-	var blend := 1.0-exp(-18.0*dt)
-	var stride := minf(1.0,speed/7.8)
-	if on_floor:
-		phase = fmod(phase+dt*minf(speed*1.95,21.0),TAU)
-	pack.visible = wear_pack or fly
-	jets.visible = fly
-	var lift := absf(sin(phase))*0.065*stride if on_floor else 0.0
-	position.y = lerpf(position.y,lift,blend)
-	var lean := -0.18 if fly else -minf(0.13,speed*0.009)
-	rotation.x = lerpf(rotation.x,lean,blend)
+# Rigid miniature hinges. Keep a planted foot under the weight-bearing hip
+# and rotate the flying/swimming pose around its centre, not around the feet.
+func walk(dt:float,speed:float,fly:bool,on_floor:=true,rise:=0.0,swim:=false,turn:=0.0,pitch:=0.0)->void:
+	var blend:=1.0-exp(-22.0*dt)
+	_time=fmod(_time+dt,TAU*20)
+	_stroke=minf(1.0,_stroke+dt/(0.31 if _placing else 0.41))
+	var reach_weight:=sin(PI*smoothstep(0.0,1.0,_stroke))
+	var breath:=sin(_time*2.1)
+	_balance=lerpf(_balance,clampf(turn,-1.0,1.0),1.0-exp(-9.0*dt))
+	_pace=lerpf(_pace,speed,blend)
+	var stride:=smoothstep(0.0,8.0,_pace)
+	var run:=smoothstep(7.5,14.4,_pace)
+	if swim:
+		phase=fposmod(phase+dt*(3.0+_pace),TAU)
+	elif on_floor:
+		phase=fposmod(phase+dt*minf(22.0,_pace*1.35+5.0*smoothstep(0,1,_pace)),TAU)
+	var cycle:=sin(phase)
+	var sway:=cos(phase)*stride
+	var lean:=-0.095*stride-0.123*run-0.24*_impact+0.013*breath
+	var roll:=0.043*sway+0.105*_balance*stride
+	if swim:
+		lean=-0.14-0.8*smoothstep(0,5,_pace)
+		roll=cycle*0.14
+	elif fly:
+		lean=-0.09-0.65*smoothstep(0,17,_pace)+clampf(rise*0.012,-0.23,0.12)
+		roll=0.32*_balance
+	elif not on_floor:
+		lean-=0.12*clampf(rise/12.0,-1.0,1.0)
+		roll=0.075*_balance
+	rotation.x=lerpf(rotation.x,lean-0.065*reach_weight,blend)
+	rotation.z=lerpf(rotation.z,roll,blend)
+	if neck:
+		var glance:=sin(_time*1.2)*0.085*(1.0-stride)
+		neck.rotation.y=lerpf(neck.rotation.y,0.39*_balance+glance-0.12*reach_weight,blend)
+		neck.rotation.x=lerpf(neck.rotation.x,clampf(pitch*0.26-rotation.x*0.65,-0.28,0.46),blend)
+	pack.visible=wear_pack or fly
+	jets.visible=fly
+	if fly:jets.scale.y=1.0+0.045*sin(31.0*_time)+0.13*stride
 	for i in limbs.size():
-		var arm := i%2 == 1
-		var sign_x := 1.0 if i in [0,3] else -1.0
-		var pose := sin(phase)*minf(0.83,speed*0.095)*sign_x
-		if fly:
-			pose = 0.42 if arm else -0.33
+		var arm:=i%2==1
+		var opposite:=1.0 if i in [0,3] else -1.0
+		var swing:=opposite*cycle
+		var pose:=swing*(0.66*stride+0.33*run)+0.14*run
+		if arm:
+			pose+=0.08+breath*0.034+0.32*_impact
+		else:
+			pose-=rotation.x+0.19*_impact
+		if swim:
+			pose=1.12+0.88*swing if arm else -0.28+0.41*swing
+		elif fly:
+			pose=0.35+stride*1.56 if arm else -0.28+0.16*opposite
 		elif not on_floor:
-			var spring := clampf(rise/12.0,-1.0,1.0)
-			pose = 0.86-0.38*spring if arm else 0.16+sign_x*0.45*spring
-		limbs[i].rotation.x = lerpf(limbs[i].rotation.x,pose,blend)
+			var spring:=clampf(rise/12.0,-1.0,1.0)
+			pose=1.19-0.55*spring+0.24*opposite if arm else 0.11+opposite*(0.44+0.26*spring)
+		if i==1:
+			var work:=1.42 if _placing else lerpf(2.42,0.35,smoothstep(0.32,0.77,_stroke))
+			pose=lerpf(pose,work,reach_weight)
+		limbs[i].rotation.x=lerpf(limbs[i].rotation.x,pose,blend)
+	var lift:=0.0
+	if fly or swim:
+		lift=(1.0-cos(rotation.x))*1.02+0.035*breath
+	elif on_floor:
+		lift=absf(sway)*(0.02+0.065*run)-0.043*_impact-0.045*stride*cycle*cycle
+	position.y=lerpf(position.y,lift,blend)
+	_impact*=exp(-10.0*dt)
+
+# The caller owns the seat transform and scale. The lap sits 0.39 m above
+# the unscaled standing origin. Positive steering turns towards local -X.
+func seated(steering:float,dt:=0.016667)->void:
+	var lock:=clampf(steering,-1.0,1.0)
+	_balance=lerpf(_balance,lock,1.0-exp(-14.0*dt))
+	jets.visible=false
+	pack.visible=false
+	if neck:
+		neck.rotation.y=0.36*_balance
+		neck.rotation.x=-0.065
+	for i in limbs.size():
+		if i%2==0:
+			limbs[i].rotation.x=1.48
+		else:
+			var side:=1.0 if i==1 else -1.0
+			limbs[i].rotation.x=1.0+side*0.39*_balance
 
 static func bot(parent: Node3D) -> Node3D:
 	var pet := Node3D.new()
@@ -9494,6 +9997,10 @@ void sky() {
 		// Broad forward scattering around a tight solar disc. Directional
 		// energy already contains the user's sunlight multiplier.
 		float haze = u_atmosphere * (1.0-smoothstep(0.0,0.48,abs(d.y)));
+		// Separate the warm solar horizon from the violet anti-solar side.
+		float band_weight=air.z*air_depth*(1.-smoothstep(0.,0.34,abs(d.y)))*(1.-air.w);
+		vec3 belt=mix(vec3(0.22,0.17,0.39),vec3(1.14,0.43,0.11),a*a);
+		sky_color=mix(sky_color,belt,0.46*band_weight);
 		float disc = smoothstep(0.99976,0.99988,a);
 		float aureole = pow(a,64.)*0.14 + pow(a,740.)*0.31;
 		sky_color+=LIGHT0_COLOR*LIGHT0_ENERGY*(aureole*sky_mix.z + 0.19*haze*pow(a,8.) + 1.4*disc);
@@ -9504,8 +10011,16 @@ void sky() {
 		vec2 uv=d.xz*2.35/(d.y+0.13);
 		vec2 wind=vec2(drift*0.013,drift*0.005);
 		vec2 q=uv+wind;
-		float bank=field(q)*0.58+field(q*2.13-wind*0.33)*0.29+field(q*5.2)*0.13;
-		float high=field(uv*vec2(1.5,6.)+wind*2.);
+		// Use the broad cloud mass for environmental reflections. The camera
+		// sees full detail, with a second layer and wind-sheared edges.
+		float bank=field(q);
+		float high=0.5;
+		if (!AT_CUBEMAP_PASS) {
+			bank=bank*0.58+field(q*2.13-wind*0.33)*0.29+field(q*5.2)*0.13;
+			high=field(uv*vec2(1.5,6.)+wind*2.);
+		} else {
+			bank=0.5+(bank-0.5)*0.68;
+		}
 		float floor_level=0.55-air.w*0.34+(1.-sky_mix.x)*0.23;
 		float cloud=smoothstep(floor_level,floor_level+0.19,bank);
 		float veil=0.32*smoothstep(0.54,0.89,high);
@@ -9568,6 +10083,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha;
 varying vec2 ocean;
 varying float swell;
+varying float gust;
 #include "res://src/shaders/weather.gdshaderinc"
 uniform bool open_sea=false;
 uniform bool river=false;
@@ -9581,12 +10097,15 @@ void vertex() {
 		vec2 r=max(abs(VERTEX.xz)-128.0,vec2(0.0))/128.0;
 		VERTEX.xz+=sign(VERTEX.xz)*r*r*1440.0;
 	}
+	// The river and recentered ocean meet at the city boundary. Their
+	// deformation must use the same weather even on separate materials.
+	gust=max(wind,0.78*u_wetness+0.49*u_snow_cover);
 	ocean = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	// World-space swells stay fixed when the camera recentres the ocean mesh.
 	swell = sin(dot(ocean, vec2(0.13,0.09)) + TIME * 0.79)
 		* cos(dot(ocean, vec2(-0.027,0.095)) - TIME * 0.45);
-	VERTEX.y += (0.075 + wind * 0.06) * sin(ocean.x * 0.31 + TIME) * cos(ocean.y * 0.36 - TIME);
-	VERTEX.y += swell * (0.048 + wind * 0.075);
+	VERTEX.y += (0.075 + gust * 0.06) * sin(ocean.x * 0.31 + TIME) * cos(ocean.y * 0.36 - TIME);
+	VERTEX.y += swell * (0.048 + gust * 0.075);
 }
 
 void fragment() {
@@ -9598,7 +10117,16 @@ void fragment() {
 	float detail = 1.0 - smoothstep(0.05, 0.26, aa);
 	vec2 lip = sign(cell) * (1.0 - smoothstep(vec2(0.0), vec2(0.055 + aa), edge)) * detail;
 	vec2 ripple = vec2(sin(ocean.x * 1.25 + TIME), cos(ocean.y * 0.63 - TIME));
-	vec2 slope = ripple * (0.032 + wind * 0.034) + lip * 0.21;
+	vec2 slope = ripple * (0.032 + gust * 0.034) + lip * 0.21;
+	if (u_wetness>0. && detail>0.) {
+		// Expanding rings are anchored to the water, independent of camera motion.
+		vec2 site=ocean*1.17;
+		float seed=fract(52.982*fract(dot(floor(site),vec2(0.06711,0.00584))));
+		vec2 at=fract(site)-0.5+(vec2(seed,fract(seed*37.))-0.5)*0.28;
+		float phase=fract(TIME*1.54+seed);
+		float ring=1.-smoothstep(0.,0.035+aa,abs(length(at)-0.34*phase));
+		slope+=at*(0.68*ring*detail*(1.-phase)*u_wetness);
+	}
 	vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
 	NORMAL = (VIEW_MATRIX * vec4(normal, 0.0)).xyz * (FRONT_FACING ? 1.0 : -1.0);
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
@@ -9616,11 +10144,12 @@ void fragment() {
 	ALBEDO = mix(tint,vec3(0.03,0.105,0.2),rim)+0.23*foam;
 	ALBEDO += vec3(0.04,0.13,0.14)*dot(lip,lip);
 	// Tinted Fresnel on clear tiles, with broader highlights in rain.
-	ROUGHNESS=clamp(0.24+wind*0.16+(1.-detail)*0.11+(1.-u_abs_gloss)*0.12,0.1,0.8);
+	ROUGHNESS=clamp(0.24+gust*0.16+(1.-detail)*0.11+(1.-u_abs_gloss)*0.12,0.1,0.8);
 	CLEARCOAT=0.26*u_abs_gloss;
-	CLEARCOAT_ROUGHNESS=0.21+wind*0.07;
+	CLEARCOAT_ROUGHNESS=0.21+gust*0.07;
 	SPECULAR=0.43;
-	ALBEDO+=vec3(0.025,0.107,0.12)*rim;
+	float elevation=(mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL)).y;
+	ALBEDO+=reflected_band(elevation)*(0.035+0.31*rim);
 	ALPHA=(0.79+0.18*rim)*(1.0-smoothstep(840.0,1480.0,length(VERTEX)));
 }
 ======================== END FILE: src/shaders/water.gdshader ========================
@@ -9646,6 +10175,17 @@ float weather_finish(float polish,float up) {
 	float dry = clamp(polish + (1.0-u_abs_gloss)*0.20,0.105,0.92);
 	float wet = u_wetness * (0.32 + 0.68*smoothstep(0.1,0.94,up));
 	return mix(mix(dry,0.13,wet),0.72,frost(up));
+}
+
+// Low-frequency horizon tint shared by glazing, clear tiles and rain films.
+// Fade out at night using the same clock that controls the city light pools.
+vec3 reflected_band(float height) {
+	float elevation=clamp(height*1.35,0.,1.);
+	float sunset=1.-smoothstep(0.01,0.09,min(abs(u_time_of_day-0.25),abs(u_time_of_day-0.75)));
+	vec3 sky=mix(vec3(0.54,0.74,0.97),vec3(0.055,0.23,0.54),elevation);
+	sky=mix(sky,vec3(1.,0.43,0.14),sunset*(1.-elevation));
+	sky=mix(sky,vec3(0.31,0.42,0.58),0.66*u_wetness+0.39*u_snow_cover);
+	return mix(sky,vec3(0.021,0.047,0.11),u_night_glow);
 }
 ======================== END FILE: src/shaders/weather.gdshaderinc ========================
 
@@ -11484,7 +12024,7 @@ static func plan(style:int) -> Array:
 		item.style=style
 	return items
 
-static func draw(k:K,item:Dictionary) -> void:
+static func draw(k:K,item:Dictionary,glass:K) -> void:
 	var p:Vector3=item.pos
 	var brick:Dictionary=item.brick.duplicate()
 	var detail:String=item.get("detail","")
@@ -11501,9 +12041,11 @@ static func draw(k:K,item:Dictionary) -> void:
 		"window","windshield":
 			var d:Vector3=brick.dims
 			var tilt:=-0.42 if detail=="windshield" else 0.0
-			k.box(Vector3.ZERO,Vector3(0.09,1.18,d.z-0.085),paint.darkened(0.25) if item.has("dye") else Color("5999b6"),Vector3(0,0,tilt))
+			glass.pose=k.pose
+			glass.box(Vector3.ZERO,Vector3(0.09,1.18,d.z-0.085),paint.darkened(0.25) if item.has("dye") else Color("5999b6"),Vector3(0,0,tilt))
 			for side:int in [-1,1]:
 				k.box(Vector3(0,0,side*(d.z/2-0.065)),Vector3(0.125,1.21,0.115),K.INK,Vector3(0,0,tilt))
+			glass.pose=Transform3D.IDENTITY
 			k.box(Vector3(0.064,0.21,0),Vector3(0.04,0.088,d.z-0.17),Color("b1e6f4"),Vector3(0,0,tilt))
 		"stop":
 			k.box(Vector3.ZERO,Vector3(0.985,0.375,0.985),K.INK)
@@ -11558,6 +12100,16 @@ var clock := 0.0
 var road_pitch := 0.0
 var road_roll := 0.0
 var surface_grip := 1.0
+const Ink:=preload("res://src/world/palette.gd")
+const Spray:=preload("res://src/vehicles/tyre_spray.gd")
+var spray:Spray
+var ground_points:=PackedVector3Array()
+var loose_surface:=0.0
+var contact_fraction:=1.0
+var tyre_slip:=0.0
+var weather:=0
+var last_surface:=0
+var rear_axle:=0.0
 var envelope:=AABB()
 var wheel_roll: Array[float] = []
 
@@ -11593,6 +12145,10 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 			rear = maxf(rear,item.position.z)
 	if not wheels.is_empty():
 		wheelbase = maxf(1.6,rear-front)
+		rear_axle=rear
+	if road_drive:
+		spray=Spray.new()
+		add_child(spray)
 	if m.Hull>0:
 		var foam := K.new()
 		for side: int in [-1,1]:
@@ -11605,6 +12161,13 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 		wake.hide()
 	var lamps := K.new()
 	for item: Dictionary in items:
+		if item.has("mould"):
+			# Fleet bodies vary in length and width. Follow the actual red lenses.
+			var mould:Dictionary=item.mould
+			if mould.glow and item.pos.z>0 and mould.color==K.RED:
+				var dims:Vector3=mould.dims
+				lamps.box(item.pos+Vector3.BACK*(dims.z*0.5+0.016),Vector3(dims.x,dims.y,0.03),K.RED,Vector3.ZERO,true)
+			continue
 		if item.has("brick"):
 			if item.get("detail","")=="stop":
 				lamps.box(item.pos+Vector3.BACK*0.52,Vector3(0.86,0.26,0.06),Color("ff513a"),Vector3.ZERO,true)
@@ -11640,6 +12203,7 @@ func axis(plus: Key, minus: Key) -> float:
 	return 0.0
 
 func _floor_at(p: Vector3) -> float:
+	last_surface=0
 	# Check custom roads plate-by-plate only near the vehicle. Terrain
 	# below is block-aligned and can be searched three plates at a time.
 	var city := p.x>=48 and world.city_blocked.is_valid()
@@ -11668,6 +12232,7 @@ func _floor_at(p: Vector3) -> float:
 		if id==Grid.UNKNOWN:
 			return INF
 		if id>0:
+			last_surface=id
 			var top := (y+1)*Grid.HEIGHT
 			if absf(p.x)<5 and absf(p.z+14)<5 and absf(top-Terrain.SPAWN.y)<0.1:
 				top += 0.31
@@ -11678,23 +12243,46 @@ func _floor_at(p: Vector3) -> float:
 # the chassis centre crosses the edge. Keep the centre probe for cliffs.
 func _wheel_floor(ground: float, dt: float) -> float:
 	var support := ground
-	var travel := minf(0.88,0.11+0.18*config.modules.Spring)
+	var travel := minf(0.88,0.23+0.15*config.modules.Spring)
+	var touching:=0
+	var dirt:=0.0
+	ground_points.clear()
 	var slope := Vector2.ZERO
+	var centroid:=Vector2.ZERO
+	var mean_height:=0.0
 	var offsets := Vector2.ZERO
 	for i in wheels.size():
 		var wheel := wheels[i]
 		var mount := mounts[i]
-		var floor_y := _floor_at(transform*mount)
+		var patch:=transform*mount
+		var floor_y := _floor_at(patch)
 		if not is_finite(floor_y):
 			return INF
 		var radius:float=wheel.get_meta("radius",0.86)
 		support = maxf(support,floor_y+radius-mount.y-clearance)
 		var error := floor_y+radius-position.y-mount.y
+		if error>=-travel and error<1.4:
+			touching+=1
+			if last_surface in [Ink.SAND,Ink.SOIL,Ink.CLAY]:dirt+=1.0
+			elif last_surface in [Ink.GRASS,Ink.FERN,Ink.MOSS,Ink.PINE]:dirt+=0.62
+			if mount.z>=rear_axle-0.1:
+				patch.y=floor_y
+				ground_points.append(patch)
 		var distance := Vector2(mount.x,-mount.z)
-		slope += distance*clampf(error,-travel,travel)
+		var compression:=clampf(error,-travel,travel)
+		centroid+=distance
+		mean_height+=compression
+		slope += distance*compression
 		offsets += distance*distance
 		var offset := clampf(error-chassis.rotation.z*mount.x+chassis.rotation.x*mount.z,-travel,travel*0.5)
 		wheel.position.y = move_toward(wheel.position.y,mount.y+offset,dt*7)
+	# Centre the wheel plane before fitting pitch and bank. The double-decker
+	# has two rear axles, so even vertical heave used to tilt the body.
+	var count:=maxi(1,wheels.size())
+	slope-=centroid*(mean_height/count)
+	offsets-=centroid*centroid/count
+	contact_fraction=float(touching)/count
+	if touching>0:loose_surface=move_toward(loose_surface,dirt/touching,dt*5.0)
 	road_pitch = clampf(slope.y/maxf(1,offsets.y),-0.18,0.18)
 	road_roll = clampf(slope.x/maxf(1,offsets.x),-0.14,0.14)
 	return support
@@ -11763,13 +12351,15 @@ func _physics_process(dt: float) -> void:
 	var turn := axis(KEY_A,KEY_D)
 	var contact := position.y-ride_height < 0.25
 	var braking := road_drive and piloted and (Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A))
-	var opposing := speed*throttle < -0.5
+	var pedal:=absf(throttle)
+	var opposing := speed*throttle<0.0 and absf(speed)>0.42
 	var yaw_target := 0.0
 	clock += dt
 	if road_drive:
-		var weather:=0
-		if world.planet==0: weather=int(world.get_meta("road_weather",0))
-		surface_grip=move_toward(surface_grip,0.72 if weather==2 else 0.88 if weather==1 else 1.0,dt*0.5)
+		weather=int(world.get_meta("road_weather",0)) if world.planet==0 else 0
+		var compound:=0.72 if weather==2 else 0.88 if weather==1 else 1.0
+		surface_grip=move_toward(surface_grip,compound*(1.0-0.23*loose_surface),dt*1.6)
+		contact=contact and contact_fraction>0.0
 		# Shorter wheels can turn sharply at parking speed. Limit yaw
 		# progressively at cruise and unwind steering faster on release.
 		var lock := lerpf(0.65,0.235,smoothstep(1,36,absf(speed)))
@@ -11779,7 +12369,10 @@ func _physics_process(dt: float) -> void:
 		steer_angle = move_toward(steer_angle,turn*lock,dt*(3.45 if returning else 2.45))
 		var yaw_rate := speed*tan(steer_angle)*steering/wheelbase
 		if contact:
-			var limit := minf(1.95,39.0*surface_grip/maxf(1,absf(speed)))
+			# Long, heavy vehicles respond more slowly. Ease off yaw as tyres saturate.
+			var load_factor:=clampf(1.0-0.07*(wheelbase-3.0),0.73,1.04)
+			var limit := minf(1.95,39.0*load_factor*surface_grip/maxf(1,absf(speed)))
+			limit*=lerpf(0.55,1.0,contact_fraction)
 			yaw_target = clampf(yaw_rate,-limit,limit)
 		if braking or not contact or opposing:
 			throttle = 0.0
@@ -11815,13 +12408,16 @@ func _physics_process(dt: float) -> void:
 	if road_drive and contact:
 		# Air resistance grows with speed. Rolling drag brings a released
 		# car gently to rest instead of braking hard at highway speed.
-		drag=0.095+absf(speed)*0.016
+		drag=0.095+absf(speed)*0.016+loose_surface*0.16
 		if not piloted: drag=2.2
 		if is_zero_approx(throttle) and not braking and not opposing:
 			accel-=forward*clampf(speed*(1.0/dt-drag),-1.95,1.95)
 		if throttle!=0:
 			var traction:float=(38.0 if boost else 28.0)*surface_grip
-			accel=accel.limit_length(traction)
+			accel=accel.limit_length(traction*lerpf(0.42,1.0,contact_fraction))
+		# Project gravity onto graded decks but hold the parking brake at rest.
+		if piloted and not braking:
+			accel-=forward*road_pitch*gravity*19.0*smoothstep(0.35,2.4,absf(speed))
 	accel -= Vector3(linear_velocity.x,0,linear_velocity.z)*drag
 	if not contact and road_drive:
 		accel = -Vector3(linear_velocity.x,0,linear_velocity.z)*0.08
@@ -11833,12 +12429,24 @@ func _physics_process(dt: float) -> void:
 	if road_drive:
 		grip = 0.0 if not contact else (5.0 if braking else 13.0)*surface_grip
 		if contact and (braking or opposing):
-			var brake_force := (37.0 if braking else 31.0*absf(axis(KEY_W,KEY_S)))*surface_grip
+			var brake_force := (37.0 if braking else 35.0*pedal)*surface_grip
 			accel -= forward*clampf(speed*(1.0/dt-drag),-brake_force,brake_force)
-	var lateral:=linear_velocity.dot(basis.x)*grip
+	var slip_speed:=linear_velocity.dot(basis.x)
+	var lateral:=slip_speed*grip
 	if road_drive:
-		var corner_limit:float=(23.0 if braking else 45.0)*surface_grip
+		# A friction ellipse shares available traction between drive and cornering.
+		var capacity:=45.0*surface_grip*lerpf(0.55,1.0,contact_fraction)
+		var effort:=clampf(absf(accel.dot(forward))/capacity,0,0.95)
+		var corner_limit:=capacity*sqrt(1.0-effort*effort)
+		if braking:corner_limit*=0.76
 		lateral=clampf(lateral,-corner_limit,corner_limit)
+		var scrub:=smoothstep(1.7,5.8,absf(slip_speed))
+		if braking:scrub=maxf(scrub,smoothstep(6,23,absf(speed)))
+		tyre_slip=move_toward(tyre_slip,scrub if contact else 0.0,dt*7)
+		var spray_mix:=maxf(tyre_slip,(loose_surface if weather==0 else 1.0)*smoothstep(4,29,absf(speed)))
+		var ink:=Color("d5bd8d") if loose_surface>0.3 else Color("9396a4")
+		if weather!=0:ink=Color("acd7ef") if weather==1 else K.WHITE
+		spray.step(dt,ground_points,linear_velocity,spray_mix if contact else 0.0,ink)
 	accel -= basis.x*lateral
 	var g := 25.0*gravity
 	orbit = spaceworthy() and position.y>=Altitude.ORBIT
@@ -11860,6 +12468,10 @@ func _physics_process(dt: float) -> void:
 		if water:
 			springs = 62.0
 		var damping := 1.65*sqrt(springs)
+		if road_drive:
+			# Allow the wheel carriers to compress on a bump, then resist
+			# rebound more strongly so successive road seams cannot ring.
+			damping=(1.42 if linear_velocity.y<0 else 1.94)*sqrt(springs)
 		vertical = minf(8.0,dy*springs)-linear_velocity.y*damping
 		if absf(dy)<0.04 and absf(linear_velocity.y)<0.25:
 			landing = false
@@ -12037,6 +12649,7 @@ static func paint_index(items: Array) -> int:
 static func model(items: Array, root: Node3D) -> Array[Node3D]:
 	var k := K.new()
 	var rotors: Array[Node3D] = []
+	var glass:=K.new()
 	var paint: Color = FINISH[paint_index(items)]
 	var headlights := 0
 	for part: Dictionary in items:
@@ -12048,13 +12661,17 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 			var tint:Color=Coach.Ink.COLORS[part.dye] if part.has("dye") else mould.color
 			var cylinder:Array=mould.drum
 			if cylinder.is_empty():
-				k.box(Vector3.ZERO,mould.size,tint,mould.rot,mould.glow)
+				var pane:bool=mould.color==RoadPlan.Road.SKY or mould.color==RoadPlan.Road.Detail.SKY
+				var target:=glass if pane else k
+				target.pose=k.pose
+				target.box(Vector3.ZERO,mould.size,tint,mould.rot,mould.glow)
+				glass.pose=Transform3D.IDENTITY
 			else:
 				k.drum(Vector3.ZERO,cylinder[0],cylinder[1],tint,mould.rot,mould.glow,cylinder[2],cylinder[3])
 			k.pose=Transform3D.IDENTITY
 			continue
 		if part.has("brick"):
-			Coach.draw(k,part)
+			Coach.draw(k,part,glass)
 			continue
 		var turn: Basis = part.get("turn",Basis.IDENTITY)
 		k.pose = Transform3D(turn,p-turn*p)
@@ -12100,11 +12717,15 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 					continue
 				if part.type=="Cockpit":
 					k.box(p+Vector3.UP*0.68,Vector3(1.76,0.18,1.84),K.CYAN)
-				k.box(p,Vector3(2.12,1.16,2.35),K.INK)
+				k.box(p+Vector3.DOWN*0.49,Vector3(2.12,0.18,2.35),K.INK)
+				k.box(p+Vector3(0,-0.23,0.42),Vector3(1.84,0.36,0.22),K.INK)
+				k.box(p+Vector3(0,-0.25,-0.84),Vector3(2.04,0.24,0.39),K.INK)
+				glass.pose=k.pose
+				glass.box(p+Vector3.BACK*1.14,Vector3(1.92,0.87,0.05),Color("138bc7"))
 				k.box(p+Vector3.UP*0.61,Vector3(2.26,0.17,2.46),paint)
-				k.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
+				glass.box(p+Vector3(0,0,-1.18),Vector3(1.89,0.83,0.05),Color("138bc7"))
 				for side: int in [-1,1]:
-					k.box(p+Vector3(side*1.062,0.05,-0.23),Vector3(0.05,0.76,1.56),Color("138bc7"))
+					glass.box(p+Vector3(side*1.062,0.05,-0.23),Vector3(0.05,0.76,1.56),Color("138bc7"))
 					for end: int in [-1,1]:
 						k.drum(p+Vector3(0.5*side,0.78,0.5*end),0.296,0.18,paint)
 					k.box(p+Vector3(side*1.106,0.05,0.21),Vector3(0.11,0.92,0.13),K.INK)
@@ -12191,8 +12812,22 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 			"Core","Gyro":
 				k.drum(p,0.48,0.87,K.BLUE)
 				k.drum(p,0.51,0.25,K.CYAN,Vector3.ZERO,true)
-	if k.count:
-		k.bake(root)
+	# Keep a single fixed body node and a separately sorted pane surface.
+	if k.count or glass.count:
+		var mesh:=ArrayMesh.new()
+		if k.count:
+			k._surface.commit(mesh)
+			var plastic:=ShaderMaterial.new()
+			plastic.shader=K.Toy
+			mesh.surface_set_material(0,plastic)
+		if glass.count:
+			glass._surface.commit(mesh)
+			var pane:=ShaderMaterial.new()
+			pane.shader=preload("res://src/world/glass.gdshader")
+			mesh.surface_set_material(mesh.get_surface_count()-1,pane)
+		var fixed:=MeshInstance3D.new()
+		fixed.mesh=mesh
+		root.add_child(fixed)
 	return rotors
 ======================== END FILE: src/vehicles/design.gd ========================
 
@@ -12211,7 +12846,10 @@ const Detail := preload("res://src/vehicles/fleet/special.gd")
 const FLEET := [0,1,2,3,4,5,6,7,8,9,11,12]
 const NAMES:=["Hatchback","Patrol","Motorcycle","Saloon","Convertible","Van","Box truck","City bus","Double decker","Flatbed","Taxi","Mixer"]
 
-static func assemble(id:int,k:Kit,g:Kit)->void:
+static func cab_front(id:int)->float:
+	return -float(LENGTH[id])*0.5+(0.2 if id in [5,6,9,12] else 1.4)
+
+static func assemble(id:int,k:Kit,g:Kit,traffic:=false)->void:
 	if id in [2,7,8,10,13]:
 		if id==2: Detail.motorcycle(k,g)
 		elif id==13: Detail.barge(k,g)
@@ -12222,9 +12860,28 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 	var w := 1.16 if id in [6,9,12] else 0.99
 	var truck := id in [5,6,9,12]
 
+	var low:=cab_front(id)
+	var hinge:=low+0.29
+	var opening:=1.52
+	# Traffic doors carry their local XZ hinge in UV. The closed workshop
+	# model keeps its own selectable pieces and does not use this shader.
+	if traffic:k._surface.set_uv(Vector2.ZERO)
 	var floor_y := 0.55
 	k.box(Vector3(0,floor_y,0),Vector3(w*2,0.42,d*2),BLACK)
-	k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),WHITE if id==1 else tint)
+	var body:=WHITE if id==1 else tint
+	if traffic:
+		# Cut the doorway out of the side wall without slicing the chassis.
+		var end:=d*0.98
+		k.box(Vector3(0,1,(hinge-end)/2),Vector3(w*1.98,0.64,end+hinge),body)
+		k.box(Vector3(0,1,(hinge+opening+end)/2),Vector3(w*1.98,0.64,end-hinge-opening),body)
+		k.box(Vector3(-0.49*w,1,hinge+opening/2),Vector3(w,0.64,opening),body)
+		k._surface.set_uv(Vector2(w*0.99,hinge)*VEHICLE_SCALE)
+		k.box(Vector3(w*0.94,1,hinge+opening/2),Vector3(w*0.1,0.64,opening-0.012),body)
+		k.box(Vector3(w*0.89,1.31,hinge+opening/2),Vector3(0.12,0.075,opening),BLACK)
+		k.box(Vector3(w,1.21,hinge+opening-0.32),Vector3(0.05,0.11,0.4),Kit.SILVER)
+		k._surface.set_uv(Vector2.ZERO)
+	else:
+		k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),body)
 	for side: int in [-1,1]:
 		k.box(Vector3(0,0.8,side*d),Vector3(w*1.94,0.19,0.16),Kit.SILVER)
 		for end: int in [-1,1]:
@@ -12233,12 +12890,12 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 			k.drum(Vector3(x,0.52,z),0.52,0.4,BLACK,Kit.Z,false,-1,10)
 			k.drum(Vector3(x+side*0.21,0.52,z),0.29,0.05,Kit.SILVER,Kit.Z,false,-1,8)
 			k.box(Vector3(side*w*0.68,1.1,end*d),Vector3(w*0.43,0.23,0.12),Color("fff0b7") if end<0 else Kit.RED,Vector3.ZERO,true)
-	var low := -d+0.2 if truck else -d+1.4
 	var high := low+2.1 if truck else d-(0.22 if id==0 else 1.0)
 	var h := 1.55 if truck else 1.02
 	var y := 1.3+h/2
 	for s: int in [-1,1]:
-		g.box(Vector3(s*w*0.9,y,(low+high)/2),Vector3(0.06,h,high-low),SKY)
+		var pane_start:=hinge+opening if traffic and s>0 else low
+		g.box(Vector3(s*w*0.9,y,(pane_start+high)/2),Vector3(0.06,h,high-pane_start),SKY)
 		for m in 2:
 			k.box(Vector3(s*w*0.91,y,lerpf(low,high,float(m))),Vector3(0.14,h,0.13),tint)
 		g.box(Vector3(0,y,low if s<0 else high),Vector3(w*1.78,h,0.08),SKY)
@@ -12246,10 +12903,11 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 		k.box(Vector3(0,y+h/2+0.09,(low+high)/2),Vector3(w*1.97,0.21,high-low+0.18),tint)
 	if truck:k.box(Vector3(0,1.42,low+1.35),Vector3(w*1.1,0.24,0.32),BLACK)
 	k.box(Vector3(0,y-0.25,low+1.35),Vector3(w*1.45,0.62,0.37),BLACK)
-	k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
-	for eye:int in [-1,1]:
-		k.box(Vector3(-0.4+eye*0.093,y+0.045,low+0.705),Vector3(0.05,0.062,0.038),BLACK)
-	k.drum(Vector3(-0.4,y+0.246,low+0.95),0.275,0.092,BLACK,Vector3.ZERO,false,-1,8)
+	# Drivers now transfer from the sidewalk into this seat. No baked face
+	# remains when the vehicle is empty or selected in the workshop.
+	k.box(Vector3(0.36,1.38,low+0.85),Vector3(0.7,0.14,0.75),BLACK)
+	k.box(Vector3(0.36,1.44,low+0.23),Vector3(0.13,0.33,0.28),BLACK)
+	k.drum(Vector3(0.36,1.62,low+0.33),0.23,0.09,BLACK,Vector3(1.05,0,0),false,-1,10)
 	if id==12:
 		k.drum(Vector3(0,2.25,1.31),1.01,4.32,WHITE,Kit.X+Vector3(0.12,0,0),false,0.69,12)
 		# Helical paint follows the tapered barrel and its inclined axle.
@@ -12284,7 +12942,7 @@ static func assemble(id:int,k:Kit,g:Kit)->void:
 	for s:int in [-1,1]:
 		k.box(Vector3(s*(w+0.07),1.64,low+0.19),Vector3(0.27,0.19,0.3),BLACK)
 		k.box(Vector3(s*w,0.68,0),Vector3(0.11,0.17,2*d-2.6),Kit.SILVER)
-		k.box(Vector3(s*w,1.21,low+1.68),Vector3(0.05,0.11,0.4),Kit.SILVER)
+		if s<0 or not traffic:k.box(Vector3(s*w,1.21,low+1.68),Vector3(0.05,0.11,0.4),Kit.SILVER)
 	# Recessed grille, running lights, rain gutters and inset door lines.
 	for side:int in [-1,1]:
 		k.box(Vector3(side*w,1.0,low+0.38),Vector3(0.026,0.59,0.046),BLACK)
@@ -12951,6 +13609,69 @@ static func fit(body:Craft, id:int, mesh:Mesh) -> void:
 		mount.x=signf(mount.x)*box.size.x*0.39
 		body.mounts[j]=mount
 ======================== END FILE: src/vehicles/street_car.gd ========================
+
+======================== BEGIN FILE: src/vehicles/tyre_spray.gd ========================
+extends MultiMeshInstance3D
+
+# World-space chips share one draw and a bounded pool, even on a long skid.
+const LIMIT:=64
+var origins:=PackedVector3Array()
+var speeds:=PackedVector3Array()
+var life:=PackedFloat32Array()
+var tint:=PackedColorArray()
+var rng:=RandomNumberGenerator.new()
+var used:=0
+var credit:=0.0
+
+func _ready()->void:
+	top_level=true
+	global_transform=Transform3D.IDENTITY
+	rng.seed=417
+	cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat:=StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo=true
+	mat.roughness=0.76
+	material_override=mat
+	multimesh=MultiMesh.new()
+	multimesh.transform_format=MultiMesh.TRANSFORM_3D
+	multimesh.use_colors=true
+	multimesh.mesh=BoxMesh.new()
+	multimesh.instance_count=LIMIT
+	multimesh.visible_instance_count=0
+	origins.resize(LIMIT)
+	speeds.resize(LIMIT)
+	life.resize(LIMIT)
+	tint.resize(LIMIT)
+
+func step(dt:float,wheel_points:PackedVector3Array,velocity:Vector3,strength:float,ink:Color)->void:
+	if strength>0 and not wheel_points.is_empty():
+		credit=minf(4.0,credit+dt*strength*92.0)
+		while credit>=1 and used<LIMIT:
+			credit-=1
+			var point:=wheel_points[rng.randi_range(0,wheel_points.size()-1)]
+			origins[used]=point+Vector3.UP*0.08
+			speeds[used]=Vector3(rng.randf_range(-1.3,1.3),rng.randf_range(1.7,3.8),rng.randf_range(-1.3,1.3))-velocity*0.07
+			life[used]=rng.randf_range(0.2,0.38)
+			tint[used]=ink.darkened(rng.randf_range(0,0.22))
+			used+=1
+	if used==0:return
+	for i in range(used-1,-1,-1):
+		life[i]-=dt
+		if life[i]<=0:
+			used-=1
+			origins[i]=origins[used]
+			speeds[i]=speeds[used]
+			tint[i]=tint[used]
+			life[i]=life[used]
+	for i in used:
+		speeds[i]+=Vector3.DOWN*dt*9.8
+		origins[i]+=speeds[i]*dt
+		var size:=minf(0.105,life[i]*0.55)
+		var rot:=Basis(Vector3.RIGHT,life[i]*15.0+i)
+		multimesh.set_instance_transform(i,Transform3D(rot.scaled_local(Vector3(size,size*0.62,size)),origins[i]))
+		multimesh.set_instance_color(i,tint[i])
+	multimesh.visible_instance_count=used
+======================== END FILE: src/vehicles/tyre_spray.gd ========================
 
 ======================== BEGIN FILE: src/vehicles/vehicle_assembler.gd ========================
 extends RefCounted
@@ -14283,6 +15004,8 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	space = preload("res://src/core/day_night.gd").space_mix(point.y)
 	var sky_weather := weather if port.world.planet == 0 and space<0.25 else 0
 	rain.visible = sky_weather != 0
+	if rain.emitting!=rain.visible:
+		rain.emitting=rain.visible
 	sky.flight(wind_clock,port.world.planet==0 and space<0.6,night<0.8 and sky_weather==0)
 	# Rotate continuously so thin edges do not jump at the weather update rate.
 	var angle := (time-0.25)*TAU
@@ -14395,11 +15118,13 @@ void fragment() {
 	vec3 ray=normalize(eye);
 	vec2 view_dir=vec2(wall.x>wall.z?ray.z:ray.x,ray.y);
 	vec2 room=clamp(local-view_dir*0.21,vec2(0.025),vec2(0.975));
-	float decor=textureGrad(room_map,(tile+room)*0.5,gradx,grady).r;
+	vec3 decor=textureGrad(room_map,(tile+room)*0.5,gradx,grady).rgb;
 	float far_mix=smoothstep(75.,215.,length(eye));
 	glass=mix(glass,shell.r*(1.-wall.y),far_mix);
 	glass*=COLOR.a;
-	float room_light=mix(decor,shell.g,far_mix);
+	float room_light=mix(decor.r,shell.g,far_mix);
+	float lamp=decor.g*(1.-far_mix);
+	float silhouette=decor.b*(1.-far_mix);
 	vec3 bulb=slot>0.88?vec3(0.55,0.84,1.16):(slot>0.71?vec3(1.47,0.98,0.52):vec3(1.3,0.68,0.25));
 	ALBEDO = mix(swatch(COLOR.rgb), vec3(0.024,0.079,0.14)*(0.6+0.6*room_light),glass);
 	float noon = max(0.0,cos((u_time_of_day-0.5)*6.283185));
@@ -14412,13 +15137,16 @@ void fragment() {
 	float lintel=1.0-smoothstep(0.013,0.022+aa.y,abs(edge.y-0.21));
 	float frame=max(jamb,lintel*0.55)*(1.0-smoothstep(0.01,0.075,max(aa.x,aa.y)));
 	float film=glass*(1.0-0.81*frame);
-	vec3 sky_reflection=vec3(0.22,0.37,0.48)*smoothstep(-0.2,0.9,-ray.y);
+	vec3 sky_reflection=reflected_band(-ray.y)*smoothstep(-0.35,0.65,-ray.y);
 	ALBEDO += film*daylight*sky_reflection*(0.17+rim*0.43);
-	ALBEDO *= 1.0-0.30*glass*frame;
+	ALBEDO *= 1.0-glass*(0.30*frame+0.19*silhouette);
 	bulb=mix(bulb,vec3(1.23,0.84,0.58),distant);
 	SPECULAR = 0.36 + film*0.42;
 	ROUGHNESS = weather_finish(0.30 - film * (0.17-0.10*distant),up);
-	EMISSION = bulb * smoothstep(0.04,0.93,max(night,u_night_glow)) * film * occupied * room_light * u_window_glow;
+	// Tenants switch on in staggered groups at dusk. Keep distant panels stable.
+	float onset=mix(0.07+0.42*slot,0.28,distant);
+	float dusk=smoothstep(onset,onset+0.41,max(night,u_night_glow));
+	EMISSION=bulb*dusk*film*occupied*(room_light+1.25*lamp)*u_window_glow;
 }
 ======================== END FILE: src/world/facade.gdshader ========================
 
@@ -14495,7 +15223,7 @@ void fragment() {
 	SPECULAR = mix(0.82, 0.43, frame);
 	vec3 reflection=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,normalize(NORMAL));
 	float horizon=1.0-smoothstep(0.0,0.22,abs(reflection.y));
-	vec3 glaze=mix(vec3(0.58,0.77,0.93),vec3(1.0,0.66,0.29),u_night_glow);
+	vec3 glaze=reflected_band(reflection.y)+vec3(0.53,0.27,0.09)*u_night_glow;
 	EMISSION=glaze*(1.0-frame)*horizon*(0.075+0.09*rim);
 	ALPHA = mix(0.26 + 0.33 * rim, 1.0, frame);
 }
@@ -14637,7 +15365,9 @@ void vertex(){
 void fragment(){
 	vec2 coord=side.y>0.5 ? point.xz : vec2(side.x>side.z?point.z:point.x,point.y-13.2);
 	coord/=vec2(2.,side.y>0.5?2.:1.2);
-	vec2 pixel=max(fwidth(coord),vec2(0.0001));
+	vec2 gx=dFdx(coord);
+	vec2 gy=dFdy(coord);
+	vec2 pixel=max(abs(gx)+abs(gy),vec2(0.0001));
 	vec2 edge=abs(fract(coord+0.5)-0.5);
 	vec2 line=1.-smoothstep(vec2(0.002),vec2(0.011)+pixel,edge);
 	float seam=max(line.x,line.y)*(1.-smoothstep(0.015,0.11,max(pixel.x,pixel.y)));
@@ -14648,10 +15378,12 @@ void fragment(){
 	float footprint=max(pixel.x,pixel.y);
 	float close_up=1.-smoothstep(0.055,0.28,footprint);
 	float rough=finish.b;
+	float film=0.;
+	float asphalt=0.;
 	float rim=1.-clamp(dot(NORMAL,VIEW),0.,1.);
 	vec3 pigment=swatch(COLOR.rgb);
 	if(side.y>0.9 && abs(COLOR.a-0.5)<0.01){
-		float tactile=textureGrad(road_map,fract(coord*vec2(2.,2.))*0.5+0.5,dFdx(coord),dFdy(coord)).r;
+		float tactile=textureGrad(road_map,fract(coord*vec2(2.,2.))*0.5+0.5,gx,gy).r;
 		pigment*=1.-0.07*tactile*(1.-smoothstep(0.02,0.09,max(pixel.x,pixel.y)));
 	}
 	// The dark street swatch gets satin tire lanes and a wetter shoulder.
@@ -14665,6 +15397,13 @@ void fragment(){
 		pigment*=1.0-0.09*track+(grain-0.5)*0.064*close_up;
 		rough=0.49-0.13*track;
 		seam*=0.42;
+		if(u_wetness>0.){
+			// Project in world space across intersections. Leave wheel paths drier.
+			asphalt=u_wetness*close_up;
+			float pool=textureGrad(road_map,point.xz/19.,gx*0.105,gy*0.105).g;
+			film=smoothstep(0.47,0.68,pool-0.11*track)*u_wetness*close_up;
+			pigment*=1.-film*0.18;
+		}
 	} else {
 		float lot=fract(dot(floor(coord),vec2(0.371,0.597)));
 		pigment*=1.0+(lot-0.5)*0.054*close_up;
@@ -14672,6 +15411,11 @@ void fragment(){
 	ALBEDO=weather_color(pigment*(1.-0.26*seam*u_stud_detail),up);
 	ALBEDO+=vec3(0.017,0.022,0.028)*rim*rim*rim*u_abs_gloss;
 	ROUGHNESS=mix(weather_finish(rough,up),0.44,0.48*(1.-close_up));
+	if(asphalt>0.){
+		ROUGHNESS=mix(ROUGHNESS,0.23,asphalt)-0.134*film;
+		float elevation=(mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL)).y;
+		ALBEDO+=reflected_band(elevation)*film*(0.024+0.19*rim*rim);
+	}
 	SPECULAR=0.32+0.1*u_abs_gloss+0.26*u_wetness;
 	AO=1.0-0.23*seam;
 }
@@ -14753,6 +15497,9 @@ func mesh_cells() -> void:
 			if top_color:
 				_top(run, Grid.PAGE, y, z, top_color)
 
+	# Worker-local recipes avoid running the profile generator and sRGB
+	# conversion for every identical blossom, reed or stone in a patch.
+	var templates:Dictionary={}
 	var cursor:=0
 	for i:int in terrain.profiles:
 		data[i]=restore[cursor]
@@ -14762,11 +15509,22 @@ func mesh_cells() -> void:
 		if x<0 or x>=Grid.PAGE or z<0 or z>=Grid.PAGE: continue
 		var y:=floori(float(i)/Terrain.AREA)
 		var center:=Vector3(x+0.5,(y+0.5)*Grid.HEIGHT,z+0.5)
-		Profiles.emit(terrain.profiles[i],Vector3(1,Grid.HEIGHT,1),Ink.COLORS[data[i]],0,_profile_box.bind(center))
+		var key:=Vector2i(terrain.profiles[i],data[i])
+		if not templates.has(key):
+			var parts:Array=[]
+			Profiles.emit(key.x,Vector3(1,Grid.HEIGHT,1),Ink.COLORS[key.y],0,
+				func(local:Vector3,d:Vector3,c:Color)->void:parts.append([local,d,c.srgb_to_linear()]))
+			templates[key]=parts
+		var crosswise:=(hash(terrain.start+Vector2i(x,z))&1)==1
+		for part:Array in templates[key]:
+			var pos:Vector3=part[0]
+			var size:Vector3=part[1]
+			if crosswise:
+				pos=Vector3(pos.z,pos.y,-pos.x)
+				size=Vector3(size.z,size.y,size.x)
+			_profile_box(center+pos-size*0.5,size,part[2])
 
-func _profile_box(local:Vector3,d:Vector3,c:Color,center:Vector3)->void:
-	var p:=center+local-d*0.5
-	var tint:=c.srgb_to_linear()
+func _profile_box(p:Vector3,d:Vector3,tint:Color)->void:
 	var x:=Vector3.RIGHT*d.x
 	var y:=Vector3.UP*d.y
 	var z:=Vector3.BACK*d.z
@@ -14782,6 +15540,7 @@ func _top(first: int, end: int, y: int, z: int, id: int) -> void:
 	var tint := _palette[id]
 	_quad(Vector3(first, level, z), Vector3.RIGHT * (end - first), Vector3.BACK, Vector3.UP, tint)
 	for x in range(first, end):
+		if not terrain.profiles.is_empty() and terrain.profiles.has(Terrain.index(x,y+1,z)): continue
 		var global := terrain.start + Vector2i(x,z)
 		if terrain.planet==0 and terrain.generation>=2 and global.y< -852 and global.y>= -980 and (absi(global.x-612)<28 or absi(global.x-1572)<28):
 			continue
@@ -14851,6 +15610,9 @@ var lamps:=preload("res://src/world/city_lights.gd").new()
 var traffic:=preload("res://src/world/traffic.gd").new()
 var obstacles:Dictionary={}
 var sources:Array=[]
+var light_origin:=Vector3.INF
+var light_clock:=-1.0
+var static_count:=0
 var dirty:=true
 var posters_dirty:=true
 var sectors:Dictionary={}
@@ -15186,16 +15948,33 @@ func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
 	if posters_dirty:
 		_batch_posters()
 		posters_dirty=false
-	if dirty:
-		sources.clear()
-		sources.append_array(port_lights)
-		for entry:Dictionary in active.values(): sources.append_array(entry.lights)
-		dirty=false
 	materials.glow.set_shader_parameter("night",night)
 	materials.facade.set_shader_parameter("night",night)
 	traffic.step(dt,at,night)
 	crowds.step(dt,at,night)
-	lamps.step(at,night,sources+traffic.lights if night>0.001 else [])
+	if night<=0.001:
+		lamps.visible=false
+		light_clock=-1.0
+	elif dirty or light_clock!=traffic.elapsed or light_origin.distance_squared_to(at)>256:
+		# Static sources only need a fresh shortlist every 16 metres. The
+		# margin keeps every in-range lamp available through the next refresh.
+		if dirty or light_origin.distance_squared_to(at)>256:
+			light_origin=at
+			sources.clear()
+			sources.append_array(port_lights)
+			var reach:=lamps.REACH+16.0
+			for entry:Dictionary in active.values():
+				for light:Vector4 in entry.lights:
+					if at.distance_squared_to(Vector3(light.x,light.y,light.z))<=reach*reach:
+						sources.append(light)
+			static_count=sources.size()
+			dirty=false
+		sources.resize(static_count)
+		sources.append_array(traffic.lights)
+		lamps.step(at,night,sources)
+		light_clock=traffic.elapsed
+	else:
+		lamps.material.set_shader_parameter("night",night)
 
 func _exit_tree() -> void:
 	for job:Dictionary in pending.values(): WorkerThreadPool.wait_for_task_completion(job.id)
@@ -15740,7 +16519,21 @@ static func _bridge(p:RefCounted,a:Vector3)->void:
 		p.box(mid,Vector3(4.6,0.4,1.44),WOOD,"solid")
 		for side:int in SIDES:
 			var rail:=mid+Vector3(side*2.15,1.46,0)
-			if j>-4:p.beam(last+Vector3(side*2.15,1.46,0),rail,0.19,JADE)
+			if j>-4:
+				var prior:=last+Vector3(side*2.15,1.46,0)
+				p.beam(prior,rail,0.19,JADE)
+				if p.lod==0:
+					# Cast-iron lattice follows each step of the arch.
+					var foot:=Vector3.DOWN*1.03
+					p.beam(prior+foot,rail+foot,0.12,JADE)
+					p.beam(prior,rail+foot,0.085,JADE)
+					p.beam(prior+foot,rail,0.085,JADE)
+					p.box((prior+rail+foot)*0.5,Vector3(0.18,0.22,0.22),GOLD,"trim")
+			if absi(j)==4 and p.lod==0:
+				p.box(rail+Vector3.UP*0.65,Vector3(0.44,0.68,0.44),"ffd692","glow")
+				p.box(rail+Vector3.UP*1.02,Vector3(0.61,0.12,0.61),JADE,"trim")
+				p.box(rail+Vector3.UP*1.15,Vector3(0.23,0.16,0.23),GOLD,"trim")
+				if side*j>0:p.lights.append(rail+Vector3.UP*0.65)
 			if j%2==0:
 				p.box(rail-Vector3.UP*0.66,Vector3(0.27,1.52,0.27),JADE,"solid")
 				if p.lod==0:p.box(rail+Vector3.UP*0.21,Vector3(0.4,0.26,0.4),GOLD,"trim")
@@ -18070,11 +18863,15 @@ func _grove() -> void:
 				if generation>=2 and planet==3 and y<=10:
 					if bits%3==0:
 						_write(x,y,z,Ink.LIME)
-						_write(x,y+1,z,Ink.AZURE)
+						_write(x,y+1,z,Ink.AZURE,Profiles.FUNGUS)
+					elif bits%5==1:
+						_cluster(x,y,z,bits,Biomes.SWAMP)
 				elif planet == 3 and bits % (8 if generation==1 else 3) == 0:
 					_mushroom(x,y,z)
 				elif bits % 4 == 0:
 					_crystal(x,y,z,bits)
+				elif generation>=2 and bits%5 in [1,2]:
+					_cluster(x,y,z,bits,Biomes.family(planet,region,x,z))
 				continue
 			if y <= 10:
 				continue
@@ -18091,6 +18888,8 @@ func _grove() -> void:
 					_arch(ax,y,az)
 				elif bits % 3 == 0:
 					_cactus(x,y,z,bits)
+				elif generation>=2 and bits%5==1:
+					_cluster(x,y,z,bits,DUNES)
 			elif region == ALPINE:
 				if bits % 3 == 0 and y < 36:
 					_fir(x,y,z,y > 25)
@@ -18104,6 +18903,30 @@ func _grove() -> void:
 				_write(x,y,z,Ink.GREEN)
 				_write(x,y+1,z,petal)
 
+# Each habitat uses a dominant pair, an accent and a sparse edge. The xor
+# offsets stay on the same surveyed 2x2 terrace, including negative axes.
+const PATCHES:={
+	MEADOW:[Profiles.DAISY,Ink.CREAM,Profiles.POPPY,Ink.CRIMSON,Profiles.FERN,Ink.GRASS],
+	WOOD:[Profiles.FERN,Ink.FERN,Profiles.FUNGUS,Ink.RED,Profiles.FUNGUS,Ink.CREAM],
+	ALPINE:[Profiles.SHALE,Ink.SLATE,Profiles.QUARTZ,Ink.WHITE,Profiles.SHALE,Ink.STONE],
+	DUNES:[Profiles.SUCCULENT,Ink.PINE,Profiles.POPPY,Ink.ORANGE,Profiles.SHALE,Ink.CLAY],
+	COAST:[Profiles.REEDS,Ink.MOSS,Profiles.DAISY,Ink.WHITE,Profiles.SHALE,Ink.SAND],
+	Biomes.CRATER:[Profiles.SHALE,Ink.SLATE,Profiles.QUARTZ,Ink.AZURE,Profiles.SHALE,Ink.STONE],
+	Biomes.LAVA:[Profiles.SHALE,Ink.CRIMSON,Profiles.QUARTZ,Ink.ORANGE,Profiles.QUARTZ,Ink.GOLD],
+	Biomes.SWAMP:[Profiles.REEDS,Ink.AZURE,Profiles.FUNGUS,Ink.LIME,Profiles.FERN,Ink.PINE],
+	Biomes.ARCHIPELAGO:[Profiles.FUNGUS,Ink.VIOLET,Profiles.FUNGUS,Ink.AZURE,Profiles.SUCCULENT,Ink.LIME]
+}
+
+func _cluster(x:int,y:int,z:int,bits:int,family:int)->void:
+	var patch:Array=PATCHES[family]
+	var count:=2+((bits>>14)%3)
+	var flip:=(bits&1024)!=0
+	for i in count:
+		var dx:=(i>>1) if flip else (i&1)
+		var dz:=(i&1) if flip else (i>>1)
+		var j:int=[0,2,0,4][i]
+		_write(x^dx,y,z^dz,patch[j+1],patch[j])
+
 # Vegetation shares the packed page, shader, studs, occlusion and collision.
 # Test the whole root site from world samples so a tree crossing a page seam
 # takes exactly the same branch on both workers.
@@ -18116,12 +18939,16 @@ func _wild(x:int,y:int,z:int,bits:int,region:int) -> void:
 			_write(x,y,z,Ink.FERN,Profiles.REEDS)
 			_write(x,y+1,z,Ink.BARK if roll%2==0 else Ink.MOSS)
 			_write(x^1,y,z,Ink.MOSS,Profiles.FERN)
+		elif y==10 and roll%4==0:
+			_cluster(x,y,z,bits,COAST)
 		return
 	if region==ALPINE and y>29:
 		if roll<23:
 			_write(x,y,z,Ink.STONE,Profiles.SHALE)
 			_write(x^1,y,z,Ink.SLATE,Profiles.SHALE)
 			_write(x,y+1,z,Ink.WHITE,Profiles.QUARTZ)
+		elif roll%7==1:
+			_cluster(x,y,z,bits,ALPINE)
 		return
 	var density:= (68 if region==WOOD else (36 if region==ALPINE else 15))+roundi(patch*44)
 	if roll>=density:
@@ -18136,6 +18963,8 @@ func _wild(x:int,y:int,z:int,bits:int,region:int) -> void:
 		elif roll%7==0:
 			_write(x,y,z,Ink.STONE,Profiles.SHALE)
 			_write(x^1,y,z,Ink.SLATE,Profiles.SHALE)
+		elif roll%4==1:
+			_cluster(x,y,z,bits,region)
 		return
 	for axis:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.UP]:
 		if absi(_height(x+axis.x*2,z+axis.y*2)-y)>2: return
@@ -18266,6 +19095,11 @@ var player_vehicle:Node3D
 var walker:Node3D
 var curb_stops:Array[Dictionary]=[]
 var dwell:Dictionary={}
+# Vehicle UID is stable across corners, unlike batch slots. Transfer the
+# identity at midpoint, before throttle is released at the end of the dwell.
+const CHANGE_TIME:=6.0
+var operators:Dictionary={}
+var drivers:Array[Array]=[]
 var speeds:Dictionary={}
 var stalled:Dictionary={}
 var nav:=preload("res://foundry/contracts/nav_clearance.gd").new()
@@ -18325,7 +19159,7 @@ func _batch(k: Kit, capacity: int, pane: Kit = null) -> void:
 func _vehicle(id: int) -> void:
 	var k := Kit.new()
 	var g := Kit.new()
-	Road.assemble(id,k,g)
+	Road.assemble(id,k,g,true)
 	_batch(k,64,g)
 
 func _ready() -> void:
@@ -18390,7 +19224,9 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		var junction:=corner+fwd*120
 		var uid:=1000+key.x*100+key.y*5+i
 		var id:int=FLEET[(seed_id+i)%12]
-		var pickup:=id in [7,8,11] and key.x!=9 and not (key.y in [6,7,8,9] and key.x in [2,6,8,11])
+		var safe_curb:=key.x!=9 and key.y not in [0,6] and not (key.y in [7,8,9] and key.x in [2,6,8,11])
+		var exchange:=safe_curb and id in [0,1,3,4,5,6,9,12] and (uid+side)%2==1
+		var pickup:=exchange or (safe_curb and id in [7,8,11])
 		var pull:=0.85*(1.0-smoothstep(3,18,absf(t-36))) if pickup else 0.0
 		var pos := corner+fwd*(8+t*104/110)+inward*(3+pull)
 		if t>110:
@@ -18433,16 +19269,19 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 				clear=minf(clear,36-t)
 			else:
 				var age:float=dwell.get(uid,0.0)+dt
+				if exchange and age>=CHANGE_TIME/2 and dwell.get(uid,0.0)<CHANGE_TIME/2:
+					operators[uid]=operators.get(uid,uid)+1
 				dwell[uid]=age
-				waiting=age<4.0
+				waiting=age<(CHANGE_TIME if exchange else 4.0)
 				if waiting:clear=0
 		else:dwell.erase(uid)
 		var wish:=minf(target,sqrt(10.0*clear))
 		var v:=move_toward(speed,wish,dt*(3.1 if wish>speed else 6.0))
 		var move:=minf(dt*v,clear)
 		var blinker:=1 if t>84 or (pickup and t>14 and t<36.01) else (-1 if pickup and t>=36.01 and t<52 else 0)
-		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2,blinker)
-		if waiting and permitted:
+		var change:float=dwell[uid] if waiting and exchange else -1.0
+		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2,blinker,change)
+		if waiting and not exchange and permitted:
 			var door:=pos+inward*3.5
 			door.y=pos.y+0.16
 			curb_stops.append({"serial":uid,"door":door,"facing":-inward,"progress":dwell[uid]/4.0,"reach":2.15})
@@ -18524,6 +19363,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	elapsed+=dt
 	lights.clear()
 	curb_stops.clear()
+	drivers.clear()
 	candidates.clear()
 	nearby.clear()
 	previous=lanes
@@ -18550,7 +19390,7 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	for i in batches.size():
 		batches[i].visible_instance_count=counts[i]
 
-func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blinker:int=0) -> bool:
+func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blinker:int=0,change:float=-1.0) -> bool:
 	if taken.get(uid,-1.0)>elapsed: return true
 	var pose:=Transform3D(Basis.looking_at(fwd),pos)
 	var box:=pose*batches[id].mesh.get_aabb()
@@ -18589,8 +19429,12 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blink
 	var slot:=counts[id]
 	_put(id,pos,fwd)
 	if counts[id]==slot: return not stop
-	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,blinker,float(uid%17)/17.0,0))
-	if pos.distance_squared_to(camera)<2500:
+	var door:=smoothstep(0.0,0.57,minf(change,CHANGE_TIME-change))
+	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,blinker,float(uid%17)/17.0,door))
+	var dist:=pos.distance_squared_to(camera)
+	if id!=2 and dist<14400:
+		drivers.append([uid,pose,id,change,operators.get(uid,uid)])
+	if dist<2500:
 		nearby.append(box)
 		var spot:Vector3=pos+fwd*nose
 		lights.append(Vector4(spot.x,spot.y+1,spot.z,spot.y))
@@ -18677,6 +19521,14 @@ varying float bar;
 varying float brake;
 varying float indicator;
 void vertex() {
+	// UV stores the driver door hinge. Other traffic meshes use zero travel.
+	if (INSTANCE_CUSTOM.a > 0.0 && UV.x > 0.9) {
+		float angle = INSTANCE_CUSTOM.a * 1.14;
+		float c = cos(angle), s = sin(angle);
+		mat2 hinge = mat2(vec2(c,-s),vec2(s,c));
+		VERTEX.xz = UV + hinge*(VERTEX.xz-UV);
+		NORMAL.xz = hinge*NORMAL.xz;
+	}
 	brake = VERTEX.z > 1.4 && COLOR.r > COLOR.b && COLOR.a < 0.1 ? INSTANCE_CUSTOM.r : 0.0;
 	indicator = VERTEX.x * INSTANCE_CUSTOM.g > 0.63 && abs(VERTEX.z) > 1.4 && VERTEX.y < 1.6 && COLOR.a < 0.1
 		? step(0.5,fract(TIME*1.45+INSTANCE_CUSTOM.b)) : 0.0;
@@ -18864,6 +19716,77 @@ func _run()->void:
 	print("City interaction failures ",failures)
 	quit(int(failures>0))
 ======================== END FILE: tests/city_interaction.gd ========================
+
+======================== BEGIN FILE: tests/city_motion.gd ========================
+extends SceneTree
+const Traffic:=preload("res://src/world/traffic.gd")
+const Loader:=preload("res://foundry/foundry_loader.gd")
+const Parcel:=preload("res://src/world/parcel.gd")
+const Game:=preload("res://src/core/game.gd")
+const Modules:=preload("res://foundry/shop_modules.gd")
+var failures:=0
+
+func check(result:bool,label:String)->void:
+	if not result:
+		push_error(label)
+		failures+=1
+
+func _initialize()->void:
+	run.call_deferred()
+
+func run()->void:
+	var cells:=0
+	var rects:=0
+	for key:Variant in Modules.patterns:
+		var rows:Array=Modules.DISPLAYS[key] if key is int else Modules.DETAILS[key]
+		var count:=0
+		for row:String in rows:count+=row.replace(".","").length()
+		var area:=0
+		for rect:Array in Modules.patterns[key]:area+=rect[2]*rect[3]
+		check(area==count,"lost tiles in "+str(key))
+		cells+=count
+		rects+=Modules.patterns[key].size()
+	print("Facade cells ",cells," normalized rectangles ",rects)
+	for file:String in ["old_west_canyon_town","middle_zealand_village","luna_moon_base","alien_crystal_marsh"]:
+		var loader:=Loader.read("res://data/foundry/recipes/"+file+".json")
+		var pack:=load("res://data/themes/"+str(loader.recipe.theme)+"_theme.tres") as Loader.Pack
+		var emitted:=0
+		for stamp:Dictionary in loader.recipe.stamps:
+			if stamp.kind!="flatten_pad":continue
+			var block:=Vector2i(floori(stamp.x/12.0),floori(stamp.z/12.0))
+			var parcel:=Parcel.new(Vector2i.ZERO,0)
+			for lot:Dictionary in loader.chunk(block).lots:
+				check(loader.emit_lot(parcel,lot,pack) and not parcel.batches.is_empty(),file+" geometry")
+				check(not loader.emit_lot(parcel,lot,pack),file+" duplicate")
+				emitted+=1
+		check(emitted>0,file+" no lot")
+	var traffic:=Traffic.new()
+	root.add_child(traffic)
+	var phases:Dictionary={}
+	for tick in 78:
+		traffic.step(0.1,Vector3(942,16,7),0.0)
+		for ride:Array in traffic.drivers:
+			if ride[0]!=1735:continue
+			if ride[3]>=0:phases[ride[4]]=true
+			elif ride[4]==1736 and traffic.speeds.get(1735,0.0)>0:phases["departed"]=true
+	check(phases.has_all([1735,1736,"departed"]),"driver transition "+str(phases))
+	traffic.free()
+	var game:=Game.new()
+	root.add_child(game)
+	for style in 4:
+		game.bench.plans[0]=Game.Design.Coach.plan(style)
+		game.launch(0,Vector3(0,15,-14))
+		check(is_instance_valid(game.driver) and game.driver.limbs.size()==4,"seat "+str(style))
+		game.craft.steer_angle=0.35
+		game._follow(0.2)
+		check(game.driver.limbs[1].rotation.x!=game.driver.limbs[3].rotation.x,"driver steering")
+		game.dismount()
+		check(not is_instance_valid(game.driver),"seat cleared")
+	game.free()
+	await process_frame
+	print("City motion failures ",failures)
+	quit(int(failures>0))
+======================== END FILE: tests/city_motion.gd ========================
 
 ======================== BEGIN FILE: tests/contracts.gd ========================
 extends SceneTree
