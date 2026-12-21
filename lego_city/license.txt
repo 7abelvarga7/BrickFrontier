@@ -1,0 +1,11 @@
+Model Information:
+* title:	lego city
+* source:	https://sketchfab.com/3d-models/lego-city-bd2c40f6457c47718e7d116ba36dcc4d
+* author:	souviknathan (https://sketchfab.com/souviknathan)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "lego city" (https://sketchfab.com/3d-models/lego-city-bd2c40f6457c47718e7d116ba36dcc4d) by souviknathan (https://sketchfab.com/souviknathan) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
