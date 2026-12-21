@@ -4,6 +4,7 @@ signal embark(resume:bool)
 signal options
 const SUN:=Color("ffcd35")
 const MILK:=Color("fff4db")
+var survival:=false
 var first:Button
 var hint:=Label.new()
 
@@ -28,7 +29,7 @@ func _ready()->void:
 	deck.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var stack:=VBoxContainer.new()
 	deck.add_child(stack)
-	stack.position=Vector2(164,468)
+	stack.position=Vector2(164,450)
 	stack.size.x=556
 	stack.add_theme_constant_override("separation",19)
 	var saved:=FileAccess.file_exists("user://saves/frontier.sav") or FileAccess.file_exists("user://saves/frontier.bak")
@@ -56,8 +57,18 @@ func _ready()->void:
 			0,1:b.pressed.connect(embark.emit.bind(i==0))
 			2:b.pressed.connect(options.emit)
 			3:b.pressed.connect(get_tree().quit)
+	var mode:=Button.new()
+	stack.add_child(mode)
+	stack.move_child(mode,2 if saved else 1)
+	mode.custom_minimum_size=Vector2(556,65)
+	mode.add_theme_stylebox_override("normal",plate(Color("15725f")))
+	mode.add_theme_font_size_override("font_size",22)
+	mode.text="New world mode   /   Creative"
+	mode.pressed.connect(func()->void:
+		survival=not survival
+		mode.text="New world mode   /   "+("Survival" if survival else "Creative"))
 	stack.add_child(hint)
-	hint.text="F5 saves progress   /   F9 loads your save"
+	hint.text="J   Rebuild the Star Skiff   ·   Find 6 parts and refine fuel\nF5 saves progress   /   F9 loads your save"
 	hint.add_theme_font_size_override("font_size",18)
 	hint.add_theme_color_override("font_color",MILK)
 	first.grab_focus()

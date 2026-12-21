@@ -40,6 +40,10 @@ var mode := "CREATIVE"
 var notice := ""
 var markers: Array[Vector2] = [Vector2(-5,4),Vector2(0,-14),Vector2(8,-7),Vector2(9,-16)]
 var controls := "WASD  Move     Space  Jump     F  Fly     V  View     Q  Part     Tab  Size     R T G  Rotate"
+const Atlas:=preload("res://src/world/map_atlas.gd")
+var atlas:Atlas
+var survival_summary:=""
+var refinery:=0.0
 var menu := false
 var selected := 1
 var flying := false
@@ -207,6 +211,15 @@ func _draw() -> void:
 	_text(size.x-109,61,"Pause",17)
 	var radar := Vector2(size.x-143,202)
 	draw_circle(radar,104,PANEL)
+	if atlas:
+		atlas.radar(self,radar,point,heading)
+		_text(size.x-244,337,"O  Atlas   /   Tier %d"%atlas.tier,17,ACCENT)
+	if survival_summary:
+		_box(Rect2(32,173,420,53),PANEL)
+		_text(52,207,survival_summary,18,MINT)
+	if refinery>0:
+		_box(Rect2(center.x-180,207,360,38),PANEL)
+		draw_rect(Rect2(center.x-170,217,340*clampf(refinery/100,0,1),16),MINT)
 	for r: int in [35,68,98]:
 		draw_arc(radar,r,0,TAU,64,Color("819ddc70"),2,true)
 	for i in range(-3,4):
@@ -216,7 +229,7 @@ func _draw() -> void:
 			var mid := radar+q*i*24
 			draw_line(mid-q.orthogonal()*span,mid+q.orthogonal()*span,Color("88bceb2f"),1.0)
 	for m in markers.size():
-		var d := ((markers[m]-point)*3.4).rotated(-heading).limit_length(91.0)
+		var d := (markers[m]-point).rotated(-heading).limit_length(91.0)
 		if m==0:
 			var gold_point := radar+d
 			draw_colored_polygon(PackedVector2Array([gold_point+Vector2.UP*9,gold_point+Vector2.RIGHT*9,gold_point+Vector2.DOWN*9,gold_point+Vector2.LEFT*9]),ACCENT)
@@ -382,6 +395,9 @@ func _navigate(id:String)->void:
 			break
 
 func menu_back()->void:
+	if _page_name=="audio":
+		_navigate("display")
+		return
 	if _page_name=="confirm":
 		_show_page(_prior_page)
 	elif _title_mode or _page_name=="tools":
@@ -437,6 +453,8 @@ func _build_menu() -> void:
 	_resume_btn=_button(_home,"Resume     ·     Esc")
 	_resume_btn.add_theme_stylebox_override("normal",_panel(Color("bf242b"),12))
 	_resume_btn.pressed.connect(resume_requested.emit)
+	_command(_home,"Map    ·    O","map",true)
+	_command(_home,"Missions    ·    J","missions",true)
 	_button(_home,"Tools and travel").pressed.connect(_navigate.bind("tools"))
 	_command(_home,"Advanced graphics   ·   F10","studio")
 	_button(_home,"Display and controls").pressed.connect(_navigate.bind("display"))
@@ -490,6 +508,7 @@ func _build_menu() -> void:
 		btn.pressed.connect(preset_selected.emit.bind(i))
 		_buttons.append(btn)
 	var sync := _button(stack, "VSync   ·   On [Default]")
+	set_meta("vsync_button",sync)
 	sync.set_meta("choice",0)
 	sync.pressed.connect(func() -> void:
 		var index := (int(sync.get_meta("choice"))+1)%3
@@ -506,6 +525,9 @@ func _build_menu() -> void:
 	_restart_btn=_button(stack,"Restart with "+("Mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Forward+"))
 	_restart_btn.pressed.connect(restart.emit)
 	_label(stack,"WASD   Move     Shift   Sprint     Space   Jump     F   Fly\nMouse   Break / place     1–0   Slots     R T G   Rotate\nCtrl+Z / Y   Undo / redo     V   Camera     E   Interact\nSticks   Move / look     A   Jump     Y   Interact\nD-pad   Parts / paint / tracks / garage     LB / RB   Slot",18,MUTED)
+	_button(stack,"Sound and input").pressed.connect(_navigate.bind("audio"))
+	var audio:=_page(card,"audio","Sound and input")
+	_button(audio,"Back to display").pressed.connect(_navigate.bind("display"))
 	_button(stack,"Back").pressed.connect(menu_back)
 	_show_page("tools")
 	shade.visible = false

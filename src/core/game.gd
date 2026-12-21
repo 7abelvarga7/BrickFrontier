@@ -14,6 +14,19 @@ var rail := Rail.new()
 var expedition := preload("res://src/core/expedition.gd").new()
 var sound := preload("res://src/core/sound.gd").new()
 var planets: Dictionary = {}
+const Profile:=preload("res://foundry/studio_profile.gd")
+const Atlas:=preload("res://src/world/map_atlas.gd")
+const MapPanel:=preload("res://src/ui/world_map.gd")
+const MissionsPanel:=preload("res://src/ui/missions_menu.gd")
+const Solar:=preload("res://src/world/solar_system.gd")
+var missions:=preload("res://src/core/missions.gd").new()
+var atlas:=Atlas.new()
+var panel:Control
+var solar:Solar
+var _transit:=-1.0
+var _landing_point:=Vector3.ZERO
+var _sample_time:=0.0
+var _completed:=0
 var survival := false
 var ore := 0
 var gems := 0
@@ -58,6 +71,7 @@ func _ready() -> void:
 	_install_routes()
 	add_child(sound)
 	expedition.populate(port)
+	missions.setup(port,world)
 	builder.changed.connect(player.pilot.reach)
 	builder.changed.connect(func(placed: bool) -> void: sound.play("snap" if placed else "pop"))
 	add_child(skyline)
@@ -76,6 +90,9 @@ func _ready() -> void:
 	add_child(canvas)
 	canvas.add_child(hud)
 	hud.bind_builder(builder)
+	hud.atlas=atlas
+	Profile.add_controls(hud._pages.audio,self)
+	hud._pages.audio.move_child(hud._pages.audio.get_child(1),-1)
 	hud.preset_selected.connect(apply_preset)
 	hud.resume_requested.connect(_menu.bind(false))
 	hud.menu_action.connect(_menu_action)
@@ -112,6 +129,7 @@ func _pad_connection(id: int, connected: bool) -> void:
 		_menu(true)
 
 func _sync(mode: int) -> void:
+	set_meta("vsync",mode)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if mode==0 else (DisplayServer.VSYNC_ADAPTIVE if mode==1 else DisplayServer.VSYNC_DISABLED))
 	Engine.max_fps = 0 if mode==2 else 60
 
@@ -199,6 +217,9 @@ func _embark(resume:bool)->void:
 	if resume and not load_world():
 		launchpad.hint.text="Save unavailable. Start a new expedition."
 		return
+	if not resume:
+		survival=launchpad.survival
+		_mode()
 	launchpad.hide()
 	launchpad.queue_free()
 	launchpad=null
@@ -227,6 +248,7 @@ func _can_build()->bool:
 
 func _menu_action(action:String)->void:
 	match action:
+		"map","missions":_open_panel(action)
 		"fullscreen":
 			_pad_key(KEY_F11)
 		"studio":
@@ -267,6 +289,7 @@ func _menu_action(action:String)->void:
 					"shuttle":KEY_F7,"mode":KEY_F6,"weather":KEY_H}.get(action,0))
 
 func _menu(open: bool) -> void:
+	if not open and hud.menu and has_meta("studio_defaults"):Profile.persist(self)
 	if launchpad:
 		hud.set_menu(true)
 		builder.visible=false
@@ -291,11 +314,30 @@ func _menu(open: bool) -> void:
 	sound.pause_mix(open)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not launchpad:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not launchpad and not panel and not solar and _transit<0:
 		Pad.triggers=[false,false]
 		_menu(true)
 
 func _process(delta: float) -> void:
+	if _transit>=0:
+		_advance_jump(delta)
+		return
+	if solar:return
+	if _loaded and not launchpad:
+		var old:=atlas.tier
+		atlas.step(delta if not hud.menu else 0.0,player.position,expedition.beacons.size(),_completed)
+		if old!=atlas.tier:tell("Map Survey Upgraded · Tier %d"%atlas.tier)
+		if not hud.menu:
+			missions.step(delta,player.position,city.editor.delta if is_instance_valid(city) else null)
+			hud.refinery=missions.refinery_pct*100
+			hud.survival_summary="Fuel %d    ·    Parts %d/6    ·    J Mission %d"%[missions.fuel_refined,missions.parts.size(),missions.active] if survival else ""
+			_sample_time-=delta
+			if _sample_time<=0:
+				_sample_time=0.25
+				atlas.rings=missions.search_rings(atlas.tier)
+				atlas.track(rail)
+				_completed=0
+				for card:Dictionary in missions.get_cards():_completed+=int(card.completed)
 	world.advance(player.position,player.camera.global_position if not aboard else chase.position)
 	var probe := Grid.brick_at(player.position)
 	probe.y = 0
@@ -322,6 +364,9 @@ func _process(delta: float) -> void:
 		_pad_step(delta)
 		_activities(delta)
 		if aboard:
+			if craft.orbit and not craft.orbit_dismissed and DisplayServer.get_name()!="headless":
+				_open_solar()
+				return
 			if craft.freeze:
 				craft.freeze = false
 			_follow(delta)
@@ -364,6 +409,7 @@ func _physics_process(delta: float) -> void:
 				_reset()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if panel or solar or _transit>=0:return
 	if hud.inventory.visible:
 		return
 	if _loaded and not hud.menu and _tool_input(event):
@@ -418,8 +464,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if aboard:
 		if event is InputEventMouseMotion:
 			manual_look=1.6
-			ship_yaw -= event.relative.x*0.003
-			ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.36,0.52)
+			var motion:=_motion(event.relative)
+			ship_yaw -= motion.x*0.003
+			ship_pitch = clampf(ship_pitch-motion.y*0.003,-1.36,0.52)
 		elif event is InputEventKey and event.pressed and not event.echo:
 			match event.keycode:
 				KEY_E: dismount()
@@ -432,6 +479,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					port.skiff.show()
 				KEY_V: chase_distance = 8.0 if chase_distance>10 else 14.0
 				KEY_O:
+					if craft.orbit:
+						_open_solar()
+						return
 					destination = (destination+1)%4
 					if destination==world.planet:
 						destination = (destination+1)%4
@@ -446,7 +496,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_F9: load_world()
 		return
 	if event is InputEventMouseMotion:
-		player.look(event.relative)
+		player.look(_motion(event.relative))
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT: _build(false)
@@ -455,11 +505,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN: builder.select(builder.slot + 1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_O:_open_panel("map")
+			KEY_J:_open_panel("missions")
 			KEY_F7: _city_shuttle()
 			KEY_B: workshop(true)
 			KEY_E: use()
 			KEY_X:
-				tell(expedition.scan(port,player.position))
+				var flag:=false
+				for side:int in [-1,1]:
+					if player.position.distance_to(port.position+Vector3(side*8,0,10))<5:flag=true
+				var vein:bool=builder.target!=null and builder.target.id==Terrain.FUEL and Terrain.is_fuel(Grid.base(builder.target.cell),world.planet)
+				tell(expedition.scan(port,player.position) if flag else missions.scan_at(player.position,vein))
 				sound.play("chime")
 			KEY_L: _switch()
 			KEY_N: _rail_tool()
@@ -571,7 +627,11 @@ func _build(place: bool) -> void:
 		tell("Port foundation    ·    Mine the meadow beyond the buildings")
 		return
 	var placed := world.occupied.has(builder.target.cell)
+	var mined:=Grid.base(builder.target.cell)
+	var target_point:Vector3=builder.target.city.position if id==255 and not builder.target.city.is_empty() else Vector3(mined)
 	if not builder.build(place): return
+	atlas.mark_edit(Vector2(target_point.x,target_point.z),Color("fff2ac") if place else Color("b45745"))
+	if not place and not placed and id!=255:missions.on_mine(id,false,mined)
 	if foundation:
 		for cell:Vector3i in builder._undo.back().terrain:
 			foundation_restore[cell]=id
@@ -620,6 +680,9 @@ func save_world(slot := "frontier") -> bool:
 	state.train_driver = rail.driving
 	state.foundation_restore=foundation_restore.duplicate()
 	state.schema_version = 2
+	state.settings=Profile.export_settings(self)
+	state.missions_v2=missions.save()
+	state.map_state=atlas.save()
 	state.city_layout_version=3
 	state.hotbar = builder.save_bar()
 	state.active_slot = builder.active_slot
@@ -650,11 +713,14 @@ func _install_routes() -> void:
 		var state:Dictionary=planets.get(0,{})
 		if state.get("city_layout_version",0)==3: city.editor.load_data(state.get("world_delta",{}))
 		city.editor.drop.connect(func(_at:Vector3,_material:String)->void:
+			missions.on_mine(255,true,Grid.brick_at(_at))
 			if survival: stock+=1)
 		city.editor.impact.connect(func(at:Vector3,_strength:float)->void:
+			atlas.mark_edit(Vector2(at.x,at.z),Color("b45745"))
 			if player.position.distance_squared_to(at)<1600: sound.play("pop"))
 	world.plan_sites()
 	rail.install_routes(world.routes)
+	atlas.setup(world,city if is_instance_valid(city) else null)
 
 func visit(id: int) -> void:
 	var state: Dictionary = planets.get(id,{})
@@ -669,6 +735,7 @@ func visit(id: int) -> void:
 		port.skiff.visible = craft.kind!=3
 		port.rover.visible = craft.kind!=0
 	expedition.populate(port)
+	missions.setup(port,world)
 	rail.restore(state.get("rail",{}))
 	_install_routes()
 	rail.visible = id==0 or state.has("rail_built") or not world.routes.is_empty()
@@ -704,6 +771,9 @@ func load_world(slot := "frontier") -> bool:
 	bench.plans = state.get("plans",bench.plans)
 	bench.load_garage(state.get("garage",{}))
 	expedition.restore(state.get("missions",{}))
+	missions.restore(state.get("missions_v2",{}))
+	atlas.restore(state.get("map_state",{}))
+	if state.has("settings"):Profile.apply_settings(self,state.settings)
 	_dress()
 	foundation_restore=state.get("foundation_restore",{})
 	planets = state.worlds
@@ -819,6 +889,7 @@ func launch(index: int, at: Vector3, free := false) -> bool:
 	craft = Craft.new()
 	world.craft=craft
 	craft.assemble(plan,index,world,player.gravity)
+	if not free:missions.on_launch(index,stats,plan!=Design.starter(index))
 	craft.position = at
 	if index==2:
 		craft.rotation.y = PI/2 if at.x<0 else -PI/2
@@ -941,9 +1012,29 @@ func _dock_point() -> Vector3:
 			return point+Vector3.UP*(craft.clearance+0.25)
 	return Vector3.INF
 
-func travel(id: int) -> bool:
+func travel(id:int,animate:=true)->bool:
 	if id<0 or id>=Terrain.NAMES.size() or not aboard or not craft.spaceworthy() or not craft.orbit or id==world.planet:
 		return false
+	if _transit>=0:return false
+	if survival and id!=0 and not missions.consume_fuel(1):
+		var message:="Refine one Star-Fuel at Repairs before departure"
+		if solar:
+			solar.warning=message
+			solar._card()
+		else:tell(message)
+		return false
+	if animate and DisplayServer.get_name()!="headless":
+		if not solar:_open_solar()
+		destination=id
+		solar.select(id)
+		_transit=0
+		solar.journey=0
+		sound.play("chime")
+		return true
+	if solar:_close_solar()
+	return _transfer(id)
+
+func _transfer(id:int)->bool:
 	capture()
 	craft.freeze = true
 	visit(id)
@@ -967,7 +1058,8 @@ func use() -> void:
 	if builder.target and world.toggle_door(builder.target.cell,player):
 		sound.play("snap")
 		return
-	var speech := expedition.talk(port,p,hud)
+	var speech:=missions.use_at(p,port)
+	if speech.is_empty():speech=expedition.talk(port,p,hud)
 	if speech:
 		sound.play("chime")
 		tell(speech)
@@ -1087,8 +1179,9 @@ func _tool_input(event: InputEvent) -> bool:
 	if not (rail.driving or rail.editing or hud.tailoring or hud.book or _riding()):
 		return false
 	if (rail.driving or _riding()) and event is InputEventMouseMotion:
-		ship_yaw -= event.relative.x*0.003
-		ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.1,0.2)
+		var motion:=_motion(event.relative)
+		ship_yaw -= motion.x*0.003
+		ship_pitch = clampf(ship_pitch-motion.y*0.003,-1.1,0.2)
 		return true
 	if rail.editing and event is InputEventMouseMotion:
 		return false
@@ -1177,6 +1270,9 @@ func _pad_key(key: int, shift := false, ctrl := false) -> void:
 	_unhandled_input(action)
 
 func _input(event: InputEvent) -> void:
+	if _transit>=0 or solar or panel:
+		_modal_input(event)
+		return
 	# Keep releases even when a menu consumes the rest of the input.
 	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		if event is InputEventJoypadButton and event.pressed and event.device!=Pad.device:
@@ -1267,7 +1363,7 @@ func _input(event: InputEvent) -> void:
 	elif button==JOY_BUTTON_BACK:
 		return
 	elif Pad.held(JOY_BUTTON_BACK):
-		_pad_key({JOY_BUTTON_RIGHT_STICK:KEY_F7,JOY_BUTTON_A:KEY_X,JOY_BUTTON_B:KEY_V,JOY_BUTTON_X:KEY_C,JOY_BUTTON_Y:KEY_U,JOY_BUTTON_DPAD_UP:KEY_F5,JOY_BUTTON_DPAD_DOWN:KEY_F9,JOY_BUTTON_DPAD_RIGHT:KEY_M,JOY_BUTTON_DPAD_LEFT:KEY_L}.get(button,0))
+		_pad_key({JOY_BUTTON_RIGHT_STICK:KEY_F7,JOY_BUTTON_A:KEY_X,JOY_BUTTON_B:KEY_V,JOY_BUTTON_X:KEY_C,JOY_BUTTON_Y:KEY_U,JOY_BUTTON_DPAD_UP:KEY_F5,JOY_BUTTON_DPAD_DOWN:KEY_F9,JOY_BUTTON_DPAD_RIGHT:KEY_O,JOY_BUTTON_DPAD_LEFT:KEY_L}.get(button,0))
 	elif button in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
 		builder.activate(builder.active_slot+(1 if button==JOY_BUTTON_RIGHT_SHOULDER else -1))
 	elif button==JOY_BUTTON_B and not player.flying:
@@ -1307,7 +1403,7 @@ func _pad_step(dt: float) -> void:
 	if not Pad.active or _riding():
 		return
 	if builder.visible and Pad.held(JOY_BUTTON_BACK):
-		hud.pad_hint = "A  Scan    B  View    X  Craft    Y  Outfit    RS  Fine aim   Start  Studio   D-pad  Switch / Save / Load / Codex"
+		hud.pad_hint = "A  Scan    B  View    X  Craft    Y  Outfit    RS  Fine aim   Start  Studio   D-pad  Switch / Save / Load / Map"
 	elif rail.driving:
 		hud.pad_hint = "RT  Drive    LT  Brake    X  Whistle    A  Switch    Y  Exit"
 	elif rail.editing:
@@ -1332,3 +1428,91 @@ func _city_shuttle() -> void:
 	_loaded = false
 	world.advance(player.position,player.camera.global_position)
 	tell("Bricksburg   ·   M1 lift 38 m west, under station   ·   F7 return" if inbound else "Cape Space   ·   F7 to visit Bricksburg")
+
+func _motion(v:Vector2)->Vector2:
+	return v*float(get_meta("sensitivity",1.0))*Vector2(1,-1 if get_meta("invert_y",false) else 1)
+
+func _open_panel(action:String)->void:
+	if not _can_build() or panel:return
+	if action=="map":
+		var map:=MapPanel.new()
+		map.atlas=atlas
+		map.player=Vector2(player.position.x,player.position.z)
+		map.center=map.player
+		map.goal=hud.markers[0]
+		map.can_jump=not survival or expedition.beacons.has(0)
+		map.jump.connect(_pad_travel)
+		panel=map
+	else:
+		var menu:=MissionsPanel.new()
+		menu.missions=missions
+		panel=menu
+	_menu(true)
+	hud._overlay.hide()
+	hud.get_parent().add_child(panel)
+
+func _close_panel()->void:
+	panel.hide()
+	panel.queue_free()
+	panel=null
+	_menu(false)
+
+func _pad_travel(p:Vector2)->void:
+	_close_panel()
+	player.reset()
+	player.position=Vector3(p.x,13.2+preload("res://world/bricksburg_plan.gd").sample_height(p.x,p.y),p.y)
+	player.view()
+	_loaded=false
+	world.advance(player.position,player.camera.global_position)
+
+func _open_solar()->void:
+	if solar:return
+	solar=Solar.new()
+	solar.origin=world.planet
+	solar.relays=expedition.beacons
+	solar.survival=survival
+	solar.fuel=missions.fuel_refined
+	solar.select(destination)
+	add_child(solar)
+	craft.freeze=true
+	hud.hide()
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+func _close_solar()->void:
+	solar.queue_free()
+	solar=null
+	chase.current=true
+	craft.orbit_dismissed=true
+	craft.freeze=false
+	hud.show()
+	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+
+func _modal_input(event:InputEvent)->void:
+	var key:=int(event.keycode) if event is InputEventKey and event.pressed and not event.echo else -1
+	var joy:=int(event.button_index) if event is InputEventJoypadButton and event.pressed else -1
+	var close:=key==KEY_ESCAPE or joy in [JOY_BUTTON_B,JOY_BUTTON_START]
+	if _transit>=0:
+		if key==KEY_SPACE:_advance_jump(4)
+	elif solar:
+		if close:_close_solar()
+		elif key==KEY_ENTER or joy==JOY_BUTTON_A:travel(solar.selected)
+		elif key in [KEY_A,KEY_D,KEY_O] or joy in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
+			solar.cycle(-1 if key==KEY_A or joy==JOY_BUTTON_LEFT_SHOULDER else 1)
+	elif close or key in [KEY_O,KEY_J]:_close_panel()
+	elif panel is MapPanel:panel.handle(event)
+	else:return
+	get_viewport().set_input_as_handled()
+
+func _advance_jump(dt:float)->void:
+	_transit+=dt
+	if solar:
+		solar.journey=_transit
+		if _transit<2.5:return
+		_close_solar()
+		_transfer(destination)
+		_landing_point=craft.position
+	var t:=smoothstep(2.5,3.5,_transit)
+	craft.position=_landing_point+Vector3.UP*(1-t)*89
+	_follow(1)
+	world.advance(craft.position,chase.position)
+	if _transit>=3.5:_transit=-1.0
