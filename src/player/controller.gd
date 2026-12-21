@@ -27,7 +27,8 @@ var _ledge_grace := 0.0
 func _ready() -> void:
 	add_child(pilot)
 	pilot.dress()
-	drone = Pilot.bot(self)
+	drone = Node3D.new()
+	add_child(drone)
 	camera.near = 0.065
 	camera.fov = 61.0
 	add_child(camera)
