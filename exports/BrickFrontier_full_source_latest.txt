@@ -1,5 +1,5 @@
 BrickFrontier COMPLETE SOURCE SNAPSHOT
-Source revision: 31e86d43d3e4b975d6db1ba8c8b7f7c7700b075b
+Source revision: 7fdae5d61527de9845d1aab787e10fdfbc55d8ba
 Branch: frontier-expedition
 Repository: https://github.com/7abelvarga7/BrickFrontier
 File sections are delimited by BEGIN FILE / END FILE.
@@ -9311,7 +9311,8 @@ var _ledge_grace := 0.0
 func _ready() -> void:
 	add_child(pilot)
 	pilot.dress()
-	drone = Pilot.bot(self)
+	drone = Node3D.new()
+	add_child(drone)
 	camera.near = 0.065
 	camera.fov = 61.0
 	add_child(camera)
