@@ -311,25 +311,111 @@ func _draw_bar(mid: float) -> void:
 		_text(x,y+32,pair[1],17)
 		x += _font.get_string_size(pair[1],HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+20
 
+signal menu_action(action:String)
+var _home:=VBoxContainer.new()
+var _pages:Dictionary={}
+var _page_name:="tools"
+var _title_mode:=false
+var _pending:=""
+var _warning:=Label.new()
+var _confirm:Button
+var _status:=Label.new()
+var _details:=Label.new()
+var _walking:Array[Button]=[]
+var _ssr:Button
+var _prior_page:="tools"
+var _prior_focus:Control
+
 func title_settings(open:bool)->void:
+	_title_mode=open
 	_overlay.visible=open
-	_reset_btn.visible=not open
+	_home.visible=not open
 	_restart_btn.visible=not open
-	_resume_btn.text="Back to main menu" if open else "Resume     ·     Esc"
+	if open:
+		_show_page("display")
+		_buttons[preset].grab_focus()
 
 func set_menu(open: bool) -> void:
 	menu = open
 	_overlay.visible = open
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 	if open:
-		_buttons[preset].grab_focus()
+		_title_mode=false
+		_home.show()
+		_restart_btn.show()
+		_status.text=""
+		_show_page("tools")
+		_resume_btn.grab_focus()
 	queue_redraw()
+
+func configure_menu(on_foot:bool,reflecting:bool)->void:
+	for button in _walking:
+		button.disabled=not on_foot
+	_details.text=place+"     /     "+mode if on_foot else "Exit your vehicle to use building tools"
+	_ssr.set_pressed_no_signal(reflecting)
+	_ssr.text="Screen space reflections   ·   "+("On" if reflecting else "Off")
 
 func set_preset(index: int) -> void:
 	preset = index
 	for i in _buttons.size():
 		_buttons[i].button_pressed = i == index
 	queue_redraw()
+
+func _show_page(id:String)->void:
+	_page_name=id
+	for key:String in _pages:
+		var page:VBoxContainer=_pages[key]
+		page.visible=key==id
+		page.position.x=285 if _title_mode else 514
+	_home.visible=not _title_mode and id!="confirm"
+	if id=="confirm":
+		var panel:VBoxContainer=_pages[id]
+		panel.position.x=285
+
+func _navigate(id:String)->void:
+	_prior_focus=get_viewport().gui_get_focus_owner()
+	_show_page(id)
+	var page:VBoxContainer=_pages[id]
+	for child in page.get_children():
+		if child is Button and not child.disabled:
+			child.grab_focus()
+			break
+
+func menu_back()->void:
+	if _page_name=="confirm":
+		_show_page(_prior_page)
+	elif _title_mode or _page_name=="tools":
+		resume_requested.emit()
+		return
+	else:
+		_show_page("tools")
+	if is_instance_valid(_prior_focus) and _prior_focus.is_visible_in_tree():
+		_prior_focus.grab_focus()
+	else:
+		_resume_btn.grab_focus()
+
+func _ask(action:String,caption:String)->void:
+	_prior_page=_page_name
+	_pending=action
+	_warning.text="Unsaved progress will be lost.\nYour last save stays on disk."
+	_confirm.text=caption
+	_navigate("confirm")
+
+func _page(card:Control,id:String,caption:String)->VBoxContainer:
+	var stack:=VBoxContainer.new()
+	card.add_child(stack)
+	stack.position=Vector2(514,52)
+	stack.size.x=670
+	stack.add_theme_constant_override("separation",14)
+	_pages[id]=stack
+	_label(stack,caption,30,MINT)
+	return stack
+
+func _command(stack:VBoxContainer,caption:String,action:String,foot:=false)->Button:
+	var button:=_button(stack,caption)
+	button.pressed.connect(menu_action.emit.bind(action))
+	if foot:_walking.append(button)
+	return button
 
 func _build_menu() -> void:
 	var shade := ColorRect.new()
@@ -341,14 +427,63 @@ func _build_menu() -> void:
 	card.add_theme_stylebox_override("panel", _panel(Color("101e31"), 26))
 	shade.add_child(card)
 	card.name = "PausePanel"
-	Layout.center_box(card,Vector2(790,964))
-	var stack := VBoxContainer.new()
-	card.add_child(stack)
-	stack.position = Vector2(44, 35)
-	stack.size.x = 702
-	stack.add_theme_constant_override("separation", 12)
-	_label(stack, "Graphics settings", 34, PAPER)
-	_label(stack, RenderingServer.get_current_rendering_method().to_upper()+"     /     VIEW DISTANCE", 17, MINT)
+	Layout.center_box(card,Vector2(1240,928))
+	card.add_child(_home)
+	_home.position=Vector2(52,52)
+	_home.size.x=406
+	_home.add_theme_constant_override("separation",14)
+	_label(_home,"BRICK FRONTIER",38,ACCENT)
+	_label(_home,"EXPEDITION   /   PAUSED",18,MUTED)
+	_resume_btn=_button(_home,"Resume     ·     Esc")
+	_resume_btn.add_theme_stylebox_override("normal",_panel(Color("bf242b"),12))
+	_resume_btn.pressed.connect(resume_requested.emit)
+	_button(_home,"Tools and travel").pressed.connect(_navigate.bind("tools"))
+	_command(_home,"Advanced graphics   ·   F10","studio")
+	_button(_home,"Display and controls").pressed.connect(_navigate.bind("display"))
+	_button(_home,"World and saves").pressed.connect(_navigate.bind("world"))
+	_button(_home,"Back to title").pressed.connect(_ask.bind("title","Return to title"))
+	_button(_home,"Quit game").pressed.connect(_ask.bind("quit","Quit game"))
+	_label(_home,"D-pad   Move     A   Select     B   Back",16,MUTED)
+	_status.add_theme_color_override("font_color",ACCENT)
+	_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_home.add_child(_status)
+
+	var tools:=_page(card,"tools","Tools and travel")
+	_details.add_theme_color_override("font_color",ACCENT)
+	tools.add_child(_details)
+	_command(tools,"Inventory and paint   ·   I","inventory",true)
+	_command(tools,"Vehicle workshop   ·   B","workshop",true)
+	_command(tools,"Track builder   ·   N","rail",true)
+	_command(tools,"Pilot outfitter   ·   U","suit",true)
+	_command(tools,"Field guide   ·   M","guide",true)
+	_command(tools,"Bricksburg shuttle   ·   F7","shuttle",true)
+	_reset_btn=_button(tools, "Return to spawn")
+	_reset_btn.pressed.connect(reset_requested.emit)
+	_command(tools,"Toggle performance panel   ·   F3","stats")
+	_command(tools,"Sample performance   ·   F8","sample")
+
+	var worlds:=_page(card,"world","World and saves")
+	_label(worlds,"SINGLE SAVE SLOT    /    FRONTIER",17,ACCENT)
+	_command(worlds,"Save world   ·   F5","save")
+	_button(worlds,"Load last save   ·   F9").pressed.connect(_ask.bind("load","Load last save"))
+	_button(worlds,"New world").pressed.connect(_ask.bind("new","Start a new expedition"))
+	_label(worlds,"WORLD RULES",17,MUTED)
+	_command(worlds,"Switch Creative / Survival   ·   F6","mode",true)
+	_command(worlds,"Cycle weather   ·   H","weather",true)
+	_button(worlds,"Back").pressed.connect(menu_back)
+
+	var confirm:=_page(card,"confirm","Leave this world?")
+	_warning.add_theme_font_size_override("font_size",22)
+	confirm.add_child(_warning)
+	_button(confirm,"Cancel").pressed.connect(menu_back)
+	_confirm=_button(confirm,"Continue")
+	_confirm.pressed.connect(func()->void:
+		var action:=_pending
+		menu_back()
+		menu_action.emit(action))
+
+	var stack:=_page(card,"display","Display and controls")
+	_label(stack, RenderingServer.get_current_rendering_method().to_upper()+"     /     VIEW DISTANCE", 17, ACCENT)
 	for i in PRESETS.size():
 		var btn := _button(stack, "%s     ·     %d chunks" % [PRESETS[i], [10, 16, 16][i]])
 		btn.toggle_mode = true
@@ -361,21 +496,18 @@ func _build_menu() -> void:
 		sync.set_meta("choice",index)
 		sync.text = "VSync   ·   "+["On [Default]","Adaptive","Off"][index]
 		sync_requested.emit(index))
-	var ssr := _button(stack, "Screen space reflections   ·   Off")
-	ssr.toggle_mode = true
-	ssr.disabled = RenderingServer.get_current_rendering_method()!="forward_plus"
-	ssr.toggled.connect(func(on: bool) -> void:
-		ssr.text = "Screen space reflections   ·   "+("On" if on else "Off")
+	_ssr = _button(stack, "Screen space reflections   ·   Off")
+	_ssr.toggle_mode = true
+	_ssr.disabled = RenderingServer.get_current_rendering_method()!="forward_plus"
+	_ssr.toggled.connect(func(on: bool) -> void:
+		_ssr.text = "Screen space reflections   ·   "+("On" if on else "Off")
 		reflections.emit(on))
+	_command(stack,"Toggle fullscreen   ·   F11","fullscreen")
 	_restart_btn=_button(stack,"Restart with "+("Mobile" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Forward+"))
 	_restart_btn.pressed.connect(restart.emit)
-	_label(stack, "Controls", 27, PAPER)
-	_label(stack, "WASD   Move      Shift   Sprint      Space   Jump\nF   Toggle flight      Space / Ctrl   Rise / descend\nLeft click   Break      Right click   Place      Wheel / 1–0   Slot\nCtrl+Z / Ctrl+Y   Undo / redo      F3   Profiler      F11   Fullscreen", 20, MUTED)
-	_reset_btn=_button(stack, "Return to spawn")
-	_reset_btn.pressed.connect(reset_requested.emit)
-	_resume_btn=_button(stack, "Resume     ·     Esc")
-	_resume_btn.pressed.connect(resume_requested.emit)
-	_label(stack, "I   Inventory      P   Paint      R / T / G   Rotate      V   Camera", 17, MUTED)
+	_label(stack,"WASD   Move     Shift   Sprint     Space   Jump     F   Fly\nMouse   Break / place     1–0   Slots     R T G   Rotate\nCtrl+Z / Y   Undo / redo     V   Camera     E   Interact\nSticks   Move / look     A   Jump     Y   Interact\nD-pad   Parts / paint / tracks / garage     LB / RB   Slot",18,MUTED)
+	_button(stack,"Back").pressed.connect(menu_back)
+	_show_page("tools")
 	shade.visible = false
 
 func _label(stack: VBoxContainer, caption: String, px: int, color: Color) -> void:
@@ -388,7 +520,12 @@ func _label(stack: VBoxContainer, caption: String, px: int, color: Color) -> voi
 func _button(stack: VBoxContainer, caption: String) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size.y = 57
+	button.custom_minimum_size.y = 55
+	button.size = Vector2(stack.size.x,55)
+	var outline:=_panel(Color.TRANSPARENT,8)
+	outline.set_border_width_all(3)
+	outline.border_color=ACCENT
+	button.add_theme_stylebox_override("focus",outline)
 	button.add_theme_font_size_override("font_size", 21)
 	button.add_theme_stylebox_override("normal", _panel(Color("24374e"), 12))
 	button.add_theme_stylebox_override("hover", _panel(Color("38516d"), 12))

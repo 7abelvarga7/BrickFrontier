@@ -20,6 +20,10 @@ func run() -> void:
 	root.add_child(game)
 	game.world.configure(2,12)
 	var bench := game.bench
+	for i in 4:
+		var road:=Design.Coach.plan(i)
+		var compiled:=Assembly.compile({"parts":road})
+		check(compiled.loose.is_empty(),"road model %d loose %s"%[i,compiled.loose])
 	check(not bench.tray.visible,"tray hidden on spawn")
 	game.workshop(true)
 	check(bench.tray.visible,"tray visible")
@@ -61,6 +65,15 @@ func run() -> void:
 	pool.eject(plan,Transform3D.IDENTITY,Vector3.ZERO)
 	check(pool.pool[0]==chunk and chunk.visible,"debris reused")
 	pool.free()
+	for i in Design.RoadPlan.Road.FLEET.size():
+		var fleet:=Design.RoadPlan.new().plan(i)
+		var data:=Assembly.compile({"parts":fleet})
+		check(fleet.size()<=bench.LIMIT and data.loose.is_empty(),"street connections %d"%i)
+		check(Design.diagnosis(data)=="" and data.axles.size()>=2,"street drivetrain %d"%i)
+		var preview:=Node3D.new()
+		Design.model(fleet,preview)
+		check(preview.get_child_count()==data.axles.size()+1,"batched fixed pieces %d"%i)
+		preview.free()
 	game.free()
 	await process_frame
 	print("Workshop failures: ",failed)

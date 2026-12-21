@@ -21,7 +21,8 @@ var world: Stream
 var flying := false
 var grounded := false
 var velocity := Vector3.ZERO
-var _jump := false
+var _jump_buffer := 0.0
+var _ledge_grace := 0.0
 
 func _ready() -> void:
 	add_child(pilot)
@@ -41,7 +42,8 @@ func reset() -> void:
 	velocity = Vector3.ZERO
 	flying = false
 	grounded = false
-	_jump = false
+	_jump_buffer = 0.0
+	_ledge_grace = 0.0
 
 func look(delta: Vector2) -> void:
 	rotation.y -= delta.x * 0.0024
@@ -74,10 +76,12 @@ func occupies_plate(cell: Vector3i, shift:=Vector3.ZERO) -> bool:
 func toggle_flight() -> void:
 	flying = not flying
 	velocity.y = 0
-	_jump = false
+	_jump_buffer = 0.0
+	_ledge_grace = 0.0
 
 func jump() -> void:
-	_jump = true
+	if not flying:
+		_jump_buffer = 0.14
 
 func occupies(cell: Vector3i) -> bool:
 	return AABB(position + OFFSET + EPS, BODY - 2.0 * EPS).intersects(
@@ -96,24 +100,45 @@ func step(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_SHIFT) or Pad.held(JOY_BUTTON_LEFT_STICK):
 		speed *= 1.85
 	var wish := basis * direction.limit_length() * speed
-	velocity.x = move_toward(velocity.x, wish.x, 85.0 * delta)
-	velocity.z = move_toward(velocity.z, wish.z, 85.0 * delta)
-	if grounded and not flying and not _jump and wish.length_squared()>0:
+	# Accelerate on a disk so diagonal changes of direction don't grant extra thrust.
+	var horizontal := Vector2(velocity.x,velocity.z)
+	var target := Vector2(wish.x,wish.z)
+	var swimming := not flying and world.planet == 0 and position.y < world.water_level(position)
+	var acceleration := 85.0 if grounded or flying else 38.0
+	if swimming:
+		target *= 0.58
+	elif grounded and target.is_zero_approx():
+		acceleration = 110.0
+	horizontal = horizontal.move_toward(target,acceleration*delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.y
+	if grounded:
+		_ledge_grace = 0.10
+	if grounded and not flying and _jump_buffer <= 0.0 and wish.length_squared()>0:
 		position.y += _low_step(velocity*delta)
-	if world.planet==0 and position.y<world.water_level(position) and not flying:
+	if swimming:
 		velocity.y = 6.0 if Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A) else maxf(-3,velocity.y-8*delta)
 	elif flying:
 		velocity.y = wish.y
-	elif grounded and _jump:
+	elif _jump_buffer > 0.0 and _ledge_grace > 0.0:
 		velocity.y = 11.8
+		_jump_buffer = 0.0
+		_ledge_grace = 0.0
 	else:
 		velocity.y = maxf(-38.0, velocity.y - 30.0 * gravity * delta)
-	_jump = false
+	if swimming or flying:
+		_jump_buffer = 0.0
+		_ledge_grace = 0.0
+	_jump_buffer = maxf(0.0,_jump_buffer-delta)
+	_ledge_grace = maxf(0.0,_ledge_grace-delta)
 	move_body(velocity * delta)
 	view()
 	clock += delta
 	drone.position = Vector3(-1.55,1.1+sin(clock*3)*0.12,0.4)
-	pilot.walk(delta, Vector2(velocity.x,velocity.z).length(),flying)
+	var local := basis.inverse()*Vector3(velocity.x,0,velocity.z)
+	if local.length_squared() > 0.04:
+		pilot.rotation.y = lerp_angle(pilot.rotation.y,atan2(-local.x,-local.z),1.0-exp(-17.0*delta))
+	pilot.walk(delta,local.length(),flying,grounded,velocity.y)
 
 func _obstacle(cell:Vector3i,body:AABB)->AABB:
 	var box:=AABB(Vector3(cell)*Grid.UNIT,Grid.UNIT)

@@ -119,6 +119,12 @@ static func _rail(p:RefCounted) -> void:
 					var floor_y:=Elevation.offset(i.x*120+60+x,i.y*120-840+side*7)
 					p.box(Vector3(x,(25.2+floor_y)/2,side*7.5),Vector3(1.2,25.2-floor_y,0.75),STEEL)
 				_station_steps(p,i,side)
+				var street:=Elevation.offset(i.x*120+148,i.y*120-840+side*7.1)+0.38
+				p.box(Vector3(88,26.42,side*4.4),Vector3(27.5,0.03,0.18),"ffbd29","trim")
+				for level:float in [street,26.4]:
+					p.box(Vector3(88,level+0.022,side*6.6),Vector3(2.9,0.04,1.9),"267aa3","trim")
+				p.box(Vector3(88,street+3,side*8.15),Vector3(4,1.1,0.18),"17547e","trim")
+				p.sign(Vector3(88,street+3,side*8.02),"M1 LIFT",3.7,PI if side>0 else 0)
 
 	if i.x in [1,13] and i.y in [7,8]:
 		_beam(p,Vector3(0,0,20 if i.y==7 else 0),Vector3(0,0,100 if i.y==8 else 120))

@@ -30,9 +30,23 @@ const SPECIAL := [
 	Vector3i(3,4,3),Vector3i(1,5,2),Vector3i(2,5,2),Vector3i(1,1,2),Vector3i(2,3,6)
 ]
 
+# Keep the old 1–84 and 1024–1159 IDs intact. New profiles use eight
+# consecutive footprints; append only, since saves reference these indices.
+const FAMILY_BASE := 2000
+const FAMILY_KIND := 63
+const FAMILIES := [
+	"Cornice","Dentil","Pilaster","Quoin","Shutter","Fanlight","Balcony","Canopy",
+	"Reeds","Fern","Daisy","Poppy","Fungus","Shale","Quartz","Succulent",
+	"Intake","Tread","Radiator","Bumper","Skylight","Heat sink","Tool rack","Crate lid"
+]
+const COURSES := [3,3,6,6,6,3,3,3,3,3,3,3,3,3,3,3,2,1,3,2,2,2,3,1]
+const STUDDED := [0,1,2,3,5,16,18,22]
+
 static func legacy_id(kind:int,size:int) -> int:
-	if kind<0 or kind>62 or size<0 or size>7:
+	if kind<0 or kind>=FAMILY_KIND+FAMILIES.size() or size<0 or size>7:
 		return -1
+	if kind>=FAMILY_KIND:
+		return FAMILY_BASE+(kind-FAMILY_KIND)*8+size
 	if kind<3:
 		return 1+8*kind+size
 	return 22+kind if kind>=20 or size==4 else 1000+8*kind+size
@@ -42,6 +56,7 @@ static func module_id(key:String) -> int:
 	return 60+i if i>=0 else -1
 
 static func _category(id:int) -> int:
+	if id>=FAMILY_BASE: return 2+((id-FAMILY_BASE)>>6)
 	if id<=24: return 0
 	if id<=27 or (id>=42 and id<=45): return 1
 	if id==35 or id==39 or (id>=50 and id<=53): return 3
@@ -56,11 +71,25 @@ static func ids(category:int=-1) -> PackedInt32Array:
 	for id in range(1,85):
 		if category==-1 or _category(id)==category:
 			result.append(id)
+	for id in range(FAMILY_BASE,FAMILY_BASE+FAMILIES.size()*8):
+		if category==-1 or _category(id)==category:
+			result.append(id)
 	return result
 
 static func get_part(part_id:int) -> Dictionary:
 	var kind := part_id-22
 	var size := 4
+	if part_id>=FAMILY_BASE and part_id<FAMILY_BASE+FAMILIES.size()*8:
+		var profile := (part_id-FAMILY_BASE)>>3
+		size = (part_id-FAMILY_BASE)&7
+		var base:Vector2i = SIZES[size]
+		var volume := base.x*base.y*int(COURSES[profile])
+		var item := {"id":part_id,"label":"%s %d×%d"%[FAMILIES[profile],base.x,base.y],
+			"category":_category(part_id),"extent":Vector3i(base.x,COURSES[profile],base.y),
+			"kind":FAMILY_KIND+profile,"size":size,"module":"","mass":volume*0.144,
+			"flags":WORLD|VEHICLE|(STUDS if profile in STUDDED else 0)}
+		item.make_read_only()
+		return item
 	if part_id>=1024 and part_id<1160:
 		kind = (part_id-1000)>>3
 		size = (part_id-1000)%8

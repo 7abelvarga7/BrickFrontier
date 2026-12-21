@@ -10,6 +10,7 @@ var time := 0.36
 var weather := 0
 var tick := 1.0
 var wind_clock:=0.0
+var cloud_clock:=0.0
 var space := 0.0
 var night := 0.0
 
@@ -67,7 +68,9 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	ocean.position = Vector3(snappedf(point.x, 8.0),Terrain.WATER,snappedf(point.z, 8.0))
 	rain.position = point+Vector3.UP*(14 if weather==1 else 10)
 	wind_clock+=dt
-	sky.clouds.rotate_y(dt * (0.008 if weather else 0.0025))
+	var drift:=dt*float(get_meta("studio_wind",1.0))
+	cloud_clock+=drift
+	sky.clouds.rotate_y(drift * (0.008 if weather else 0.0025))
 	space = preload("res://src/core/day_night.gd").space_mix(point.y)
 	var sky_weather := weather if port.world.planet == 0 and space<0.25 else 0
 	rain.visible = sky_weather != 0
@@ -78,7 +81,7 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	RenderingServer.global_shader_parameter_set("u_time_of_day",time)
 	RenderingServer.global_shader_parameter_set("u_night_glow",night)
 	var solar_pitch := -angle + (PI if sin(angle)<0.0 else 0.0)
-	sun.rotation = Vector3(solar_pitch if port.world.planet==0 and space<=0.3 else -0.8,-0.59,0)
+	sun.rotation = Vector3(solar_pitch if port.world.planet==0 and space<=0.3 else -0.8,deg_to_rad(float(get_meta("studio_bearing",-34.0))),0)
 	tick += dt
 	if tick<0.18:
 		return
@@ -98,7 +101,9 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	var sky_mat := env.sky.sky_material as ShaderMaterial
 	var clear_air:=1.0-space if port.world.planet==0 else 0.0
 	sky_mat.set_shader_parameter("air",Vector4(clear_air,daylight,twilight,cover))
-	sky_mat.set_shader_parameter("drift",wind_clock)
+	sky_mat.set_shader_parameter("drift",cloud_clock)
+	var density:=float(get_meta("studio_clouds",1.0))
+	sky_mat.set_shader_parameter("sky_mix",Vector3(density,float(get_meta("studio_stars",1.0)),float(get_meta("studio_halo",1.0))))
 	sky_mat.set_shader_parameter("moon_dir",sun.transform.basis.z if lunar else Vector3.DOWN)
 	var zenith := Color("111d42").lerp(Color("2076c9"), daylight)
 	zenith=zenith.lerp(Color("445288"),twilight*0.52)
@@ -114,7 +119,11 @@ func step(dt: float, point: Vector3, sun: DirectionalLight3D, env: Environment, 
 	# Reuse the same shadow map for cool moonlight after dusk.
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY if lunar else DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
 	preload("res://foundry/day_night_rig.gd").apply(env,sun,elevation,daylight,cover,lunar)
-	sky.clouds.visible = daylight>0.25
+	var warmth:=float(get_meta("studio_warmth",0.0))
+	var filter:=Color("ffe0b6") if warmth>0 else Color("b4d8ff")
+	sun.light_color*=Color.WHITE.lerp(filter,absf(warmth))
+	env.ambient_light_color*=Color.WHITE.lerp(filter,absf(warmth)*0.45)
+	sky.clouds.visible = daylight>0.25 and density>0.01
 	port.finish.set_shader_parameter("lamps",2.2-daylight)
 	var planet := port.world.planet
 	var top: Color = [zenith,Color("090724"),Color("b62f33"),Color("32126d")][planet]

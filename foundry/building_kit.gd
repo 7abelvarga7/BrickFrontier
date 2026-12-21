@@ -128,6 +128,10 @@ static func _shop(p:RefCounted,front:Vector3,w:float,h:Dictionary)->void:
 	var accent:String=h.get("enamel",h.get("accent",h.palette[2]))
 	var caption:String=h.get("sign",h.title)
 	proud_sign_frame(p,front,caption,width,accent)
+	if w>=18 and not h.has("ad") and p.lod==0:
+		for side:int in SIDES:
+			var style:int=h.get("palette_id",0)+int(side>0)+h.get("mullions",1)
+			preload("res://foundry/shop_modules.gd").display(p,front+Vector3(side*5.45,0,-0.98),style,side)
 	var at:=front+Vector3(0,4.05,-1.15)
 	_slot(p,Sockets.Kind.AWNING_SLOT,at,Vector3(width,0.86,2.3),"awning")
 	if h.has("ad"):
@@ -289,39 +293,45 @@ static func _bays(p:RefCounted,h:Dictionary,center:Vector3,size:Vector3,id:Strin
 	var edge:String=h.palette[1]
 	var tint:String=h.palette[0]
 	var seed_id:int=h.get("window_seed",0)
+	# Reuse one footprint on every floor. Skip hollow cells before allocating tags.
+	var footprint:=split_x(floors[0],nx)
+	var perimeter:Array[Array]=[]
+	for i in nx:
+		var column:Array[AABB]=split_z(footprint[i],nz)
+		for j in nz:
+			var inside:=i>0 and i<nx-1 and j>0 and j<nz-1
+			if inside and (i!=(nx>>1) or j!=(nz>>1)): continue
+			perimeter.append([column[j],"column_%d_%d"%[i,j],j,inside,i])
 	for level in floors.size():
 		var floor_box:=floors[level]
 		var y:=floor_box.get_center().y
 		var thick:=floor_box.size.y
 		var key:=id+"floor_%d/"%level
-		var columns:=split_x(floor_box,nx)
-		for i in nx:
-			var bays:=split_z(columns[i],nz)
-			for j in nz:
-				var bay:=bays[j]
-				var name_id:=key+"column_%d_%d"%[i,j]
-				p.tag(name_id,"brick",level==0,true)
-				# Keep the inside hollow above grade, with a central pier.
-				var inside:=i>0 and i<nx-1 and j>0 and j<nz-1
-				if inside:
-					if i==(nx>>1) and j==(nz>>1):
-						p.box(bay.get_center(),Vector3(2,thick,2),STEEL)
-					continue
-				p.box(bay.get_center(),bay.size,tint)
-				if j==0:
-					var at:=Vector3(bay.get_center().x,y,body.position.z)
-					p.box(at+Vector3(-bay.size.x/2+0.25,0,-0.13),Vector3(0.5,thick,0.45),edge,"trim")
-					p.tag(name_id+"/glass","glass")
-					if level<=2:
-						if level==1: continue
-						if level==0: at.y=center.y+1.79
-						var lit:=(seed_id+i+int(level>0)*nx)%2==0
-						recess_window_bay(p,at,bay.size.x-1.75,2.95,h,lit,level>0)
-					else:
-						p.box(at+Vector3.FORWARD*0.08,Vector3(bay.size.x-0.8,thick-0.5,0.16),edge,"window")
-				elif j==nz-1:
-					p.tag(name_id+"/glass","glass")
-					p.box(Vector3(bay.get_center().x,y,body.end.z+0.08),Vector3(bay.size.x-0.35,thick-0.7,0.16),tint,"window")
+		for cell:Array in perimeter:
+			var bay:AABB=cell[0]
+			bay.position.y=floor_box.position.y
+			var name_id:String=key+cell[1]
+			var j:int=cell[2]
+			var i:int=cell[4]
+			p.tag(name_id,"brick",level==0,true)
+			if cell[3]:
+				p.box(bay.get_center(),Vector3(2,thick,2),STEEL)
+				continue
+			p.box(bay.get_center(),bay.size,tint)
+			if j==0:
+				var at:=Vector3(bay.get_center().x,y,body.position.z)
+				p.box(at+Vector3(-bay.size.x/2+0.25,0,-0.13),Vector3(0.5,thick,0.45),edge,"trim")
+				p.tag(name_id+"/glass","glass")
+				if level<=2:
+					if level==1: continue
+					if level==0: at.y=center.y+1.79
+					var lit:=(seed_id+i+int(level>0)*nx)%2==0
+					recess_window_bay(p,at,bay.size.x-1.75,2.95,h,lit,level>0)
+				else:
+					p.box(at+Vector3.FORWARD*0.08,Vector3(bay.size.x-0.8,thick-0.5,0.16),edge,"window")
+			elif j==nz-1:
+				p.tag(name_id+"/glass","glass")
+				p.box(Vector3(bay.get_center().x,y,body.end.z+0.08),Vector3(bay.size.x-0.35,thick-0.7,0.16),tint,"window")
 		p.tag(key+"slab","concrete",false,true)
 		var depth:=size.z-0.02 if level==0 else size.z+0.46
 		p.box(Vector3(center.x,floor_box.end.y-0.18,center.z),Vector3(size.x+0.46,0.36,depth),edge)

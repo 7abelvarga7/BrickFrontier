@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Profiles := preload("res://src/assets/bricks/profiles.gd")
 const Grid := preload("res://src/core/grid.gd")
 const Terrain := preload("res://src/world/terrain.gd")
 const Ink := preload("res://src/world/palette.gd")
@@ -32,6 +33,12 @@ func install_collision(parent: Node3D) -> void:
 
 func mesh_cells() -> void:
 	var data := terrain.cells
+	# Omit shaped cells from the greedy opaque pass, including the halo.
+	# Restore their logical occupancy before collision and editing use it.
+	var restore:=PackedByteArray()
+	for i:int in terrain.profiles:
+		restore.append(data[i])
+		data[i]=0
 	for y in terrain.top:
 		for z in Grid.PAGE:
 			var run := 0
@@ -65,6 +72,30 @@ func mesh_cells() -> void:
 					_quad(p, Vector3.BACK, Vector3.RIGHT, Vector3.DOWN, tint)
 			if top_color:
 				_top(run, Grid.PAGE, y, z, top_color)
+
+	var cursor:=0
+	for i:int in terrain.profiles:
+		data[i]=restore[cursor]
+		cursor+=1
+		var x:=i%Terrain.WIDTH-1
+		var z:=floori(float(i%Terrain.AREA)/Terrain.WIDTH)-1
+		if x<0 or x>=Grid.PAGE or z<0 or z>=Grid.PAGE: continue
+		var y:=floori(float(i)/Terrain.AREA)
+		var center:=Vector3(x+0.5,(y+0.5)*Grid.HEIGHT,z+0.5)
+		Profiles.emit(terrain.profiles[i],Vector3(1,Grid.HEIGHT,1),Ink.COLORS[data[i]],0,_profile_box.bind(center))
+
+func _profile_box(local:Vector3,d:Vector3,c:Color,center:Vector3)->void:
+	var p:=center+local-d*0.5
+	var tint:=c.srgb_to_linear()
+	var x:=Vector3.RIGHT*d.x
+	var y:=Vector3.UP*d.y
+	var z:=Vector3.BACK*d.z
+	_quad(p,y,z,Vector3.LEFT,tint)
+	_quad(p+x,z,y,Vector3.RIGHT,tint)
+	_quad(p,x,y,Vector3.FORWARD,tint)
+	_quad(p+z,y,x,Vector3.BACK,tint)
+	_quad(p,z,x,Vector3.DOWN,tint)
+	_quad(p+y,x,z,Vector3.UP,tint)
 
 func _top(first: int, end: int, y: int, z: int, id: int) -> void:
 	var level := (y + 1) * Grid.HEIGHT

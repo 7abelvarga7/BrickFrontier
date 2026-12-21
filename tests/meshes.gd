@@ -36,5 +36,5 @@ func _run() -> void:
 				assert(not seen.has(cell))
 				seen[cell] = true
 	baker.free()
-	print("84 centered meshes × 3 LODs, all size variants, thumbnail cache and four tree masks verified")
+	print(Catalog.ids().size()," centered meshes × 3 LODs, all size variants, thumbnail cache and four tree masks verified")
 	quit()

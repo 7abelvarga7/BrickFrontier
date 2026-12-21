@@ -21,6 +21,7 @@ var traffic:=preload("res://src/world/traffic.gd").new()
 var obstacles:Dictionary={}
 var sources:Array=[]
 var dirty:=true
+var posters_dirty:=true
 var sectors:Dictionary={}
 var updates:Dictionary={}
 var posters:Dictionary={}
@@ -66,24 +67,28 @@ func _refresh_sectors() -> void:
 					t.origin+=C.origin(i)
 					data.append(t)
 					data.append(batch[j+1])
-		if sectors.has(sector):
-			sectors[sector].queue_free()
-			sectors.erase(sector)
-		if data.is_empty(): continue
-		var m:=MultiMeshInstance3D.new()
-		var mm:=MultiMesh.new()
-		mm.transform_format=MultiMesh.TRANSFORM_3D
-		mm.use_colors=true
-		mm.mesh=cube
-		mm.instance_count=data.size()>>1
-		for j in mm.instance_count:
+		if data.is_empty():
+			if sectors.has(sector):
+				sectors[sector].queue_free()
+				sectors.erase(sector)
+			continue
+		if not sectors.has(sector):
+			var m:=MultiMeshInstance3D.new()
+			m.multimesh=MultiMesh.new()
+			m.multimesh.transform_format=MultiMesh.TRANSFORM_3D
+			m.multimesh.use_colors=true
+			m.multimesh.mesh=cube
+			m.material_override=materials.facade
+			m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(m)
+			sectors[sector]=m
+		var mm:MultiMesh=sectors[sector].multimesh
+		var count:=data.size()>>1
+		if count>mm.instance_count: mm.instance_count=ceili(count/128.0)*128
+		mm.visible_instance_count=count
+		for j in count:
 			mm.set_instance_transform(j,data[2*j])
 			mm.set_instance_color(j,data[2*j+1])
-		m.multimesh=mm
-		m.material_override=materials.facade
-		m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(m)
-		sectors[sector]=m
 	updates.clear()
 
 
@@ -162,10 +167,11 @@ func _drop(i:Vector2i) -> void:
 		picks[key]=picks[key].filter(func(item:Array)->bool: return item[2]!=i)
 		if picks[key].is_empty(): picks.erase(key)
 	if entry.lod==2: updates[i/4]=true
+	if not entry.ads.is_empty(): posters_dirty=true
+	if not entry.lights.is_empty(): dirty=true
 	if is_instance_valid(entry.node): entry.node.queue_free()
 	active.erase(i)
 	editor.events.chunk_unloaded.emit(i)
-	dirty=true
 
 func blocked(cell:Vector3i) -> bool:
 	var key:=Vector2i(cell.x>>3,cell.z>>3)
@@ -241,11 +247,12 @@ func _install(p:Parcel) -> void:
 	active[i]=entry
 	p=editor.apply_delta(p) as Parcel
 	entry.rendered=p
-	dirty=true
+	if not p.lights.is_empty() and p.lod!=2: dirty=true
 	for s:Array in p.signs:
 		if s[2]>=20 or s[1].begins_with("DAILY NEWS"):
 			var ad:=Boards.panel(node.position,s,p.lod)
 			if not ad.is_empty(): entry.ads.append(ad)
+	if not entry.ads.is_empty(): posters_dirty=true
 	if p.lod==2:
 		node.free()
 		entry.far=p.batches.get("facade",[])
@@ -345,8 +352,10 @@ func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
 			var p:=Parcel.new(i,key.z)
 			pending[key]={"data":p,"id":WorkerThreadPool.add_task(p.build)}
 	if not updates.is_empty(): _refresh_sectors()
-	if dirty:
+	if posters_dirty:
 		_batch_posters()
+		posters_dirty=false
+	if dirty:
 		sources.clear()
 		sources.append_array(port_lights)
 		for entry:Dictionary in active.values(): sources.append_array(entry.lights)
@@ -355,7 +364,7 @@ func step(dt:float,at:Vector3,night:float,port_lights:Array) -> void:
 	materials.facade.set_shader_parameter("night",night)
 	traffic.step(dt,at,night)
 	crowds.step(dt,at,night)
-	lamps.step(at,night,sources+traffic.lights)
+	lamps.step(at,night,sources+traffic.lights if night>0.001 else [])
 
 func _exit_tree() -> void:
 	for job:Dictionary in pending.values(): WorkerThreadPool.wait_for_task_completion(job.id)

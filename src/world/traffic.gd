@@ -1,15 +1,13 @@
 extends Node3D
 # Each block has a clockwise curb lane. Neighbours supply opposing traffic.
 const Kit := preload("res://src/world/kit.gd")
-const WHITE := Color("e4e6de")
-const BLACK := Color("202735")
-const SKY := Color("669ec1")
-const PAINT := ["48778e","252836","282b32","8e463a","458e79","edb338","ac3434","c6d6c6","be3d3d","de922a","3184b7","ffba18","758e98"]
-const VEHICLE_SCALE := 1.12
-const LENGTH := [4.1,6.1,3.8,5.6,5.4,6.3,8.0,9.0,9.0,7.4,10.0,5.5,8.0]
+const Road:=preload("res://src/vehicles/fleet/road.gd")
+const WHITE:=Road.WHITE
+const BLACK:=Road.BLACK
+const VEHICLE_SCALE:=Road.VEHICLE_SCALE
+const LENGTH:=Road.LENGTH
+const FLEET:=Road.FLEET
 const Elevation := preload("res://src/world/elevation_map.gd")
-const Detail := preload("res://src/vehicles/fleet/special.gd")
-const FLEET := [0,1,2,3,4,5,6,7,8,9,11,12]
 var taken:Dictionary={}
 var candidates:Array[Dictionary]=[]
 const LEVEL := 13.42
@@ -41,6 +39,9 @@ var previous:Dictionary={}
 var elapsed := 0.0
 var accumulator := 0.0
 var circuits: Dictionary = {}
+var grades:Dictionary={}
+const DIRECTIONS:=[Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD]
+const NO_CARS:=[]
 var plastic := ShaderMaterial.new()
 var glass := ShaderMaterial.new()
 
@@ -76,81 +77,7 @@ func _batch(k: Kit, capacity: int, pane: Kit = null) -> void:
 func _vehicle(id: int) -> void:
 	var k := Kit.new()
 	var g := Kit.new()
-	if id in [2,7,8,10,13]:
-		if id==2: Detail.motorcycle(k,g)
-		elif id==13: Detail.barge(k,g)
-		else: Detail.coach(k,g,id)
-		_batch(k,64,g)
-		return
-	var tint := Color(PAINT[id])
-	var d: float = LENGTH[id] * 0.5
-	var w := 1.16 if id in [6,9,12] else 0.99
-	var truck := id in [5,6,9,12]
-
-	var floor_y := 0.55
-	k.box(Vector3(0,floor_y,0),Vector3(w*2,0.42,d*2),BLACK)
-	k.box(Vector3(0,1,0),Vector3(w*1.98,0.64,d*1.96),WHITE if id==1 else tint)
-	for side: int in [-1,1]:
-		k.box(Vector3(0,0.8,side*d),Vector3(w*1.94,0.19,0.16),Kit.SILVER)
-		for end: int in [-1,1]:
-			var x := side*w
-			var z := end*(d-0.8)
-			k.drum(Vector3(x,0.52,z),0.52,0.4,BLACK,Kit.Z,false,-1,10)
-			k.drum(Vector3(x+side*0.21,0.52,z),0.29,0.05,Kit.SILVER,Kit.Z,false,-1,8)
-			k.box(Vector3(side*w*0.68,1.1,end*d),Vector3(w*0.43,0.23,0.12),Color("fff0b7") if end<0 else Kit.RED,Vector3.ZERO,true)
-	var low := -d+0.2 if truck else -d+1.4
-	var high := low+2.1 if truck else d-(0.22 if id==0 else 1.0)
-	var h := 1.55 if truck else 1.02
-	var y := 1.3+h/2
-	for s: int in [-1,1]:
-		g.box(Vector3(s*w*0.9,y,(low+high)/2),Vector3(0.06,h,high-low),SKY)
-		for m in 2:
-			k.box(Vector3(s*w*0.91,y,lerpf(low,high,float(m))),Vector3(0.14,h,0.13),tint)
-		g.box(Vector3(0,y,low if s<0 else high),Vector3(w*1.78,h,0.08),SKY)
-	if id!=4:
-		k.box(Vector3(0,y+h/2+0.09,(low+high)/2),Vector3(w*1.97,0.21,high-low+0.18),tint)
-	k.box(Vector3(0,y-0.25,low+1.35),Vector3(w*1.45,0.62,0.37),BLACK)
-	k.drum(Vector3(-0.4,y,low+0.95),0.26,0.52,Kit.GOLD,Vector3.ZERO,false,-1,8)
-	for eye:int in [-1,1]:
-		k.box(Vector3(-0.4+eye*0.093,y+0.045,low+0.705),Vector3(0.05,0.062,0.038),BLACK)
-	k.drum(Vector3(-0.4,y+0.246,low+0.95),0.275,0.092,BLACK,Vector3.ZERO,false,-1,8)
-	if id==12:
-		k.drum(Vector3(0,2.25,1.31),1.01,4.32,WHITE,Kit.X+Vector3(0.12,0,0),false,0.69,12)
-		# Helical paint follows the tapered barrel and its inclined axle.
-		var axle:=Basis.from_euler(Kit.X+Vector3(0.12,0,0))
-		for j in 36:
-			var a:=j*TAU/12
-			var radial:=Vector3(cos(a),0,sin(a))
-			var stripe:=Vector3(0,2.25,1.31)+axle*(radial*(1.025-j*0.0089)+Vector3.UP*(j*0.116-2.03))
-			k.box(stripe,Vector3(0.07,0.34,0.55),tint,(axle*Basis(Vector3.UP,-a)*Basis(Vector3.RIGHT,-0.23)).get_euler())
-		for edge:int in [-1,1]:
-			k.box(Vector3(0.74*edge,1.29,1.19),Vector3(0.18,0.22,5),BLACK)
-			k.box(Vector3(edge*0.31,1.88,3.8),Vector3(0.09,0.34,1.6),tint,Vector3(0.49,0,0))
-		k.box(Vector3(0,1.74,3.73),Vector3(0.68,0.1,1.6),Kit.SILVER,Vector3(0.49,0,0))
-		k.drum(Vector3(0.98,2.17,-1.34),0.105,2.33,Kit.SILVER)
-		k.drum(Vector3(0.98,3.34,-1.34),0.078,0.025,BLACK)
-	elif truck:
-		var cargo_h := 1.0 if id==9 else 2.25
-		k.box(Vector3(0,1.3+cargo_h/2,(high+d)/2),Vector3(w*2,cargo_h,d-high-0.2),tint)
-		for j in 4:
-			k.box(Vector3(0,1.3+cargo_h/2,high+0.45+j*(d-high)/4),Vector3(w*2.08,cargo_h,0.12),tint.darkened(0.15))
-	if id==11:
-		k.box(Vector3(0,2.64,0),Vector3(0.94,0.29,0.48),Kit.GOLD,Vector3.ZERO,true)
-		for j in 9:
-			for side:int in [-1,1]:
-				k.box(Vector3(side*w,1.14,j*0.31-1.24),Vector3(0.08,0.17,0.3),BLACK if j%2 else WHITE)
-	if id==1:
-		k.box(Vector3(0,0.95,-d-0.13),Vector3(1.34,0.54,0.15),BLACK)
-		for s: int in [-1,1]:
-			k.box(Vector3(s*0.4,2.64,0),Vector3(0.78,0.28,0.45),Kit.RED if s<0 else Kit.BLUE,Vector3.ZERO,true)
-	for s: int in [-1,1]:
-		k.drum(Vector3(0.52*s,1.34,-d+0.45),0.21,0.13,tint)
-	for s:int in [-1,1]:
-		k.box(Vector3(s*(w+0.07),1.64,low+0.19),Vector3(0.27,0.19,0.3),BLACK)
-		k.box(Vector3(s*w,0.68,0),Vector3(0.11,0.17,2*d-2.6),Kit.SILVER)
-		k.box(Vector3(s*w,1.21,low+1.68),Vector3(0.05,0.11,0.4),Kit.SILVER)
-	k.box(Vector3(0,1.02,-d),Vector3(0.84,0.31,0.11),BLACK)
-	k.box(Vector3(0,0.97,d),Vector3(0.67,0.23,0.12),WHITE)
+	Road.assemble(id,k,g)
 	_batch(k,64,g)
 
 func _ready() -> void:
@@ -171,6 +98,14 @@ func _ready() -> void:
 		for end: int in [-1,1]:
 			dots.box(Vector3(side*0.75,0.9,end*2),Vector3(0.37,0.29,1.5),WHITE if end<0 else Kit.RED,Vector3.ZERO,true)
 	_batch(dots,600)
+	# Right-hand sliding leaves share one instanced mesh across all coaches.
+	var door:=Kit.new()
+	door.box(Vector3(0,1.43,0),Vector3(0.08,0.54,0.69),WHITE)
+	door.box(Vector3(0,2.1,0),Vector3(0.06,0.8,0.69),Color("365878"))
+	for edge:int in [-1,1]:
+		door.box(Vector3(0,2.1,edge*0.32),Vector3(0.08,0.8,0.05),WHITE)
+	door.box(Vector3(0,1.44,0),Vector3(0.09,0.09,0.68),Kit.GOLD)
+	_batch(door,64)
 
 func _put(id: int, pos: Vector3, dir: Vector3) -> void:
 	if counts[id]>=batches[id].instance_count:
@@ -191,12 +126,17 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		for j in 5:
 			init.append(float(j*96+seed_id%96))
 		circuits[key]=init
+	# The four street elevations never change with streaming. Use the same
+	# 12 m landings and 96 m grade as the road builder for both axles.
+	if not grades.has(key):
+		grades[key]=Vector4(Elevation.junction(key),Elevation.junction(key+Vector2i.RIGHT),Elevation.junction(key+Vector2i.ONE),Elevation.junction(key+Vector2i.DOWN))*1.2
+	var heights:Vector4=grades[key]
 	var cars: PackedFloat32Array = circuits[key]
 	for i in 5:
 		var u := cars[i]
 		var side := floori(u/120.0)
 		var t := fmod(u,120.0)
-		var fwd: Vector3 = [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][side]
+		var fwd: Vector3 = DIRECTIONS[side]
 		var inward := fwd.cross(Vector3.UP)
 		var corner := origin+Vector3(60,0,60)-60*(fwd+inward)
 		var junction:=corner+fwd*120
@@ -209,17 +149,32 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 			var a := (t-110)*PI/20
 			pos = corner+fwd*(112+5*sin(a))+inward*(8-5*cos(a))
 			fwd = fwd*cos(a)+inward*sin(a)
-		var ahead:=pos+fwd*2
-		var behind:=pos-fwd*2
-		pos.y+=Elevation.offset(pos.x,pos.z)
-		fwd.y=(Elevation.offset(ahead.x,ahead.z)-Elevation.offset(behind.x,behind.z))/4
+		var rise:=heights[(side+1)%4]-heights[side]
+		var along:=t*104/110-4
+		pos.y+=heights[side]+rise*clampf(along/96,0,1)
+		fwd.y=rise*(clampf(along+2,0,96)-clampf(along-2,0,96))/384
+		if pickup and absf(t-36)<18:
+			var blend:=clampf((absf(t-36)-3)/15,0,1)
+			fwd-=inward*signf(t-36)*0.36*blend*(1-blend)
+		fwd=fwd.normalized()
 		var next:=(i+1)%5
+		# Drivers leave a time gap to the next visible car. A promoted car
+		# must not leave an invisible queue behind its former slot.
+		while next!=i and taken.get(uid-i+next,-1.0)>elapsed:
+			next=(next+1)%5
 		var leader:int=FLEET[(seed_id+next)%12]
-		var gap:=fposmod(cars[next]-u,480.0)
+		var gap:=fposmod(cars[next]-u,480.0) if next!=i else 480.0
 		var spacing:float=(LENGTH[id]+LENGTH[leader])*0.62+3.6
 		var clear:=maxf(0,gap-spacing)
 		var target:=9.4+float(uid%7)*0.63
 		if t>95:target=lerpf(target,7.0,smoothstep(95,110,t))
+		var speed:float=speeds.get(uid,target)
+		var leader_speed:float=speeds.get(uid-i+next,target)
+		var headway:=0.86+0.07*(uid%6)
+		var closing:=maxf(0,speed-leader_speed)
+		var buffer:=speed*headway+closing*closing/10.0
+		if clear<buffer:
+			target=minf(target,maxf(0,leader_speed+(clear-buffer)*0.62))
 		# Use an inclusive stop line. A car already beyond it clears the turn.
 		var line:float=104.0-LENGTH[id]*0.55
 		if t<=line+0.001 and _phase(side%2==0,junction)!=0:
@@ -234,14 +189,14 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 				waiting=age<4.0
 				if waiting:clear=0
 		else:dwell.erase(uid)
-		var speed:float=speeds.get(uid,target)
 		var wish:=minf(target,sqrt(10.0*clear))
 		var v:=move_toward(speed,wish,dt*(3.1 if wish>speed else 6.0))
 		var move:=minf(dt*v,clear)
-		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2)
+		var blinker:=1 if t>84 or (pickup and t>14 and t<36.01) else (-1 if pickup and t>=36.01 and t<52 else 0)
+		var permitted:=_car(id,pos,fwd,camera,uid,v<speed or move<dt*2,blinker)
 		if waiting and permitted:
 			var door:=pos+inward*3.5
-			door.y=LEVEL+0.16+Elevation.offset(door.x,door.z)
+			door.y=pos.y+0.16
 			curb_stops.append({"serial":uid,"door":door,"facing":-inward,"progress":dwell[uid]/4.0,"reach":2.15})
 		if not permitted:
 			move=0
@@ -250,11 +205,11 @@ func _block(key: Vector2i, origin: Vector3, camera: Vector3, dt: float) -> void:
 		cars[i]=fmod(u+move,480)
 	circuits[key]=cars
 	for s in 4:
-		var fwd: Vector3 = [Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][s]
+		var fwd: Vector3 = DIRECTIONS[s]
 		var inward := fwd.cross(Vector3.UP)
 		var start := origin+Vector3(60,0.16,60)-60*(fwd+inward)
 		var pole:=start+fwd*110+inward*7.55
-		pole.y+=Elevation.offset(pole.x,pole.z)
+		pole.y+=heights[(s+1)%4]
 		_put(14+_phase(s%2==0,start+fwd*120),pole,-fwd)
 
 func _express(camera: Vector3, night: float,dt:float) -> void:
@@ -296,26 +251,21 @@ func _express(camera: Vector3, night: float,dt:float) -> void:
 			elif night>0.05 and d<1690000:
 				_put(17,pos,fwd)
 
-func _trains(camera: Vector3) -> void:
-	const ARC := PI*10
-	const HALF := 1600+2*ARC
-	for track in 2:
-		var direction := 1 if track==0 else -1
-		for train in 4:
-			for car in 4:
-				var u := fposmod((elapsed*25-11*car)*direction+train*HALF/2+track*325,HALF*2)
-				var flip := 1 if u<HALF else -1
-				u = fmod(u,HALF)
-				var x := 200.0+minf(u,1400)
-				var z := clampf(u-1400-ARC,0,200)
-				var a := clampf((u-1400)/20,0,PI/2)+clampf((u-1600-ARC)/20,0,PI/2)
-				var tangent := Vector3(cos(a),0,sin(a))*flip
-				var pos := Vector3(900,39.2,120)+Vector3(x-900+20*sin(a),0,z-100-20*cos(a))*flip
-				pos += tangent.cross(Vector3.UP)*direction*2.5
-				if pos.distance_squared_to(camera)<160000:
-					_put(10,pos,tangent*direction)
-					if pos.distance_squared_to(camera)<4900:
-						nearby.append(Transform3D(Basis.looking_at(tangent),pos)*batches[10].mesh.get_aabb())
+var skyline:=preload("res://src/world/skyline_line.gd").new()
+
+func _trains(camera:Vector3)->void:
+	skyline.update(elapsed)
+	for id in 8:
+		for car in 4:
+			var pose:=skyline.coach(id,car)
+			var d:=pose.origin.distance_squared_to(camera)
+			if d<160000:
+				_put(10,pose.origin,-pose.basis.z)
+				var age:float=skyline.trains[id].time
+				var slide:=smoothstep(0,0.36,minf(age,skyline.DWELL-age)) if car in [1,2] else 0.0
+				for side:int in [-1,1]:
+					_put(18,pose*Vector3(1.28,0,side*(0.35+0.71*slide)),-pose.basis.z)
+				if d<4900:nearby.append(pose*batches[10].mesh.get_aabb())
 
 func step(delta: float, camera: Vector3, night: float) -> void:
 	accumulator+=delta
@@ -352,13 +302,13 @@ func step(delta: float, camera: Vector3, night: float) -> void:
 	for i in batches.size():
 		batches[i].visible_instance_count=counts[i]
 
-func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> bool:
+func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool,blinker:int=0) -> bool:
 	if taken.get(uid,-1.0)>elapsed: return true
 	var pose:=Transform3D(Basis.looking_at(fwd),pos)
 	var box:=pose*batches[id].mesh.get_aabb()
 	var probe:=box.merge(AABB(box.position+fwd*2.6,box.size)).grow(0.18)
 	var nose:=batches[id].mesh.get_aabb().size.z*0.5+3.0
-	var stop:=nav.blocked(pos+fwd*nose)
+	var stop:=not nav.broken.is_empty() and nav.blocked(pos+fwd*nose)
 	if not build_cells.is_empty() and pos.distance_squared_to(camera)<10000:
 		if _built_obstacle(box): return _blocked(uid,pos,camera)
 		stop=stop or _built_obstacle(probe)
@@ -371,7 +321,7 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 	for x in range(bin.x-1,bin.x+2):
 		for z in range(bin.y-1,bin.y+2):
 			var key:=Vector2i(x,z)
-			for other:Array in previous.get(key,[]):
+			for other:Array in previous.get(key,NO_CARS):
 				if other[0]==uid or not probe.intersects(other[1]):continue
 				var ahead:float=fwd.dot(other[1].get_center()-pos)
 				if ahead<=0:continue
@@ -380,7 +330,7 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 				var toward:float=other[2].dot(pos-other[1].get_center())
 				if toward<=0 or ahead>toward+0.2 or (absf(ahead-toward)<=0.2 and uid>other[0]):
 					stop=true
-			for other:Array in lanes.get(key,[]):
+			for other:Array in lanes.get(key,NO_CARS):
 				if box.intersects(other[1]): return _blocked(uid,pos,camera)
 	if not lanes.has(bin): lanes[bin]=[]
 	lanes[bin].append([uid,box,fwd])
@@ -391,7 +341,7 @@ func _car(id:int,pos:Vector3,fwd:Vector3,camera:Vector3,uid:int,brake:bool) -> b
 	var slot:=counts[id]
 	_put(id,pos,fwd)
 	if counts[id]==slot: return not stop
-	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,0,0,0))
+	batches[id].set_instance_custom_data(slot,Color(1 if brake else 0,blinker,float(uid%17)/17.0,0))
 	if pos.distance_squared_to(camera)<2500:
 		nearby.append(box)
 		var spot:Vector3=pos+fwd*nose

@@ -3,6 +3,7 @@ const Layout := preload("res://src/ui/hud_layout.gd")
 var surface := Control.new()
 const Catalog := preload("res://src/core/brick_catalog.gd")
 const Baker := preload("res://src/ui/thumbnail_baker.gd")
+signal recipe(index:int)
 signal action(key: int, shift: bool)
 signal select(id: int)
 var baker := Baker.new()
@@ -64,6 +65,19 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	dock.add_child(column)
 	column.add_child(title)
+	var factory:=MenuButton.new()
+	factory.text="Road models   ▾"
+	factory.tooltip_text="Replace current rover bay • Undo to restore"
+	factory.focus_mode=Control.FOCUS_NONE
+	factory.get_popup().add_item("Factory rover",0)
+	var names:=preload("res://src/vehicles/coachwork.gd").TITLES
+	for i in names.size():
+		factory.get_popup().add_item(names[i],i+1)
+	factory.get_popup().add_separator("City fleet")
+	var fleet:=preload("res://src/vehicles/fleet/road.gd").NAMES
+	for i in fleet.size():factory.get_popup().add_item(fleet[i],10+i)
+	factory.get_popup().id_pressed.connect(recipe.emit)
+	column.add_child(factory)
 	var row:=HBoxContainer.new()
 	column.add_child(row)
 	for i in 3:
@@ -75,7 +89,7 @@ func _ready() -> void:
 		b.add_theme_stylebox_override("hover",skin(Color("2476af")))
 		row.add_child(b)
 		bays.append(b)
-	capacity.max_value=128
+	capacity.max_value=256
 	capacity.custom_minimum_size.y=12
 	capacity.show_percentage=false
 	capacity.add_theme_stylebox_override("background",preload("res://src/ui/launchpad.gd").plate(Color("061938")))
@@ -174,7 +188,7 @@ func bay_info(active:int,used:int,undo_ok:bool,redo_ok:bool)->void:
 	buttons[KEY_Z].disabled=not undo_ok
 	buttons[KEY_Y].disabled=not redo_ok
 	capacity.value=used
-	capacity.tooltip_text="%d / 128 pieces"%used
+	capacity.tooltip_text="%d / 256 pieces"%used
 	capacity.modulate=Color("ff8257") if used>112 else PAPER
 
 func update_info(index: int, bay: int, id: int, tint: int, mirror: bool, inspect: bool, loose: int) -> void:
@@ -188,7 +202,7 @@ func update_info(index: int, bay: int, id: int, tint: int, mirror: bool, inspect
 		models[i].add_theme_color_override("font_color",ACTIVE if i==index else PAPER)
 	buttons[KEY_M].add_theme_color_override("font_color",ACTIVE if mirror else PAPER)
 	buttons[KEY_I].add_theme_color_override("font_color",ACTIVE if inspect else PAPER)
-	status.text = "Left   Attach     Right   Remove     Middle   Sample     Drag middle   Orbit     Wheel   Zoom"
+	status.text = "Left   Attach     Shift+left   Paint brick     Right   Remove     Middle   Sample / orbit     Wheel   Zoom"
 	if inspect:
 		status.text = "Gold   Mass       Cyan   Thrust       Pink   Lift at 30 m/s"
 	if loose:

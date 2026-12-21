@@ -7,7 +7,8 @@ static var _stud: ArrayMesh
 const Catalog := preload("res://src/core/brick_catalog.gd")
 const Special := preload("res://src/assets/bricks/special.gd")
 const SIZES := Catalog.SIZES
-const KINDS := Catalog.KINDS + Catalog.MODULES
+const KINDS := Catalog.KINDS + Catalog.MODULES + Catalog.FAMILIES
+const Profiles := preload("res://src/assets/bricks/profiles.gd")
 enum { MASONRY = 14, GRILLE, POST, BLOOM, RIBBED, AXLE }
 static var HEIGHTS := _heights()
 
@@ -15,6 +16,7 @@ static func _heights() -> Array:
 	var result := Catalog.HEIGHTS.duplicate()
 	for extent: Vector3i in Catalog.SPECIAL:
 		result.append(extent.y)
+	result.append_array(Catalog.COURSES)
 	return result
 
 static func make(at: Vector3i, kind: int, footprint: int, turn: Basis, color: int) -> Dictionary:
@@ -68,6 +70,13 @@ static func draw(k: Kit, p: Dictionary) -> void:
 	if centered:
 		c = Color.WHITE
 	k.pose = Transform3D(p.turn,Vector3.ZERO if centered else center(p))
+	if p.kind>=Catalog.FAMILY_KIND:
+		var profile:int = p.kind-Catalog.FAMILY_KIND
+		Profiles.emit(profile,d,c,lod,k.box)
+		if lod==0 and profile in Catalog.STUDDED:
+			_studs(k,d,c,0.014)
+		k.pose = Transform3D.IDENTITY
+		return
 	if p.kind>=20:
 		Special.draw(k,p.kind+22,d,c,lod)
 		if p.kind+22 in [54,56,60,67,72,82]:

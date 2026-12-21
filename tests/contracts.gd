@@ -22,7 +22,7 @@ func check(result:bool,label:String) -> void:
 
 func _initialize() -> void:
 	var all := Catalog.ids()
-	check(all.size()==84,"84 stable IDs")
+	check(all.size()==276,"276 stable IDs")
 	for id:int in all:
 		var record := Catalog.get_part(id)
 		check(record.id==id and record.extent.x>0 and record.extent.y>0 and record.extent.z>0 and record.mass>0 and record.is_read_only(),"immutable part %d"%id)

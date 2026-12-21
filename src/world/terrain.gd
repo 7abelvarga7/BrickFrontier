@@ -3,6 +3,8 @@ extends RefCounted
 const Elevation := preload("res://src/world/elevation_map.gd")
 const Grid := preload("res://src/core/grid.gd")
 const Ink := preload("res://src/world/palette.gd")
+const Profiles := preload("res://src/assets/bricks/profiles.gd")
+var profiles:Dictionary = {}
 const WIDTH := Grid.PAGE + 2
 const AREA := WIDTH * WIDTH
 const GROUND := 11
@@ -122,12 +124,17 @@ func _height(x: int, z: int) -> int:
 		level = Biomes.relief(planet,x,z,level,_noise)*_grade(x,z)
 	return GROUND+roundi(rim*level)
 
-func _write(x: int, y: int, z: int, color: int) -> void:
+func _write(x: int, y: int, z: int, color: int, profile:int = -1) -> void:
 	var dx := x - start.x
 	var dz := z - start.y
 	if dx < -1 or dz < -1 or dx > Grid.PAGE or dz > Grid.PAGE or y < 0 or y >= Grid.LAYERS:
 		return
-	cells[index(dx, y, dz)] = color
+	var i:=index(dx,y,dz)
+	cells[i] = color
+	if profile>=0 and generation>=2:
+		profiles[i]=profile
+	elif not profiles.is_empty():
+		profiles.erase(i)
 	top = maxi(top, y + 1)
 
 func generate(edits: Dictionary) -> void:
@@ -285,29 +292,29 @@ func _wild(x:int,y:int,z:int,bits:int,region:int) -> void:
 	var patch:=_noise.get_noise_2d(x*0.49+128,z*0.49)
 	if region==COAST:
 		if roll<34 and patch>0.0:
-			_write(x,y,z,Ink.FERN)
+			_write(x,y,z,Ink.FERN,Profiles.REEDS)
 			_write(x,y+1,z,Ink.BARK if roll%2==0 else Ink.MOSS)
-			_write(x^1,y,z,Ink.MOSS)
+			_write(x^1,y,z,Ink.MOSS,Profiles.FERN)
 		return
 	if region==ALPINE and y>29:
 		if roll<23:
-			_write(x,y,z,Ink.STONE)
-			_write(x^1,y,z,Ink.SLATE)
-			_write(x,y+1,z,Ink.WHITE)
+			_write(x,y,z,Ink.STONE,Profiles.SHALE)
+			_write(x^1,y,z,Ink.SLATE,Profiles.SHALE)
+			_write(x,y+1,z,Ink.WHITE,Profiles.QUARTZ)
 		return
 	var density:= (68 if region==WOOD else (36 if region==ALPINE else 15))+roundi(patch*44)
 	if roll>=density:
 		if roll%3==0:
-			_write(x,y,z,Ink.FERN)
-			_write(x^1,y,z,Ink.GREEN)
-			_write(x,y,z^1,Ink.MOSS)
+			_write(x,y,z,Ink.FERN,Profiles.REEDS)
+			_write(x^1,y,z,Ink.GREEN,Profiles.FERN)
+			_write(x,y,z^1,Ink.MOSS,Profiles.SUCCULENT)
 			if patch>0:
 				var petal:int=[Ink.GOLD,Ink.WHITE,Ink.VIOLET,Ink.RED][(bits>>8)&3]
-				_write(x,y+1,z,petal)
-				_write(x^1,y+1,z,petal)
+				_write(x,y+1,z,petal,Profiles.DAISY if bits%2 else Profiles.POPPY)
+				_write(x^1,y+1,z,petal,Profiles.DAISY if bits%2 else Profiles.POPPY)
 		elif roll%7==0:
-			_write(x,y,z,Ink.STONE)
-			_write(x^1,y,z,Ink.SLATE)
+			_write(x,y,z,Ink.STONE,Profiles.SHALE)
+			_write(x^1,y,z,Ink.SLATE,Profiles.SHALE)
 		return
 	for axis:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.UP]:
 		if absi(_height(x+axis.x*2,z+axis.y*2)-y)>2: return
@@ -376,7 +383,7 @@ func _cactus(x: int, y: int, z: int, bits: int) -> void:
 		_write(x+side,arm,z,Ink.GREEN)
 		_write(x+side*2,arm,z,Ink.GREEN)
 		_write(x+side*2,arm+1,z,Ink.MOSS)
-	_write(x,y+height,z,Ink.RED)
+	_write(x,y+height,z,Ink.RED,Profiles.POPPY)
 
 func _arch(x: int, y: int, z: int) -> void:
 	# A four-stud span stays anchored on a single level block.
@@ -393,14 +400,14 @@ func _crystal(x: int, y: int, z: int, bits: int) -> void:
 		_write(x,y+h,z,VEINS[planet])
 		if h < height - 1:
 			_write(x+1,y+h,z,Ink.SLATE if planet == 1 else Ink.CRIMSON if planet == 2 else Ink.BLUE)
-	_write(x,y+height,z,Ink.WHITE if planet == 1 else Ink.GOLD)
+	_write(x,y+height,z,Ink.WHITE if planet == 1 else Ink.GOLD,Profiles.QUARTZ)
 
 func _mushroom(x: int, y: int, z: int) -> void:
 	for h in 5:
 		_write(x,y+h,z,Ink.CREAM)
 	_disc(x,y+5,z,2,Ink.VIOLET)
 	_disc(x,y+6,z,1,Ink.AZURE)
-	_write(x,y+7,z,Ink.WHITE)
+	_write(x,y+7,z,Ink.WHITE,Profiles.FUNGUS)
 
 func _lighthouse(x: int, z: int) -> void:
 	for y in range(2,26):

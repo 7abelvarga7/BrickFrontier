@@ -57,14 +57,20 @@ static func coach(k:Kit,g:Kit,id:int) -> void:
 		for j in levels:
 			var y:=1.23+j*1.69
 			k.box(Vector3(0,y+0.21,s*d),Vector3(2.41,0.43,0.13),tint)
-			k.box(Vector3(s*1.17,y+0.23,0),Vector3(0.1,0.48,2*d),tint)
+			if train and s>0:
+				for half:int in [-1,1]:
+					var mid:=half*(d+0.69)*0.5
+					k.box(Vector3(s*1.17,y+0.23,mid),Vector3(0.1,0.48,d-0.69),tint)
+					g.box(Vector3(s*1.13,y+0.9,mid),Vector3(0.06,0.9,d-0.74),SKY)
+			else:
+				k.box(Vector3(s*1.17,y+0.23,0),Vector3(0.1,0.48,2*d),tint)
+				g.box(Vector3(s*1.13,y+0.9,0),Vector3(0.06,0.9,2*d-0.1),SKY)
 			k.box(Vector3(s*1.17,y+1.49,0),Vector3(0.1,0.38,2*d),tint)
 			g.box(Vector3(0,y+0.88,s*d),Vector3(2.22,0.97,0.06),SKY)
-			g.box(Vector3(s*1.13,y+0.9,0),Vector3(0.06,0.9,2*d-0.1),SKY)
 			for i in 8:
 				var z:=lerpf(-d,d,i/7.0)
 				k.box(Vector3(s*1.16,y+0.88,z),Vector3(0.14,0.9,0.16),DARK)
-				if i<7 and (id!=8 or i<5 or s<0):
+				if i<7 and (id!=8 or i<5 or s<0) and not (train and s>0 and i==3):
 					var seat:=Vector3(s*0.69,y+0.21,z+0.64)
 					k.box(seat,Vector3(0.66,0.29,0.61),DARK)
 					k.box(seat+Vector3(0,0.34,0.25),Vector3(0.66,0.76,0.15),Color("33496a"))

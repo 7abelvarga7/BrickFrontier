@@ -3,7 +3,7 @@ const Design := preload("res://src/vehicles/design.gd")
 const Parts := preload("res://src/building/parts.gd")
 const Builder := preload("res://src/building/builder.gd")
 const Grid := preload("res://src/core/grid.gd")
-const LIMIT := 128
+const LIMIT := 256
 const BAYS := 3
 const K := preload("res://src/world/kit.gd")
 const Tray := preload("res://src/workshop/tray.gd")
@@ -44,6 +44,27 @@ var paired := false
 var history: Array = []
 var cached: Array = []
 var message := ""
+var sampled:Dictionary={}
+var ghost_items:Array=[]
+var ghost_material:=StandardMaterial3D.new()
+
+func _recipe() -> Array:
+	for item:Dictionary in plans[choice]:
+		if item.has("fleet"):return Design.RoadPlan.new().plan(item.fleet)
+		if item.has("style"):
+			return Design.Coach.plan(item.style)
+	return Design.starter(choice)
+
+func _load_model(index:int) -> void:
+	choice=0
+	if index>=10:
+		apply_plan(Design.RoadPlan.new().plan(index-10))
+		message=Design.RoadPlan.Road.NAMES[index-10]
+	else:
+		apply_plan(Design.starter(0) if index==0 else Design.Coach.plan(index-1))
+		message="Rover" if index==0 else Design.Coach.TITLES[index-1]
+	sampled.clear()
+	_refresh()
 
 func _ready() -> void:
 	for i in Design.NAMES.size():
@@ -57,6 +78,7 @@ func _ready() -> void:
 	add_child(overlay)
 	add_child(tray)
 	tray.action.connect(_action)
+	tray.recipe.connect(_load_model)
 	tray.select.connect(_choose)
 	tray.bay_selected.connect(func(index:int)->void:
 		if index==bays[choice]:return
@@ -154,6 +176,8 @@ func candidates(builder: Builder) -> Array:
 	else:
 		var part := Parts.make(Vector3i.ZERO,builder.kind,builder.size_id,builder.turn,builder.slot)
 		items.append({"brick":part,"pos":pos})
+	for key:String in sampled:
+		items[0][key]=sampled[key]
 	if mouse_snap:
 		Workshop.mount(items[0],cursor)
 	if paired and absf(items[0].pos.x)>0.001:
@@ -166,14 +190,17 @@ func occupied(plan: Array, item: Dictionary) -> bool:
 			return true
 	return false
 
-func show_plan(builder: Builder) -> void:
-	builder_ref = builder
-	show()
-	camera.current = true
+func _position_camera() -> void:
 	var focus := Vector3.UP*0.65
 	camera.far = 72.0
 	camera.position = focus+orbit.arm(yaw)*zoom
 	camera.look_at(global_position+focus)
+
+func show_plan(builder: Builder) -> void:
+	builder_ref = builder
+	show()
+	camera.current = true
+	_position_camera()
 	var plan: Array = plans[choice]
 	if not preview or cached!=plan:
 		if preview:
@@ -187,24 +214,25 @@ func show_plan(builder: Builder) -> void:
 	for bounds: AABB in spec.boxes:
 		floor_y = minf(floor_y,bounds.position.y)
 	platform.position.y = floor_y-0.02
-	if ghost:
-		ghost.free()
-	ghost = Node3D.new()
-	add_child(ghost)
 	var additions := candidates(builder)
-	Design.model(additions,ghost)
-	var material := StandardMaterial3D.new()
+	if not ghost or ghost_items!=additions:
+		if ghost:
+			ghost.free()
+		ghost_items=additions
+		ghost = Node3D.new()
+		add_child(ghost)
+		Design.model(additions,ghost)
+		ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ghost_material.no_depth_test = true
+		for node: Node in ghost.find_children("*","MeshInstance3D",true,false):
+			(node as MeshInstance3D).material_override = ghost_material
+			(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for node: Node in ghost.find_children("*","Light3D",true,false):
+			node.hide()
 	var blocked := additions.size()+plan.size()>LIMIT
 	for item: Dictionary in additions:
 		blocked = blocked or occupied(plan,item)
-	material.albedo_color = Color(1,0.22,0.09,0.6) if blocked else Color(0.2,1,1,0.54)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.no_depth_test = true
-	for node: Node in ghost.find_children("*","MeshInstance3D",true,false):
-		(node as MeshInstance3D).material_override = material
-		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for node: Node in ghost.find_children("*","Light3D",true,false):
-		node.hide()
+	ghost_material.albedo_color = Color(1,0.22,0.09,0.6) if blocked else Color(0.2,1,1,0.54)
 	var name_text: String = builder.label() if component<0 else Design.MODULES[component]+(" ±X" if paired else "")
 	var cfg := spec
 	overlay.refresh(plan,cfg,paired,inspect)
@@ -220,7 +248,7 @@ func show_plan(builder: Builder) -> void:
 		return
 	if status.is_empty():
 		status = "Ready"
-	caption = "Bay %d   /   %s  ·  %.1f kg  ·  %d N  ·  %d/128  ·  %s" % [bays[choice]+1,name_text,cfg.mass,cfg.thrust,plan.size(),status]
+	caption = "Bay %d   /   %s  ·  %.1f kg  ·  %d N  ·  %d/256  ·  %s" % [bays[choice]+1,name_text,cfg.mass,cfg.thrust,plan.size(),status]
 
 func apply_plan(next: Array) -> void:
 	if next==plans[choice]:
@@ -235,13 +263,13 @@ func apply_plan(next: Array) -> void:
 func install(items: Array) -> void:
 	var plan: Array = plans[choice]
 	if plan.size()+items.size()>LIMIT:
-		message = "128 piece limit"
+		message = "256 piece limit"
 		return
 	var next := plan.duplicate()
 	var finish := Design.paint_index(plan)
 	for source: Dictionary in items:
 		var item := source.duplicate()
-		if finish:
+		if finish or source.has("paint"):
 			item.paint = finish
 		if occupied(next,item):
 			message = "Mount occupied"
@@ -253,38 +281,28 @@ func install(items: Array) -> void:
 func fit_next() -> void:
 	var plan: Array = plans[choice]
 	var additions: Array = []
-	for item: Dictionary in Design.starter(choice):
+	for item: Dictionary in _recipe():
 		if occupied(plan,item):
 			continue
-		if additions.is_empty() or item.type==additions[0].type:
+		if additions.is_empty() or Workshop.id_for(item)==Workshop.id_for(additions[0]):
 			additions.append(item)
 	if additions.is_empty():
 		message = "All factory parts fitted"
 	else:
 		install(additions)
 		if message.is_empty():
-			message = "+ %s ×%d" % [additions[0].type,additions.size()]
+			message = "+ %s ×%d" % [Catalog.get_part(Workshop.id_for(additions[0])).label,additions.size()]
 
 # Measure in model coordinates to preserve stud pitch even on half-plate mounts.
 func _stack(builder: Builder) -> void:
 	mouse_snap = false
+	sampled.clear()
 	component = -1
 	var item: Dictionary = candidates(builder)[0]
 	var half := (item.brick.turn*item.brick.dims as Vector3).abs()*0.5
 	var mount := -INF
 	for piece: Dictionary in plans[choice]:
-		var radius := Vector3.ONE*0.39
-		if piece.has("brick"):
-			radius = (piece.brick.turn*piece.brick.dims as Vector3).abs()*0.5
-		else:
-			match piece.type:
-				"Frame": radius = Vector3(1.43,0.38,2.25)
-				"Seat": radius = Vector3(1.13,0.695,1.23)
-				"Wing": radius = Vector3(2.185,0.115,0.895)
-				"Hull": radius = Vector3(0.64,0.49,2.725)
-				"Drive","Steer": radius = Vector3(0.37,0.86,0.86)
-				"Rotor": radius = Vector3(4.5,0.515,4.5)
-				"Jet","Boost": radius = Vector3(0.56,0.56,0.75)
+		var radius := Pick.size(piece)*0.5
 		var offset := (piece.pos-item.pos as Vector3).abs()
 		if offset.x<radius.x+half.x-0.001 and offset.z<radius.z+half.z-0.001:
 			mount = maxf(mount,piece.pos.y+radius.y)
@@ -308,6 +326,7 @@ func edit(event: InputEventKey, builder: Builder) -> void:
 		mouse_snap = false
 	if event.keycode not in [KEY_A,KEY_D,KEY_W,KEY_S,KEY_I]:
 		inspect = false
+	if event.keycode in [KEY_J,KEY_Q,KEY_TAB]: sampled.clear()
 	match event.keycode:
 		KEY_V: _switch_bay(-1 if event.shift_pressed else 1)
 		KEY_I: inspect = not inspect
@@ -323,6 +342,13 @@ func edit(event: InputEventKey, builder: Builder) -> void:
 			var painted := plan.duplicate(true)
 			for item: Dictionary in painted:
 				item.paint = finish
+				item.erase("dye")
+				if item.has("mould") and item.has("fleet"):
+					var fleet_id:int=Design.RoadPlan.Road.FLEET[item.fleet]
+					var enamel:=Color(Design.RoadPlan.Road.PAINT[fleet_id])
+					if fleet_id in [7,8]:enamel=Color("137976") if fleet_id==7 else Color("ba202d")
+					if item.mould.color==enamel or item.mould.color==K.WHITE:
+						item.dye=Design.Coach.PAINT[finish]
 			apply_plan(painted)
 			message = Design.FINISH_NAMES[finish] if not painted.is_empty() else "Fit a frame first"
 		KEY_1,KEY_2,KEY_3,KEY_4,KEY_5: choice = event.keycode-KEY_1
@@ -406,6 +432,7 @@ func _choose(id: int) -> void:
 	var record := Catalog.get_part(id)
 	if record.is_empty():
 		return
+	sampled.clear()
 	module_turn = Basis.IDENTITY
 	component = Design.MODULES.find(record.module)
 	if component<0:
@@ -437,14 +464,21 @@ func _snap(hit: Dictionary) -> bool:
 		_refresh()
 	return true
 
-func _click(button: int, hit: Dictionary) -> void:
+func _click(button: int, hit: Dictionary, dye:=false) -> void:
 	if hit.is_empty():
 		return
 	var index: int = hit.index
 	var plan: Array = plans[choice]
 	message = ""
 	inspect = false
-	if button==MOUSE_BUTTON_LEFT and _snap(hit):
+	if dye and button==MOUSE_BUTTON_LEFT and index>=0 and (plan[index].has("brick") or plan[index].has("mould")):
+		var tinted:=plan.duplicate()
+		tinted[index]=plan[index].duplicate(true)
+		if tinted[index].has("brick"):tinted[index].brick.color=builder_ref.slot
+		tinted[index].dye=builder_ref.slot
+		apply_plan(tinted)
+		message="Painted piece"
+	elif button==MOUSE_BUTTON_LEFT and _snap(hit):
 		install(candidates(builder_ref))
 	elif index>=0 and button==MOUSE_BUTTON_RIGHT:
 		var next := plan.duplicate()
@@ -462,6 +496,8 @@ func _click(button: int, hit: Dictionary) -> void:
 			builder_ref.turn = item.brick.turn
 			builder_ref.select(item.brick.color)
 		_choose(Workshop.id_for(item))
+		for key:String in ["deck","bucket","detail","paint","dye","mould"]:
+			if item.has(key): sampled[key]=item[key]
 		module_turn = item.get("turn",Basis.IDENTITY)
 	_refresh()
 
@@ -471,7 +507,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		if orbit.pressed:
 			yaw += orbit.drag(event.position,event.relative)
-			_refresh()
+			_position_camera()
 		elif not inspect:
 			_snap(_pick(event.position))
 	elif event is InputEventMouseButton:
@@ -486,7 +522,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 				_action(KEY_W if event.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_S,false)
 			else:
-				_click(event.button_index,_pick(event.position))
+				_click(event.button_index,_pick(event.position),event.shift_pressed)
 	else:
 		return
 	get_viewport().set_input_as_handled()

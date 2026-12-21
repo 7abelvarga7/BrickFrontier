@@ -38,6 +38,11 @@ func _run()->void:
 		studio._page(page)
 		await process_frame
 		check(studio.content.get_child_count()>4,"live page %d"%page)
+	studio._look(1)
+	await process_frame
+	check(game.climate.get_meta("studio_warmth")==0.62,"Amber grade")
+	studio._change("clouds",0.0)
+	studio._change("bearing",75.0)
 	studio._page(0)
 	studio._time(0.5)
 	studio._weather(2)
@@ -50,8 +55,10 @@ func _run()->void:
 	check(is_equal_approx(game.climate.time,0.5) and game.climate.weather==2,"noon and snow")
 	check(is_equal_approx(game.sky_env.tonemap_exposure,1.33) and is_equal_approx(game.player.camera.fov,65.0),"live exposure and FOV")
 	check(game.climate.get_meta("studio_gloss")==0.7 and game.climate.get_meta("studio_speed")==0.0,"finish and freeze")
+	check(not game.skyline.clouds.visible and is_equal_approx(game.sun.rotation.y,deg_to_rad(75.0)),"cloud and solar controls")
 	studio._cancel()
 	await process_frame
+	check(is_equal_approx(Studio.Profile.read(game).warmth,initial.warmth),"grade restored")
 	check(not paused and game.hud.visible,"resume after cancel")
 	check(is_equal_approx(game.sky_env.tonemap_exposure,initial.tonemap_exposure) and absf(game.climate.time-before)<0.01,"cancel reverts preview")
 	game.free()

@@ -390,10 +390,11 @@ func _rail_and_quests() -> void:
 	press(game,KEY_E)
 	press(game,KEY_E)
 	check(game.hud.flags==1 and game.hud.gold==31,"beacon rewards only once")
+	var initial_helmet:bool=game.expedition.suit[1]
 	press(game,KEY_U)
 	press(game,KEY_2)
 	press(game,KEY_U)
-	check(not game.expedition.suit[1] and game.player.camera.current,"customize and resume")
+	check(game.expedition.suit[1]!=initial_helmet and game.player.camera.current,"customize and resume")
 	press(game,KEY_M)
 	check(game.hud.book,"guide opens")
 	press(game,KEY_ESCAPE)

@@ -19,6 +19,7 @@ var search := LineEdit.new()
 var grid := GridContainer.new()
 var tabs: Array[Button] = []
 var cards: Array[Button] = []
+var _matches:Array[Card] = []
 var swatches: Array[Button] = []
 var wells: Array[Button] = []
 var status := Label.new()
@@ -142,6 +143,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("v_separation",8)
 	scroll.add_child(grid)
 	scroll.follow_focus = true
+	scroll.get_v_scroll_bar().value_changed.connect(_visible_rows)
 	empty.text = "No matching parts. Try a different name or category."
 	empty.position = Vector2(40,220)
 	empty.add_theme_font_size_override("font_size",21)
@@ -229,6 +231,7 @@ func _filter() -> void:
 	var query := search.text.strip_edges().to_lower().replace("x","×")
 	var flag:int=[0,Catalog.STUDS,Catalog.CLEAR,Catalog.EMISSIVE,Catalog.MOVING][feature.selected]
 	var count := 0
+	_matches.clear()
 	for i in tabs.size():
 		tabs[i].add_theme_stylebox_override("normal",_style(Color("125968") if i==category+1 else Color("23395a")))
 	for i in cards.size():
@@ -240,12 +243,24 @@ func _filter() -> void:
 			count += 1
 			card.entry = {"part_id":id,"color_id":builder.slot,"rotation":0}
 			card.tooltip_text = "%s   ·   %s   ·   #%d" % [card.text,part.extent,id]
-			card.icon = baker.request(id,builder.slot)
+			card.icon = baker.swatch(builder.slot)
+			_matches.append(card)
 	results.text="%d / %d parts" % [count,cards.size()]
 	empty.visible = count==0
 	var focus := get_viewport().gui_get_focus_owner()
 	if not focus or not scroll.is_ancestor_of(focus):
 		scroll.scroll_vertical = 0
+
+	_visible_rows(scroll.scroll_vertical)
+
+func _visible_rows(offset:float)->void:
+	if not visible or _matches.is_empty(): return
+	var pitch:=_matches[0].custom_minimum_size.y+grid.get_theme_constant("v_separation")
+	var first:=maxi(0,floori(offset/pitch)-1)*grid.columns
+	var limit:=mini(_matches.size(),(ceili((offset+scroll.size.y)/pitch)+1)*grid.columns)
+	for i in range(first,limit):
+		var card:=_matches[i]
+		card.icon=baker.request(card.catalog_id,builder.slot)
 
 func _refresh(index: int, entry: Dictionary) -> void:
 	for i in wells.size():
@@ -259,8 +274,10 @@ func _refresh(index: int, entry: Dictionary) -> void:
 		return
 	status.text = "Slot %d   ·   %s      /      Click a part to equip or drag to a slot.     LB / RB   Change slot" % [(index+1)%10,Catalog.get_part(entry.part_id).label]
 	paint.text = "Paint   ON" if builder.painting else "Paint   OFF"
+	var picked:=_style(Color("195489"),GOLD)
+	var normal:=_style(Color("23395a"))
 	for card:Card in cards:
-		card.add_theme_stylebox_override("normal",_style(Color("195489"),GOLD) if card.catalog_id==entry.part_id else _style(Color("23395a")))
+		card.add_theme_stylebox_override("normal",picked if card.catalog_id==entry.part_id else normal)
 	for i in swatches.size():
 		swatches[i].add_theme_stylebox_override("normal",_style(Ink.COLORS[i+1],GOLD if i+1==entry.color_id else Color.TRANSPARENT))
 	_filter()

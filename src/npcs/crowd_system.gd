@@ -173,6 +173,7 @@ func _visitors(i:Vector2i,start:Vector3,code:int,eye:Vector3)->void:
 
 func _passengers(eye:Vector3)->void:
 	if not is_instance_valid(traffic):return
+	traffic.skyline.passengers(self,eye)
 	for stop:Dictionary in traffic.curb_stops:
 		var t:float=stop.progress
 		if t>=0.92:continue
@@ -190,56 +191,102 @@ func _passengers(eye:Vector3)->void:
 			at.y+=0.32*smoothstep(0.68,1.0,board)-0.16*smoothstep(0.0,0.36,board)
 		_put(posmod(serial,6),at,along if t<0.46 else toward,serial if t<0.46 or board>0 else -serial,eye)
 
+# Distances run clockwise from the NW corner. Keep whole walks connected
+# across corners, splitting only at river banks, stairs and overpass pillars.
+const SIDE:=106.0
+const LOOP:=4*SIDE
+var walks:Dictionary={}
+func _routes(i:Vector2i)->Array[Vector2]:
+	var gaps:Array[Vector2]=[]
+	for side in 4:
+		var base:=side*SIDE
+		if i.x==9 and side%2==0:
+			gaps.append(Vector2(base-3,base+SIDE+3))
+		elif side%2==0 and i.x in [2,6,8,11] and i.y+(1 if side==2 else 0) in [7,9]:
+			gaps.append(Vector2(base+47,base+90) if side==0 else Vector2(base+16,base+59))
+		elif side==0 and i.y==0:
+			gaps.append(Vector2(base+14,base+92))
+		elif side%2==1 and i.y==6:
+			gaps.append(Vector2(base+31,base+75))
+		elif (side==3 and i.x==0 or side==1 and i.x==14) and i.y<6:
+			gaps.append(Vector2(base+44,base+62))
+	var routes:Array[Vector2]=[]
+	if gaps.is_empty():
+		routes.append(Vector2(0,LOOP))
+	for index in gaps.size():
+		var a:=gaps[index].y
+		var b:=gaps[(index+1)%gaps.size()].x+(LOOP if index==gaps.size()-1 else 0.0)
+		if b-a>65:routes.append(Vector2(a,b-a))
+	return routes
+
+func _walk(center:Vector3,heights:Vector4,u:float,sign_dir:float,id:int,serial:int,eye:Vector3,turn:float)->void:
+	var side:=floori(u/SIDE)
+	var t:=fmod(u,SIDE)
+	var fwd:Vector3=FACES[side]
+	var inside:=fwd.cross(Vector3.UP)
+	# Opposing streams keep right and tuck in towards the curb at lamps.
+	var offset:=0.66 if sign_dir>0 else 0.0
+	if turn>=0:offset=lerpf(offset,0.66-offset,smoothstep(0,1,turn))
+	offset*=smoothstep(0,2,minf(absf(t-12),minf(absf(t-53),absf(t-94))))
+	var p:=center+fwd*(t-53)-inside*(53-offset)
+	if t<2 or t>104:
+		var first:Vector3=FACES[(side+3)%4] if t<2 else fwd
+		var second:=first.cross(Vector3.UP)
+		var k:=(t+2 if t<2 else t-104)/4.0
+		var corner:=center+(first-second)*(53-offset)
+		p=corner+(second*k*k-first*(1-k)*(1-k))*(2-offset)
+		fwd=first.lerp(second,k).normalized()
+	p.y+=lerpf(heights[side],heights[(side+1)%4],clampf((t-5)/96,0,1))
+	var heading:=fwd*sign_dir
+	if turn>=0:heading=heading.rotated(Vector3.UP,PI*smoothstep(0,1,turn))
+	_put(id,p,heading,serial if turn<0 else -serial-1,eye)
+
 func _block(i:Vector2i,eye:Vector3) -> void:
 	var start:=City.origin(i)
 	var district:=City.district(i)
 	var code:=i.x*347+i.y*109
 	var land_use:=Grade.use_for(i)
-	for side in 4:
-		var horizontal:=side%2==0
-		if i.x==9 and horizontal: continue
-		var station:=horizontal and i.x in [2,6,8,11] and (i.y+(1 if side==2 else 0)) in [7,9]
-		var fwd:Vector3=FACES[side]
-		var inside:=fwd.cross(Vector3.UP)
-		var a:=start+Vector3(60,0.38,60)-60*fwd-52.85*inside
-		# Disjoint walks stay clear of lane crossings, lamp bases and staircases.
-		for slot in 3:
-			var serial:=code+side*53+slot*19
+	if not walks.has(i):
+		var corners:=Vector4(Grade.junction(i),Grade.junction(i+Vector2i.RIGHT),Grade.junction(i+Vector2i.ONE),Grade.junction(i+Vector2i.DOWN))*1.2
+		walks[i]=[_routes(i),corners]
+	var sidewalk:=start+Vector3(60,0.38,60)
+	for route:Vector2 in walks[i][0]:
+		var people:=roundi(route.y*12/LOOP)
+		for slot in people:
+			if total>=MAX_CITIZENS:return
+			var serial:=code+int(route.x)*17+slot*19
 			var kind:=serial%7
-			if slot==0:
-				if district==4: kind=CREW if side%2==0 else DOCK
-				elif district==0: kind=OFFICE if side%2==0 else PATROL
-				elif land_use=="park": kind=RUNNER
-			var lo:float=[22,42,76][slot]
-			var hi:float=[39,57,98][slot]
-			if station:
-				if slot!=2: continue
-				if side==0: lo=81
-				else:
-					lo=22
-					hi=39
-			if not horizontal and i.y==6 and slot==1: continue
-			if horizontal and i.y==0 and side==0 and slot==1: continue
-			if not horizontal and (i.x==0 and side==3 or i.x==14 and side==1) and slot==1: continue
-			var span:=hi-lo
+			if slot%3==0:
+				if district==4:kind=CREW if slot%2==0 else DOCK
+				elif district==0:kind=OFFICE if slot%2==0 else PATROL
+				elif land_use=="park":kind=RUNNER
 			var pace:=_pace(kind,serial)
-			var walk:=span/pace
-			var leg:=walk+(0.22 if kind==RUNNER else 0.9+0.63*(serial%5))
-			var phase:=fposmod(serial*0.971+clock,leg*2)
-			var forward:=phase<leg
-			var t:=phase if forward else phase-leg
-			var p:=a+fwd*(lo+clampf(t*pace,0,span) if forward else hi-clampf(t*pace,0,span))
-			p.y+=Grade.offset(p.x,p.z)
-			var heading:=fwd if forward else -fwd
-			if t>walk:heading=heading.rotated(Vector3.UP,0.78*sin(PI*(t-walk)/(leg-walk)))
-			_put(kind,p,heading,serial if t<=walk else -serial-1,eye)
+			var direction:=1.0 if serial%2 else -1.0
+			var phase:=clock*pace+code*0.971+slot*route.y/people
+			var u:=direction*phase
+			var turn:=-1.0
+			if route.y<LOOP:
+				var wait:=(2.0+serial%7)*pace
+				var leg:=route.y+wait
+				phase=fposmod(phase+(leg if direction<0 else 0.0),2*leg)
+				direction=1.0 if phase<leg else -1.0
+				var distance:=fmod(phase,leg)
+				if distance>route.y:turn=(distance-route.y)/wait
+				u=route.x+(minf(distance,route.y) if direction>0 else maxf(0,route.y-distance))
+			_walk(sidewalk,walks[i][1],fposmod(u,LOOP),direction,kind,serial,eye,turn)
 	if land_use not in ["lot","park"]: return
 	var center:=start+Vector3(60,Grade.terrace(i)*1.2,60)
 	if center.distance_squared_to(eye)>180*180: return
 	if land_use=="park":
 		for s:int in [-1,1]:
-			var phase:=fposmod(clock*_pace(RUNNER,code+39*s)+code+s*39,160)
-			_put(RUNNER,center+Vector3(pingpong(phase,80)-40,0.32,s*26),Vector3.RIGHT if phase<80 else Vector3.LEFT,code,eye)
+			# Two parallel runs joined by semicircular turns on the park path.
+			var leg:=76.0+PI*1.6
+			var phase:=fposmod(clock*_pace(RUNNER,code+78+39*s)+code+s*39,2*leg)
+			var d:=1.0 if phase<leg else -1.0
+			var travel:=fmod(phase,leg)
+			var a:=maxf(0,travel-76)/1.6
+			var point:=center+Vector3(d*(minf(travel,76)-38+1.6*sin(a)),0.32,s*26-d*1.6*cos(a))
+			_put(RUNNER,point,Vector3(cos(a),0,sin(a))*d,code+78+39*s,eye)
 			_put(READER if s==1 else COFFEE,center+Vector3(16*s,SEAT_Y,30*s),Vector3.FORWARD*s,code,eye)
 	elif i.y!=6:
 		_visitors(i,start,code,eye)
@@ -261,6 +308,7 @@ func step(delta:float,at:Vector3,night:float) -> void:
 	for radius in 5:
 		for x in range(-radius,radius+1):
 			for z in range(-radius,radius+1):
+				if total>=MAX_CITIZENS:break
 				if maxi(absi(x),absi(z))!=radius: continue
 				var i:=cell+Vector2i(x,z)
 				if i.x<0 or i.y<0 or i.x>=City.COUNT.x or i.y>=City.COUNT.y: continue

@@ -5,6 +5,7 @@ const Palette := preload("res://src/world/palette.gd")
 const SIZE := 96
 signal thumbnail_ready(part_id: int, color_id: int, texture: Texture2D)
 var _cache: Dictionary = {}
+var _swatches:Dictionary = {}
 var _pending: Array[Vector2i] = []
 var _view := SubViewport.new()
 var _camera := Camera3D.new()
@@ -37,6 +38,20 @@ func request(id: int, color: int) -> Texture2D:
 	var key := Vector2i(id,color)
 	if _cache.has(key):
 		return _cache[key]
+	var texture := ImageTexture.create_from_image(_placeholder(color))
+	_cache[key] = texture
+	if not _headless:
+		_pending.append(key)
+		set_process(true)
+	return texture
+
+# Unseen inventory rows share a single inexpensive swatch per tint.
+func swatch(color:int)->Texture2D:
+	if not _swatches.has(color):
+		_swatches[color]=ImageTexture.create_from_image(_placeholder(color))
+	return _swatches[color]
+
+func _placeholder(color:int)->Image:
 	var image := Image.create_empty(SIZE,SIZE,false,Image.FORMAT_RGBA8)
 	image.fill(Color.TRANSPARENT)
 	var tint: Color = Palette.COLORS[color]
@@ -44,12 +59,7 @@ func request(id: int, color: int) -> Texture2D:
 	image.fill_rect(Rect2i(16,29,64,29),tint)
 	for x: int in [24,55]:
 		image.fill_rect(Rect2i(x,20,17,10),tint.lightened(0.18))
-	var texture := ImageTexture.create_from_image(image)
-	_cache[key] = texture
-	if not _headless:
-		_pending.append(key)
-		set_process(true)
-	return texture
+	return image
 
 func _process(_delta: float) -> void:
 	if _active!=Vector2i.ZERO or _pending.is_empty():

@@ -17,10 +17,13 @@ static func loose(items: Array) -> Array[int]:
 		for j in range(free.size()-1,-1,-1):
 			var k := free[j]
 			var gap := 0.001 if items[i].has("brick") and items[k].has("brick") else 0.401
+			# Thin fleet trim has recessed clips. Test contact within the clip depth.
+			var custom:bool=items[i].has("mould") and items[k].has("mould")
+			if custom:gap=0.09
 			var overlap := boxes[i].grow(gap).intersection(boxes[k])
 			if overlap.has_volume():
 				var face := overlap.size
-				if maxi(int(face.x>gap)+int(face.y>gap)+int(face.z>gap),0)>=2:
+				if custom or maxi(int(face.x>gap)+int(face.y>gap)+int(face.z>gap),0)>=2:
 					queue.append(k)
 					free.remove_at(j)
 	return free

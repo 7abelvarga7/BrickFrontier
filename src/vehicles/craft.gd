@@ -84,8 +84,10 @@ func assemble(items: Array, index: int, terrain: Stream, g: float) -> void:
 	var lamps := K.new()
 	for item: Dictionary in items:
 		if item.has("brick"):
+			if item.get("detail","")=="stop":
+				lamps.box(item.pos+Vector3.BACK*0.52,Vector3(0.86,0.26,0.06),Color("ff513a"),Vector3.ZERO,true)
 			continue
-		if item.type=="Frame":
+		if item.type=="Frame" and not item.get("deck",false):
 			if road_drive:
 				for side: int in [-1,1]:
 					lamps.box(item.pos+Vector3(side*1.14,0.22,2.29),Vector3(0.47,0.21,0.13),K.RED,Vector3.ZERO,true)
@@ -163,7 +165,7 @@ func _wheel_floor(ground: float, dt: float) -> float:
 		var floor_y := _floor_at(transform*mount)
 		if not is_finite(floor_y):
 			return INF
-		var radius := 0.47 if wheel.get_meta("axle")=="Gear" else 0.86
+		var radius:float=wheel.get_meta("radius",0.86)
 		support = maxf(support,floor_y+radius-mount.y-clearance)
 		var error := floor_y+radius-position.y-mount.y
 		var distance := Vector2(mount.x,-mount.z)
@@ -246,19 +248,23 @@ func _physics_process(dt: float) -> void:
 		var weather:=0
 		if world.planet==0: weather=int(world.get_meta("road_weather",0))
 		surface_grip=move_toward(surface_grip,0.72 if weather==2 else 0.88 if weather==1 else 1.0,dt*0.5)
-		var lock := 0.58/(1.0+absf(speed)*0.035)
+		# Shorter wheels can turn sharply at parking speed. Limit yaw
+		# progressively at cruise and unwind steering faster on release.
+		var lock := lerpf(0.65,0.235,smoothstep(1,36,absf(speed)))
 		# Progressive steering at speed keeps small stick corrections precise.
 		turn=lerpf(turn,turn*absf(turn),0.38*smoothstep(3,19,absf(speed)))
-		steer_angle = move_toward(steer_angle,turn*lock,dt*2.7)
+		var returning:=turn*steer_angle<=0 or absf(turn*lock)<absf(steer_angle)
+		steer_angle = move_toward(steer_angle,turn*lock,dt*(3.45 if returning else 2.45))
 		var yaw_rate := speed*tan(steer_angle)*steering/wheelbase
 		if contact:
 			var limit := minf(1.95,39.0*surface_grip/maxf(1,absf(speed)))
 			yaw_target = clampf(yaw_rate,-limit,limit)
-		if braking or not contact:
+		if braking or not contact or opposing:
 			throttle = 0.0
 			boost = false
-		elif throttle<0.0 and not opposing:
-			throttle *= 0.52
+		elif throttle<0.0:
+			throttle *= 0.55*(1.0-smoothstep(9,15,-speed))
+			boost=false
 		if brake_lights:
 			brake_lights.visible = braking or opposing
 	else:
@@ -284,6 +290,16 @@ func _physics_process(dt: float) -> void:
 		power *= 0.14
 	var accel := forward*throttle*power/mass
 	var drag := 0.67 if throttle!=0 else 2.2
+	if road_drive and contact:
+		# Air resistance grows with speed. Rolling drag brings a released
+		# car gently to rest instead of braking hard at highway speed.
+		drag=0.095+absf(speed)*0.016
+		if not piloted: drag=2.2
+		if is_zero_approx(throttle) and not braking and not opposing:
+			accel-=forward*clampf(speed*(1.0/dt-drag),-1.95,1.95)
+		if throttle!=0:
+			var traction:float=(38.0 if boost else 28.0)*surface_grip
+			accel=accel.limit_length(traction)
 	accel -= Vector3(linear_velocity.x,0,linear_velocity.z)*drag
 	if not contact and road_drive:
 		accel = -Vector3(linear_velocity.x,0,linear_velocity.z)*0.08
@@ -295,9 +311,13 @@ func _physics_process(dt: float) -> void:
 	if road_drive:
 		grip = 0.0 if not contact else (5.0 if braking else 13.0)*surface_grip
 		if contact and (braking or opposing):
-			var brake_force := (34.0 if braking else 23.0*absf(throttle))*surface_grip
+			var brake_force := (37.0 if braking else 31.0*absf(axis(KEY_W,KEY_S)))*surface_grip
 			accel -= forward*clampf(speed*(1.0/dt-drag),-brake_force,brake_force)
-	accel -= basis.x*linear_velocity.dot(basis.x)*grip
+	var lateral:=linear_velocity.dot(basis.x)*grip
+	if road_drive:
+		var corner_limit:float=(23.0 if braking else 45.0)*surface_grip
+		lateral=clampf(lateral,-corner_limit,corner_limit)
+	accel -= basis.x*lateral
 	var g := 25.0*gravity
 	orbit = spaceworthy() and position.y>=Altitude.ORBIT
 	var dy := ride_height-position.y
@@ -310,7 +330,9 @@ func _physics_process(dt: float) -> void:
 	elif m.Wing>0 and piloted:
 		var airspeed := maxf(speed,0.0)
 		var lift := Design.lift(config,airspeed)/mass
-		vertical = minf(18,lift-g)+ascend*17*clampf(airspeed/20,0,1)-linear_velocity.y*1.9
+		# Retract takeoff flaps as airspeed builds. Clear runway-side structures with a loaded wing.
+		var flaps:=1.0-smoothstep(36.0,56.0,airspeed)
+		vertical = minf(18+flaps*17,lift*(1.0+0.38*flaps)-g)+ascend*17*clampf(airspeed/20,0,1)-linear_velocity.y*1.9
 	if dy>=-0.13 and (vertical<=0.0 or landing or (dy>0.0 and ascend<=0)):
 		var springs := clampf(135.0+12.0*m.Spring,135.0,255.0)
 		if water:
@@ -357,7 +379,7 @@ func _animate(dt: float, speed: float, surge: float, contact: bool, water: bool,
 	for i in wheels.size():
 		var wheel := wheels[i]
 		var axle: String = wheel.get_meta("axle")
-		var radius := 0.47 if axle=="Gear" else 0.86
+		var radius:float=wheel.get_meta("radius",0.86)
 		var local_speed := speed+yaw_speed*mounts[i].x
 		wheel_roll[i] = fposmod(wheel_roll[i]-local_speed*dt/radius,TAU)
 		# Inner wheel steers more tightly around the same turn centre.

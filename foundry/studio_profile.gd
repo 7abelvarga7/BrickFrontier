@@ -7,7 +7,10 @@ const SHADERS := {
 	"gloss":"u_abs_gloss", "studs":"u_stud_detail", "windows":"u_window_glow",
 	"haze":"u_atmosphere", "sun":"u_sun_strength"
 }
+const SKY := {"clouds":1.0,"wind":1.0,"stars":1.0,"halo":1.0,"warmth":0.0,"bearing":-34.0}
 const RANGES := {
+	"clouds":[0,2],"wind":[0,4],"stars":[0,3],"halo":[0,2],"warmth":[-1,1],"bearing":[-180,180],
+	"glow_strength":[0,2],"glow_hdr_scale":[0,4],"fog_aerial_perspective":[0,1],
 	"speed":[0.05,8.0],"haze":[0,2],"sun":[0,2],"fill":[0,2],
 	"gloss":[0,2],"studs":[0,2],"windows":[0,3],
 	"fov":[45,95],"chase":[45,95],"near":[8,48],
@@ -23,7 +26,7 @@ const ENV_KEYS := [
 	"tonemap_exposure","tonemap_white","tonemap_mode","adjustment_contrast",
 	"adjustment_brightness","adjustment_saturation","glow_enabled","glow_intensity",
 	"glow_bloom","glow_hdr_threshold","ssao_enabled","ssao_intensity","ssao_radius",
-	"ssr_enabled","fog_depth_begin","fog_depth_end"
+	"glow_strength","glow_hdr_scale","fog_aerial_perspective","ssr_enabled","fog_depth_begin","fog_depth_end"
 ]
 
 static func read(game: Node) -> Dictionary:
@@ -36,6 +39,7 @@ static func read(game: Node) -> Dictionary:
 		"softness":game.sun.shadow_blur,"freeze":game.climate.get_meta("studio_freeze",false),
 		"speed":game.climate.get_meta("studio_rate",1.0)
 	}
+	for key:String in SKY: values[key]=game.climate.get_meta("studio_"+key,SKY[key])
 	for key:String in ENV_KEYS: values[key]=game.sky_env.get(key)
 	for key:String in ["gloss","studs","windows","sun","fill","haze"]:
 		values[key]=game.climate.get_meta("studio_"+key,1.0)
@@ -65,6 +69,7 @@ static func apply(game:Node, values:Dictionary) -> void:
 	for key:String in SHADERS:
 		game.climate.set_meta("studio_"+key,values[key])
 		RenderingServer.global_shader_parameter_set(SHADERS[key],values[key])
+	for key:String in SKY: game.climate.set_meta("studio_"+key,values[key])
 	game.climate.tick=1.0
 
 static func restore(game:Node) -> void:

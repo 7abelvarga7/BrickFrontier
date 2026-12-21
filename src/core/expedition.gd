@@ -7,11 +7,11 @@ var met := false
 var cells: Array = []
 var scans: Array = []
 var beacons: Array = []
-var suit := [0,true,true,true,true]
+var suit := [6,false,false,false,false]
 var pickups: Array[Node3D] = []
 var goal := Vector3.ZERO
 const CACHE := [Vector3(-3,1,8),Vector3(3,1,0),Vector3(-3,1,-7)]
-const COLORS := [K.WHITE,K.ORANGE,K.BLUE,K.RED,K.CYAN,K.GOLD]
+const COLORS := [K.WHITE,K.ORANGE,K.BLUE,K.RED,K.CYAN,K.GOLD,Color.TRANSPARENT]
 
 func populate(port: Port) -> void:
 	pickups.clear()
@@ -110,4 +110,4 @@ func restore(state: Dictionary) -> void:
 	cells = state.get("cells",[])
 	scans = state.get("scans",[])
 	beacons = state.get("beacons",[])
-	suit = state.get("suit",[0,true,true,true,true])
+	suit = state.get("suit",[6,false,false,false,false])

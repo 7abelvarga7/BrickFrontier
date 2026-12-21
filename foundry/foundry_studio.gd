@@ -127,6 +127,14 @@ func _scene()->void:
 	_slider("Haze","haze")
 	_slider("Fog start (m)","fog_depth_begin",5)
 	_slider("Fog end (m)","fog_depth_end",10)
+	_heading("SKY & LIGHT")
+	_slider("Sun azimuth °","bearing",1)
+	_slider("Light warmth","warmth")
+	_slider("Cloud cover","clouds")
+	_slider("Wind speed","wind",0.05)
+	_slider("Starlight","stars")
+	_slider("Sun halo","halo")
+	_slider("Aerial perspective","fog_aerial_perspective")
 	_heading("CITY MAINTENANCE")
 	var repair:=_button(content,"Repair Current Block",_repair)
 	repair.disabled=game.survival or not is_instance_valid(game.city)
@@ -140,6 +148,10 @@ func _scene()->void:
 		_label(_row(content),label+"     "+stats)
 
 func _grade()->void:
+	_heading("FILM LOOKS")
+	var looks:=_row(content)
+	for i in 3:
+		_button(looks,["Daylight","Amber","Midnight"][i],_look.bind(i))
 	_heading("HDR TONE MAPPING")
 	_select("Curve","tonemap_mode",["Linear","Reinhard","Filmic","ACES"])
 	_slider("Exposure","tonemap_exposure")
@@ -152,7 +164,20 @@ func _grade()->void:
 	_toggle("Glow","glow_enabled")
 	_slider("Intensity","glow_intensity")
 	_slider("Bloom","glow_bloom")
+	_slider("Glow strength","glow_strength")
+	_slider("HDR scale","glow_hdr_scale")
 	_slider("HDR threshold","glow_hdr_threshold",0.05)
+
+# Change only the grade and light mix, preserving clock, weather and GPU budget.
+func _look(index:int)->void:
+	var keys:=["tonemap_exposure","adjustment_contrast","adjustment_saturation","warmth","halo","windows","stars","fill"]
+	var looks:=[[0.97,1.04,1.03,0.0,0.85,1.0,1.0,1.0],
+		[1.04,1.08,1.08,0.62,1.38,1.25,1.0,0.93],
+		[1.1,1.09,0.95,-0.38,0.68,1.65,1.85,1.12]]
+	for i in keys.size(): values[keys[i]]=looks[index][i]
+	dirty=true
+	_page(1)
+	tabs[1].grab_focus()
 
 func _surface()->void:
 	_heading("BRICK SHADERS")

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Profiles := preload("res://src/assets/bricks/profiles.gd")
+const Flora:=preload("res://src/world/flora_library.gd")
 const Kit:=preload("res://foundry/building_kit.gd")
 const Mutator:=preload("res://foundry/variant_mutator.gd")
 const Organic:=preload("res://foundry/organic_foundry.gd")
@@ -96,13 +98,15 @@ static func _street(p:RefCounted,seed_id:int)->void:
 		elif p.lod==0 and _reserve(p,"flowers",curb,Vector3(4,2,1.8)):
 			p.box(curb+Vector3.UP*0.39,Vector3(3.8,0.78,1.6),"a85b34","trim")
 			p.box(curb+Vector3.UP*0.9,Vector3(3.6,0.31,1.4),GREEN,"studded")
-			for j in 5:
-				p.box(curb+Vector3(j*0.69-1.38,1.16,j%2*0.55-0.27),Vector3(0.55,0.24,0.55),["fece37","ea5154","fff2c2"][(j+i)%3],"studded")
+			for j in 3:
+				var profile:int=[Profiles.DAISY,Profiles.POPPY,Profiles.FERN,Profiles.SUCCULENT][(j+i+seed_id)%4]
+				var tone:String=["fece37","ea5154","fff2c2"][(j+i)%3] if profile in [Profiles.DAISY,Profiles.POPPY] else "66a347"
+				Flora.accent(p,curb+Vector3(j*1.1-1.1,1.49,j%2*0.3-0.15),profile,Vector3(1,1.2,1),tone)
 		if p.lod>0:continue
 		var bin_pos:=curb+Vector3.RIGHT*2.9
 		if _reserve(p,"bin",bin_pos,Vector3(1.3,1.6,1.3)):
 			p.box(bin_pos+Vector3.UP*0.65,Vector3(1,1.3,1),GREEN,"trim")
-			p.box(bin_pos+Vector3.UP*1.35,Vector3(1.2,0.2,1.2),STEEL,"trim")
+			Flora.accent(p,bin_pos+Vector3.UP*1.41,Profiles.CRATE_LID,Vector3(1,0.4,1),STEEL)
 		var post:=curb-Vector3.RIGHT*2.9
 		if _reserve(p,"bollard",post,Vector3(1.3,1.3,1)):
 			p.box(post+Vector3.UP*0.6,Vector3(0.6,1.2,0.6),"ad3629" if i%2 else STEEL,"trim")
@@ -129,6 +133,8 @@ static func _street(p:RefCounted,seed_id:int)->void:
 		p.box(kiosk+Vector3.UP*1.7,Vector3(5,3.4,3),GREEN)
 		p.box(kiosk+Vector3(0,2.1,-1.55),Vector3(4,1.85,0.2),GLASS,"glass")
 		p.box(kiosk+Vector3.UP*3.65,Vector3(6,0.6,4),STEEL,"trim")
+		Flora.accent(p,kiosk+Vector3(0,3.22,-1.97),Profiles.CANOPY,Vector3(4,1.2,1),"bd413b" if seed_id%2 else "1b836d")
+		Flora.accent(p,kiosk+Vector3(1.2,4.24,0),Profiles.INTAKE,Vector3(2,0.8,1),STEEL)
 		p.sign(kiosk+Vector3(0,3.65,-2.01),"NEWS",3.6,PI)
 		for j in 6:
 			p.box(kiosk+Vector3(j*0.68-1.7,1.4,-1.78),Vector3(0.61,0.81,0.22),"ffbf44" if j%2 else "ffe8bd","trim")

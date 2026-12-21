@@ -77,16 +77,26 @@ func _ready() -> void:
 	hud.bind_builder(builder)
 	hud.preset_selected.connect(apply_preset)
 	hud.resume_requested.connect(_menu.bind(false))
+	hud.menu_action.connect(_menu_action)
+	hud.inventory.visibility_changed.connect(func()->void:
+		if not hud.inventory.visible:
+			_tool_closed.call_deferred("inventory"))
 	hud.reset_requested.connect(_reset)
 	hud.sync_requested.connect(_sync)
 	hud.reflections.connect(func(enabled: bool) -> void: sky_env.ssr_enabled = enabled)
 	hud.restart.connect(_renderer)
 	apply_preset(1)
 	preload("res://foundry/foundry_studio.gd").restore(self)
-	if "--resume-renderer" in OS.get_cmdline_user_args():
-		load_world("renderer_resume")
+	# Renderer recovery is a one-shot boot path. A later scene reload must
+	# start cleanly even though the process still has its original arguments.
+	var tree:=get_tree()
+	var next_start:String=tree.get_meta("frontier_start","resume" if "--resume-renderer" in OS.get_cmdline_user_args() else "title")
+	if tree.current_scene==self and scene_file_path=="res://main.tscn":
+		tree.set_meta("frontier_start","title")
+		if next_start=="resume" and not load_world("renderer_resume"):
+			next_start="title"
 	_menu(false)
-	if get_tree().current_scene==self and scene_file_path=="res://main.tscn" and "--resume-renderer" not in OS.get_cmdline_user_args():
+	if tree.current_scene==self and scene_file_path=="res://main.tscn" and next_start=="title":
 		launchpad=Launchpad.new()
 		hud.add_child(launchpad)
 		launchpad.embark.connect(_embark)
@@ -165,7 +175,14 @@ func apply_preset(index: int) -> void:
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if index == 1 and RenderingServer.get_current_rendering_method()!="gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
 	hud.set_preset(index)
 
+func _riding()->bool:
+	return is_instance_valid(city) and city.traffic.skyline.riding()
+
+func _end_ride()->void:
+	if _riding():city.traffic.skyline.leave(self)
+
 func _reset() -> void:
+	_end_ride()
 	if rail.driving:
 		_train(false)
 	_tools_off()
@@ -186,20 +203,88 @@ func _embark(resume:bool)->void:
 	launchpad=null
 	_menu(false)
 
+var _menu_tool:=""
+
+func _menu_back()->void:
+	if hud.menu:
+		hud.menu_back()
+	else:
+		_menu(true)
+
+func _tool_closed(tool:String)->void:
+	if _menu_tool==tool:
+		_menu_tool=""
+		if not hud.menu:
+			_menu(true)
+
+func _studio_done()->void:
+	hud.configure_menu(_can_build(),sky_env.ssr_enabled)
+	hud._resume_btn.grab_focus()
+
+func _can_build()->bool:
+	return _loaded and not (aboard or bench.visible or rail.driving or rail.editing or hud.tailoring or hud.book or _riding())
+
+func _menu_action(action:String)->void:
+	match action:
+		"fullscreen":
+			_pad_key(KEY_F11)
+		"studio":
+			var studio:=preload("res://foundry/foundry_studio.gd").new()
+			studio.tree_exited.connect(_studio_done,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
+			add_child(studio)
+		"new","title":
+			var tree:=get_tree()
+			tree.set_meta("frontier_start",action)
+			if tree.reload_current_scene()!=OK:
+				tree.set_meta("frontier_start","title")
+				hud._status.text="Could not restart the expedition."
+		"quit":
+			get_tree().quit()
+		"save":
+			if _loaded:
+				save_world()
+				hud._status.text=hud.notice
+			else:
+				hud._status.text="Wait for the terrain to finish loading."
+		"load":
+			if load_world():
+				_menu(false)
+			else:
+				hud._status.text=hud.notice
+		"stats","sample":
+			_menu(false)
+			_pad_key(KEY_F3 if action=="stats" else KEY_F8)
+		_:
+			if not _can_build():return
+			_menu(false)
+			if action in ["inventory","workshop","suit","guide","rail"]:
+				_menu_tool=action
+			if action=="inventory":
+				hud.inventory.open(Pad.active)
+			else:
+				_pad_key({"workshop":KEY_B,"suit":KEY_U,"guide":KEY_M,"rail":KEY_N,
+					"shuttle":KEY_F7,"mode":KEY_F6,"weather":KEY_H}.get(action,0))
+
 func _menu(open: bool) -> void:
 	if launchpad:
 		hud.set_menu(true)
 		builder.visible=false
 		launchpad.visible=not open
 		hud.title_settings(open)
+		hud.configure_menu(false,sky_env.ssr_enabled)
 		if not open:launchpad.first.grab_focus()
 		return
-	if open and hud.inventory.visible:
-		hud.inventory.close()
+	if open:
+		if hud.menu:return
+		_menu_tool=""
+		if hud.inventory.visible:hud.inventory.close()
+		if bench.visible:workshop(false)
+		if rail.editing or hud.tailoring or hud.book:_tools_off()
+		hud.configure_menu(_can_build(),sky_env.ssr_enabled)
 	if hud.menu!=open:
 		sound.play("ui")
 	hud.set_menu(open)
-	builder.visible = not (open or aboard or bench.visible or rail.driving or rail.editing or hud.tailoring)
+	builder.visible = not (open or aboard or bench.visible or rail.driving or rail.editing or hud.tailoring or _riding())
 	if craft:
 		craft.freeze = open
 	sound.loop.stream_paused = open
@@ -224,6 +309,7 @@ func _process(delta: float) -> void:
 					break
 		restoring = false
 		_loaded = true
+		if hud.menu and not launchpad:hud.configure_menu(_can_build(),sky_env.ssr_enabled)
 	skyline.position = get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.position
 	if is_instance_valid(city):
 		city.traffic.player_vehicle=craft
@@ -254,7 +340,9 @@ func _process(delta: float) -> void:
 			tell(result)
 		if result or collected:
 			sound.play("chime")
-		hud.heading = -chase.global_rotation.y if aboard or rail.driving else -player.rotation.y
+		if is_instance_valid(city) and not (aboard or bench.visible or rail.driving or rail.editing or hud.tailoring):
+			city.traffic.skyline.step(self,delta)
+		hud.heading = -chase.global_rotation.y if aboard or rail.driving or _riding() else -player.rotation.y
 		hud.point = Vector2(player.position.x,player.position.z)
 		if builder.visible:
 			hud.piece = builder.label()
@@ -264,7 +352,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _loaded and not hud.menu and not hud.inventory.visible:
-		if aboard or bench.visible or rail.driving or hud.book or hud.tailoring:
+		if aboard or bench.visible or rail.driving or hud.book or hud.tailoring or _riding():
 			return
 		var fall := -player.velocity.y
 		player.step(delta)
@@ -282,6 +370,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if bench.visible and not hud.menu and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_ESCAPE,KEY_B]:
 			workshop(false)
+			_tool_closed("workshop")
 		elif event.keycode==KEY_ENTER:
 			if not _workshop_info():
 				return
@@ -290,6 +379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				pad = Vector3(-76,Terrain.WATER+2,-44)
 			if world.block(Grid.brick_at(pad))==Grid.UNKNOWN:
 				pad = player.position+Vector3.UP*3
+			_menu_tool=""
 			workshop(false)
 			launch(bench.choice,pad)
 		else:
@@ -301,7 +391,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				_menu(not hud.menu)
+				_menu_back()
 				return
 			KEY_F3:
 				hud.profiler = not hud.profiler
@@ -311,7 +401,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.begin_sample()
 				return
 			KEY_F10:
-				if _loaded and not hud.menu:
+				if hud.menu and not launchpad and hud._page_name!="confirm":
+					_menu_action("studio")
+				elif _loaded and not hud.menu:
 					add_child(preload("res://foundry/foundry_studio.gd").new())
 				return
 			KEY_F11:
@@ -522,6 +614,7 @@ func save_world(slot := "frontier") -> bool:
 		state.vehicle = {"index":craft.kind,"transform":craft.transform,"pilot":aboard,"landing":craft.landing,"design":craft.design}
 	if craft and craft.has_meta("street_model"):
 		state.vehicle.street_model = craft.get_meta("street_model")
+	if _riding():state.point=city.traffic.skyline.landing
 	state.train_driver = rail.driving
 	state.foundation_restore=foundation_restore.duplicate()
 	state.schema_version = 2
@@ -535,6 +628,7 @@ func save_world(slot := "frontier") -> bool:
 	return ok
 
 func _install_routes() -> void:
+	_end_ride()
 	if is_instance_valid(city):
 		city.free()
 	world.city_blocked = Callable()
@@ -637,7 +731,10 @@ func load_world(slot := "frontier") -> bool:
 		if is_instance_valid(city) and vehicle.has("street_model"):
 			var id:int=vehicle.street_model
 			if id in range(13) and id!=10:
-				StreetCar.fit(craft,id,city.traffic.model(id))
+				if not craft.design.is_empty() and craft.design[0].has("fleet"):
+					craft.set_meta("street_model",id)
+				else:
+					StreetCar.fit(craft,id,city.traffic.model(id))
 		if not vehicle.pilot:
 			dismount()
 			player.position = state.point
@@ -812,6 +909,7 @@ func travel(id: int) -> bool:
 	return true
 
 func use() -> void:
+	if is_instance_valid(city) and city.traffic.skyline.use(self):return
 	var p := player.position
 	if builder.target and world.toggle_door(builder.target.cell,player):
 		sound.play("snap")
@@ -842,8 +940,13 @@ func use() -> void:
 			tell("Move within 6 m of a street vehicle    ·    E / Y  Drive")
 			return
 		var pose:Transform3D=car.transform
-		_starter(0,pose.origin+Vector3.UP*2)
-		StreetCar.fit(craft,car.id,car.mesh)
+		# Promote the same fleet recipe that appears in the road model picker.
+		# Keep the current workshop bay intact.
+		var stored:Array=bench.plans[0]
+		bench.plans[0]=Design.RoadPlan.new().plan(Design.RoadPlan.Road.FLEET.find(car.id))
+		launch(0,pose.origin+Vector3.UP*2,true)
+		bench.plans[0]=stored
+		craft.set_meta("street_model",car.id)
 		pose.origin.y+=craft.clearance
 		craft.transform=pose
 		_follow(1)
@@ -925,9 +1028,9 @@ func _rail_label() -> void:
 	hud.context = "%s    ·    %s   →   %s     1–4  Cargo / Seats / Tank / Logs    Del  Remove    C  Paint    Z  Undo    %d cars" % [Rail.PIECES[rail.piece],rail.cursor,rail.heading,rail.consist.size()]
 
 func _tool_input(event: InputEvent) -> bool:
-	if not (rail.driving or rail.editing or hud.tailoring or hud.book):
+	if not (rail.driving or rail.editing or hud.tailoring or hud.book or _riding()):
 		return false
-	if rail.driving and event is InputEventMouseMotion:
+	if (rail.driving or _riding()) and event is InputEventMouseMotion:
 		ship_yaw -= event.relative.x*0.003
 		ship_pitch = clampf(ship_pitch-event.relative.y*0.003,-1.1,0.2)
 		return true
@@ -939,6 +1042,14 @@ func _tool_input(event: InputEvent) -> bool:
 	if hud.book:
 		if key in [KEY_M,KEY_ESCAPE]:
 			hud.book = false
+			_tool_closed("guide")
+		return true
+	if _riding():
+		match key:
+			KEY_E:use()
+			KEY_ESCAPE:_menu(true)
+			KEY_F5:save_world()
+			KEY_F9:load_world()
 		return true
 	if rail.driving:
 		match key:
@@ -949,7 +1060,9 @@ func _tool_input(event: InputEvent) -> bool:
 			KEY_F5: save_world()
 		return true
 	if key==KEY_ESCAPE or (key==KEY_N and rail.editing) or (key==KEY_U and hud.tailoring):
+		var tool:="suit" if hud.tailoring else "rail"
 		_tools_off()
+		_tool_closed(tool)
 		return true
 	if hud.tailoring:
 		if key>=KEY_1 and key<=KEY_5:
@@ -1051,10 +1164,12 @@ func _input(event: InputEvent) -> void:
 	var button: int = event.button_index
 	if hud.menu:
 		if button==JOY_BUTTON_START and launchpad and launchpad.visible:
-			launchpad.first.pressed.emit()
+			var focus:=get_viewport().gui_get_focus_owner()
+			if focus is Button and launchpad.is_ancestor_of(focus):focus.pressed.emit()
+			else:launchpad.first.grab_focus()
 			get_viewport().set_input_as_handled()
 		elif button in [JOY_BUTTON_START,JOY_BUTTON_B]:
-			_menu(false)
+			_menu_back()
 			get_viewport().set_input_as_handled()
 		return
 	get_viewport().set_input_as_handled()
@@ -1086,7 +1201,7 @@ func _input(event: InputEvent) -> void:
 		_pad_key(KEY_F10 if Pad.held(JOY_BUTTON_BACK) else KEY_ESCAPE)
 	elif rail.editing:
 		_pad_key(Pad.TRACK.get(button,0))
-	elif rail.driving:
+	elif rail.driving or _riding():
 		_pad_key({JOY_BUTTON_Y:KEY_E,JOY_BUTTON_X:KEY_H,JOY_BUTTON_A:KEY_L,JOY_BUTTON_BACK:KEY_F5}.get(button,0))
 	elif aboard:
 		if button==JOY_BUTTON_RIGHT_STICK:
@@ -1127,12 +1242,12 @@ func _pad_step(dt: float) -> void:
 	var look := Pad.look()*minf(dt,0.05)
 	if builder.visible and not aboard and not rail.driving and Pad.held(JOY_BUTTON_BACK):
 		look*=0.35
-	if aboard or rail.driving:
+	if aboard or rail.driving or _riding():
 		ship_yaw -= look.x*3.1
 		ship_pitch = clampf(ship_pitch-look.y*2.35,-1.36,0.52)
 	elif look!=Vector2.ZERO:
 		player.look(look*Vector2(1270,940))
-	if not Pad.active:
+	if not Pad.active or _riding():
 		return
 	if builder.visible and Pad.held(JOY_BUTTON_BACK):
 		hud.pad_hint = "A  Scan    B  View    X  Craft    Y  Outfit    RS  Fine aim   Start  Studio   D-pad  Switch / Save / Load / Codex"
@@ -1146,6 +1261,7 @@ func _pad_step(dt: float) -> void:
 		hud.pad_hint = "A Jump   Y Use   LT/RT Break/Place   X Rotate   LB/RB Slots   ↑ Parts   ↓ Paint   B Undo"
 
 func _city_shuttle() -> void:
+	_end_ride()
 	if world.planet!=0 or world.generation<2:
 		tell("Bricksburg shuttle runs on new Terra Port worlds")
 		return
@@ -1158,4 +1274,4 @@ func _city_shuttle() -> void:
 	player.view()
 	_loaded = false
 	world.advance(player.position,player.camera.global_position)
-	tell("Bricksburg   ·   F7 to return" if inbound else "Cape Space   ·   F7 to visit Bricksburg")
+	tell("Bricksburg   ·   M1 lift 38 m west, under station   ·   F7 return" if inbound else "Cape Space   ·   F7 to visit Bricksburg")

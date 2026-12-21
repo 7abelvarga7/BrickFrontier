@@ -17,10 +17,16 @@ const BOUNDS := {
 	"Coupler":Vector3(0.8,0.4,1.3)}
 
 static func size(item: Dictionary) -> Vector3:
+	if item.has("mould"):
+		var orientation:Basis=item.brick.turn if item.has("brick") else item.get("turn",Basis.IDENTITY)
+		return (orientation*(item.mould.dims as Vector3)).abs()
 	if item.has("brick"):
 		return (item.brick.turn*item.brick.dims as Vector3).abs()
 	var turn: Basis = item.get("turn",Basis.IDENTITY)
-	return (turn * (BOUNDS[item.type] as Vector3)).abs()
+	var dims:Vector3=BOUNDS[item.type]
+	if item.get("deck",false): dims=Vector3(2,0.4,6)
+	if item.get("bucket",false): dims=Vector3(2,1.6,2)
+	return (turn*dims).abs()
 
 static func bounds(item: Dictionary) -> AABB:
 	var dims := size(item)

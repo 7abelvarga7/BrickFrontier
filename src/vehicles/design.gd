@@ -1,12 +1,14 @@
 extends RefCounted
+const RoadPlan:=preload("res://src/vehicles/fleet/road_plan.gd")
+const Coach := preload("res://src/vehicles/coachwork.gd")
 const K := preload("res://src/world/kit.gd")
 const Parts := preload("res://src/building/parts.gd")
 const Grid := preload("res://src/core/grid.gd")
 const NAMES := ["Rover","Bush plane","Speedboat","Star skiff","Helicopter"]
 const Catalog := preload("res://src/core/brick_catalog.gd")
 const MODULES := Catalog.MODULES
-const FINISH := [K.ORANGE, Color("c93640"), Color("2958ac"), Color("13a192"), Color("efbb36"), Color("edece4"), Color("303946")]
-const FINISH_NAMES := ["Tangerine","Racing red","Azure","Teal","Honey","Ivory","Graphite"]
+const FINISH := [K.ORANGE, Color("c93640"), Color("2958ac"), Color("13a192"), Color("efbb36"), Color("edece4"), Color("303946"),Color("009b48")]
+const FINISH_NAMES := ["Tangerine","Racing red","Azure","Teal","Honey","Ivory","Graphite","Racing green"]
 const MASS := Catalog.MASS
 
 static func module(key: String, at: Vector3) -> Dictionary:
@@ -47,9 +49,13 @@ static func starter(index: int) -> Array:
 			else:
 				items.append(module("Rotor",Vector3(0,2.23,0)))
 				items.append(module("Tail",Vector3(0,0.85,1.96)))
+	Coach.outfit(items,index)
 	return items
 
 static func weight(part: Dictionary) -> float:
+	if part.has("mould") and part.has("brick"):
+		var bounds:Vector3=part.mould.dims
+		return 0.035+bounds.x*bounds.y*bounds.z*0.49
 	if part.has("brick"):
 		var size: Vector3 = part.brick.dims
 		return size.x*size.y*size.z*0.54
@@ -101,10 +107,20 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 	var headlights := 0
 	for part: Dictionary in items:
 		var p: Vector3 = part.pos
+		if part.has("mould") and part.get("type","") not in ["Steer","Drive"]:
+			var mould:Dictionary=part.mould
+			var orientation:Basis=part.brick.turn if part.has("brick") else part.get("turn",Basis.IDENTITY)
+			k.pose=Transform3D(orientation,p)
+			var tint:Color=Coach.Ink.COLORS[part.dye] if part.has("dye") else mould.color
+			var cylinder:Array=mould.drum
+			if cylinder.is_empty():
+				k.box(Vector3.ZERO,mould.size,tint,mould.rot,mould.glow)
+			else:
+				k.drum(Vector3.ZERO,cylinder[0],cylinder[1],tint,mould.rot,mould.glow,cylinder[2],cylinder[3])
+			k.pose=Transform3D.IDENTITY
+			continue
 		if part.has("brick"):
-			var sub := K.new()
-			Parts.draw(sub,part.brick)
-			sub.bake(root).position = p-Parts.center(part.brick)
+			Coach.draw(k,part)
 			continue
 		var turn: Basis = part.get("turn",Basis.IDENTITY)
 		k.pose = Transform3D(turn,p-turn*p)
@@ -118,6 +134,13 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				k.drum(p+Vector3.BACK*0.33,0.39,0.4,K.INK)
 				k.drum(p+Vector3.BACK*0.33,0.19,0.41,K.GOLD)
 			"Frame":
+				if part.get("deck",false):
+					k.box(p,Vector3(1.985,0.39,5.985),K.INK)
+					for i in 4:
+						k.box(p+Vector3(0,0.12*i,-3.02),Vector3(1.42,0.065,0.095),K.SILVER)
+					for end:int in [-1,1]:
+						k.box(p+Vector3(0,-0.16,end*3.04),Vector3(2.94,0.16,0.2),K.SILVER)
+					continue
 				k.box(p,Vector3(2.86,0.76,4.5),K.WHITE)
 				k.box(p+Vector3.DOWN*0.4,Vector3(2.95,0.23,4.62),K.INK)
 				for end: int in [-1,1]:
@@ -131,6 +154,16 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				for rib in range(-2,3):
 					k.box(p+Vector3(rib*0.24,0.09,-2.262),Vector3(0.132,0.29,0.085),K.INK)
 			"Seat","Cockpit":
+				if part.get("bucket",false):
+					for side:int in [-1,1]:
+						var seat:=p+Vector3(side*0.49,-0.46,0.08)
+						k.box(seat,Vector3(0.91,0.66,1.66),K.INK)
+						k.box(seat+Vector3.UP*0.35,Vector3(0.79,0.12,1.42),Color("88412a"))
+						k.box(seat+Vector3(0,0.71,0.73),Vector3(0.91,0.96,0.22),K.INK,Vector3(0.17,0,0))
+						k.box(seat+Vector3(0,1.15,0.81),Vector3(0.57,0.24,0.24),paint)
+					k.drum(p+Vector3(-0.49,0.13,-0.62),0.32,0.08,K.INK,Vector3(1.1,0,0))
+					k.drum(p+Vector3(-0.49,0.13,-0.62),0.12,0.1,K.SILVER,Vector3(1.1,0,0))
+					continue
 				if part.type=="Cockpit":
 					k.box(p+Vector3.UP*0.68,Vector3(1.76,0.18,1.84),K.CYAN)
 				k.box(p,Vector3(2.12,1.16,2.35),K.INK)
@@ -148,10 +181,11 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 					k.box(p+Vector3((i-1)*0.38,0,1.18),Vector3(0.26,0.14,0.1),K.CYAN,Vector3.ZERO,true)
 			"Drive","Steer","Gear","Wheel":
 				var r := 0.47 if part.type=="Gear" else 0.86
+				if part.has("mould"):r=part.mould.drum[0]
 				var rubber := K.new()
 				rubber.drum(Vector3.ZERO,r,0.73,K.INK,K.Z)
 				rubber.drum(Vector3.ZERO,r*0.63,0.78,K.SILVER,K.Z)
-				rubber.drum(Vector3.ZERO,r*0.43,0.8,paint,K.Z)
+				rubber.drum(Vector3.ZERO,r*0.43,0.8,Coach.Ink.COLORS[part.dye] if part.has("dye") else paint,K.Z)
 				for tooth in 16:
 					var angle := tooth*TAU/16
 					rubber.box(Vector3.UP.rotated(Vector3.RIGHT,angle)*r,Vector3(0.69,0.067,r*0.23),Color("26344b"),Vector3(angle,0,0))
@@ -163,6 +197,7 @@ static func model(items: Array, root: Node3D) -> Array[Node3D]:
 				wheel.basis = turn
 				wheel.set_meta("mount_turn",turn)
 				wheel.set_meta("axle",part.type)
+				wheel.set_meta("radius",r)
 			"Spring":
 				k.drum(p,0.15,0.75,K.SILVER)
 				for ring in 4:
