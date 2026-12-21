@@ -370,6 +370,16 @@ func _vesper()->void:
 			for side:int in [-1,1]:
 				district.drum(crown+Vector3(side*2,3,0),0.19,6,trim,Vector3.ZERO,true)
 			district.orb(crown+Vector3.UP*5,Vector3.ONE*1.9,hue,true)
+			var bar:=p+front*5.84+Vector3(-2.8,0.55,0)
+			district.box(bar,Vector3(3.2,1,1.1),K.INK)
+			district.box(bar+Vector3.UP*0.52,Vector3(3.4,0.14,1.2),trim,Vector3.ZERO,true)
+			for k in 6:
+				var vial:=bar+Vector3(k*0.47-1.18,0.85,0)
+				district.drum(vial,0.16,0.5,hue if k%2 else K.GOLD,Vector3.ZERO,true,-1,6)
+				district.drum(vial+Vector3.UP*0.3,0.1,0.13,K.SILVER)
+			for k in 4:
+				var vent:=p-front*4+Vector3(5.05,1+k*0.66,0)
+				district.box(vent,Vector3(0.35,0.32,2),K.SILVER,Vector3(0,0,-0.28))
 			var mast:=p+front*5.45+Vector3(4,7,0)
 			district.box(mast,Vector3(1.7,5,0.42),K.INK)
 			for k in 6:
@@ -417,6 +427,13 @@ func _moth()->void:
 				var tip:=cap+Vector3(sin(j*0.72+n)*j*0.45,2+j*0.85,cos(j*0.72+n)*j*0.45)
 				kit.drum(tip,2.7-j*0.34,1.1,hue if j%2 else K.INK,Vector3.ZERO,false,2.4-j*0.34,8)
 				kit.orb(tip+Vector3.UP*0.68,Vector3.ONE*0.94,K.CYAN,true)
+			for k in 5:
+				var pot:=p+Vector3(-4.6,0.48,k*1.35-2.7)
+				kit.drum(pot,0.4,0.9,K.INK,Vector3.ZERO,false,0.62,7)
+				for m in 3:
+					var stalk:=pot+Vector3((m-1)*0.32,0.95+0.24*sin(k+n+m),0)
+					kit.drum(stalk,0.07,1.2,K.SILVER)
+					kit.orb(stalk+Vector3.UP*0.64,Vector3(0.48,0.76,0.48),hue if m!=1 else K.GOLD,true)
 			var door:=p+front*2.7+Vector3.UP*1.72
 			kit.orb(door,Vector3(3.2,3.8,1.3),hue)
 			kit.orb(door+front*0.32,Vector3(2.5,3.4,1.1),K.INK)
@@ -462,4 +479,15 @@ func _vault()->void:
 			var a:=TAU*j/48
 			var r:=17.0+sin(a*(i+3))*3
 			b.box(eye+Vector3(cos(a),sin(a),0)*r,Vector3(7 if j%3 else 13,2.6,4),K.INK if j%3 else c,Vector3(0,0,a),j%3==0)
+		for j in 24:
+			var a:=j*TAU/24
+			var axis:=Vector3(sin(a),0,cos(a))
+			if absf(axis.x)<0.24: continue
+			var altar:=p+axis*15
+			var height:=6+3*cos(a*6)
+			b.drum(altar+Vector3.UP*(2+height/2),1.1,height,K.INK,Vector3.ZERO,false,0.5,6)
+			_solid(altar+Vector3.UP*(2+height/2),Vector3(1.4,height,1.4))
+			for k in 4:
+				b.drum(altar+Vector3.UP*(height+0.5+k*0.38),0.82,0.14,c,Vector3.ZERO,true,-1,6)
+			b.orb(altar+Vector3.UP*(height+2.6),Vector3.ONE*1.35,c,true)
 		b.bake(self,finish)
